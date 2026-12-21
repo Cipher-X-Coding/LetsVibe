@@ -10,6 +10,7 @@ import ProductsView from './views/Products';
 import CustomersView from './views/Customers';
 import OrdersView from './views/Orders';
 import ReportView from './views/Report';
+import GlobalReports from './views/GlobalReports';
 import ConnectView from './views/Connect';
 import { generateDemoOrders, PRODUCTS } from './lib/data';
 import { summarize, buildInsights } from './lib/analytics';
@@ -24,6 +25,7 @@ const TITLES: Record<View, { title: string; crumb: string }> = {
   products: { title: 'کالاها', crumb: 'گزارش‌ها' },
   customers: { title: 'مشتری‌ها', crumb: 'گزارش‌ها' },
   orders: { title: 'سفارش‌ها', crumb: 'فروشگاه' },
+  global: { title: 'گزارش‌های جهانی', crumb: 'استانداردهای جهانی کسب‌وکار' },
   report: { title: 'گزارش و خروجی', crumb: 'ابزارها' },
   connect: { title: 'اتصال فروشگاه', crumb: 'ابزارها' },
 };
@@ -257,6 +259,9 @@ export default function App() {
           {view === 'products' && <ProductsView cur={cur} catalog={catalog} />}
           {view === 'customers' && <CustomersView cur={cur} all={filteredAll} />}
           {view === 'orders' && <OrdersView orders={cur} globalQuery={globalQuery} />}
+          {view === 'global' && (
+            <GlobalReports cur={cur} prev={prev} all={filteredAll} catalog={catalog} from={from} to={to} source={source} />
+          )}
           {view === 'report' && (
             <ReportView cur={cur} from={from} to={to} catalog={catalog} insights={insights} source={source} storeName={storeName} />
           )}

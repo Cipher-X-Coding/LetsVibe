@@ -818,3 +818,13 @@ body::before { display: none; }
   .section-hd h3 { font-size: 19px; }
   .insight-body { font-size: 13.5px; }
 }
+
+/* گزارش‌های جهانی */
+.topnav-inner { max-width: 1240px; }
+@media (max-width: 1400px) { .top-search { display: none; } }
+.seg-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg-tabs::-webkit-scrollbar { display: none; }
+.seg-tabs button { white-space: nowrap; flex-shrink: 0; }
+.stmt-total td { font-weight: 800; border-top: 2px solid var(--border-strong) !important; background: var(--card-soft); }
+.cash-bar-wrap { display: flex; align-items: flex-end; gap: 3px; height: 140px; }
+.cash-bar { flex: 1; border-radius: 3px 3px 0 0; min-height: 2px; }
