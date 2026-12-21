@@ -8,6 +8,17 @@ import { StatusPill } from '../components/ui';
 import { exportOrdersCsv } from '../lib/export';
 
 const PAGE = 15;
+
+const GATEWAYS = ['زرین‌پال', 'زیبال', 'آیدی‌پی', 'پی‌پینگ'];
+function hashOf(s: string) { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+function gatewayOf(o: Order) {
+  if (o.payment === 'پرداخت در محل') return 'پرداخت در محل (تحویل پیک)';
+  if (o.payment === 'کیف پول') return 'کیف پول';
+  return `${GATEWAYS[hashOf(o.id) % GATEWAYS.length]} — پرداخت موفق`;
+}
+function trackingOf(id: string) {
+  return `IR${String(1000000000000 + (hashOf(id) % 8999999999999)).padStart(13, '0')}`;
+}
 const STATUSES: ('all' | OrderStatus)[] = ['all', 'completed', 'processing', 'on-hold', 'pending', 'cancelled', 'refunded'];
 
 export default function OrdersView({ orders, globalQuery }: { orders: Order[]; globalQuery: string }) {
@@ -129,6 +140,8 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
                             <div>تخفیف: <b style={{ color: 'var(--red)' }}>− {toman(o.discount)}</b></div>
                             <div>هزینه ارسال: <b>{o.shipping ? toman(o.shipping) : 'رایگان'}</b></div>
                             <div>مبلغ نهایی: <b>{toman(o.total)}</b></div>
+                            <div>{o.payment === 'درگاه آنلاین' ? 'درگاه' : 'روش پرداخت'}: <b>{gatewayOf(o)}</b></div>
+                            <div>کد رهگیری پست: <b dir="ltr" style={{ unicodeBidi: 'isolate', fontFamily: 'ui-monospace,monospace', fontSize: 12 }}>{trackingOf(o.id)}</b></div>
                           </div>
                         </div>
                       </td>

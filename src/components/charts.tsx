@@ -256,3 +256,6 @@ export function RankBars({
 }
 
 export const CHART_COLORS = ['#2b7fff', '#12b5a5', '#f5a524', '#7a5af8', '#32b67a', '#ef5da8', '#f0643c', '#5b8def', '#8a97a8', '#b26a2a'];
+
+/** طیف تک‌رنگ آبی — برای دسته‌بندی‌ها به جای رنگ‌های متفاوت */
+export const BLUE_SCALE = ['#0a6cff', '#4d8dff', '#84b3ff', '#b3d1ff', '#d6e6ff', '#e3eeff'];

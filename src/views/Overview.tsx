@@ -7,8 +7,8 @@ import type { Order, Product } from '../lib/types';
 import {
   summarize, pctChange, timeSeries, byCategory, groupBy, productRows, type Insight,
 } from '../lib/analytics';
-import { num, toman, compactToman } from '../lib/format';
-import { AreaChart, Donut, RankBars, CHART_COLORS } from '../components/charts';
+import { num, toman, compactToman, toFa } from '../lib/format';
+import { AreaChart, RankBars, BLUE_SCALE } from '../components/charts';
 import { Delta, CardHeader, Legend } from '../components/ui';
 import type { View } from '../components/Sidebar';
 
@@ -89,7 +89,7 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
       </div>
 
       {/* نمودار اصلی تمام‌عرض */}
-      <div className="card">
+      <div className="card bleed">
         <CardHeader
           title="روند فروش"
           sub="فروش خالص در هر بازه؛ خط‌چین یعنی دوره قبل"
@@ -116,7 +116,7 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
 
       {/* بینش‌ها + دسته‌بندی */}
       <div className="grid-2eq">
-        <div className="card">
+        <div className="card card-flat">
           <CardHeader title="بینش‌های مهم" sub="مهم‌ترین اتفاق‌های این دوره" right={<Lightbulb size={20} style={{ color: '#f5a524' }} />} />
           <div className="card-bd" style={{ paddingTop: 4 }}>
             {insights.map((ins, i) => (
@@ -137,8 +137,22 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
 
         <div className="card">
           <CardHeader title="فروش بر اساس دسته‌بندی" sub="سهم هر دسته از فروش" />
-          <div className="card-bd" style={{ paddingTop: 16 }}>
-            <Donut slices={cats.map((c, i) => ({ ...c, color: CHART_COLORS[i % CHART_COLORS.length] }))} />
+          <div className="card-bd" style={{ paddingTop: 18 }}>
+            <div className="stack-bar" style={{ marginBottom: 8 }}>
+              {cats.map((c, i) => (
+                <span key={c.name} title={`${c.name}: ${c.share.toFixed(1)}٪`} style={{ width: `${c.share}%`, background: BLUE_SCALE[i % BLUE_SCALE.length] }} />
+              ))}
+            </div>
+            {cats.map((c, i) => (
+              <div className="clean-row" key={c.name}>
+                <span className="dot" style={{ background: BLUE_SCALE[i % BLUE_SCALE.length] }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="prod-name">{c.name}</div>
+                  <div className="prod-meta">{compactToman(c.value)} تومان</div>
+                </div>
+                <b>{toFa(c.share.toFixed(1).replace('.', '٫'))}٪</b>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -148,7 +162,7 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
         <div className="card">
           <CardHeader title="کانال‌های فروش" sub="سفارش از کدام کانال آمده است" />
           <div className="card-bd" style={{ paddingTop: 14 }}>
-            <RankBars rows={channels} format={(v) => `${compactToman(v)} تومان`} color={(i) => CHART_COLORS[i % CHART_COLORS.length]} />
+            <RankBars rows={channels} format={(v) => `${compactToman(v)} تومان`} color={(i) => (i === 0 ? '#0a6cff' : 'var(--border-strong)')} />
             <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
               {channels.map((c) => (
                 <span className="tag" key={c.name}>{c.name}: {num(c.count ?? 0)} سفارش</span>

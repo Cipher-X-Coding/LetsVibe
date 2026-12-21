@@ -4,7 +4,7 @@ import type { Order } from '../lib/types';
 import { summarize, groupBy, topCustomers } from '../lib/analytics';
 import { num, toman, compactToman } from '../lib/format';
 import { faDate } from '../lib/jalali';
-import { RankBars, Donut, CHART_COLORS } from '../components/charts';
+import { RankBars } from '../components/charts';
 import { CardHeader, avatarColor, initials } from '../components/ui';
 
 export default function CustomersView({ cur, all }: { cur: Order[]; all: Order[] }) {
@@ -64,7 +64,14 @@ export default function CustomersView({ cur, all }: { cur: Order[]; all: Order[]
         <div className="card">
           <CardHeader title="مشتری جدید و بازگشتی" sub="مبلغ فروش و میانگین خرید هر گروه" />
           <div className="card-bd">
-            <Donut slices={segments.map((sg, i) => ({ name: sg.label, share: sg.orders, value: sg.revenue, color: CHART_COLORS[i] }))} />
+            <div className="stack-bar" style={{ height: 12, marginBottom: 20 }}>
+              {segments.map((sg, i) => (
+                <span key={sg.key} title={sg.label} style={{
+                  width: `${((sg.orders / Math.max(1, segments[0].orders + segments[1].orders)) * 100).toFixed(1)}%`,
+                  background: i === 0 ? '#0a6cff' : 'var(--border-strong)',
+                }} />
+              ))}
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 16 }}>
               {segments.map((sg) => (
                 <div key={sg.key} style={{ background: 'var(--card-soft)', border: '1px solid var(--border)', borderRadius: 11, padding: '12px 14px' }}>

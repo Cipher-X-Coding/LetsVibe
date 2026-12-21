@@ -1,6 +1,7 @@
 import type { Order, Product } from './types';
 import { isCountedRevenue } from './data';
 import { weekdayName, faDate } from './jalali';
+import { compactToman } from './format';
 
 export interface Summary {
   revenue: number; // فروش خالص شمارش‌شده (تکمیل+پردازش)
@@ -252,7 +253,7 @@ export function buildInsights(cur: Order[], prev: Order[], curS: Summary, prevS:
     out.push({
       tone: 'info',
       title: `${best.name}‌ها پرفروش‌ترین روز هفته‌اند`,
-      body: `بیشترین فروش این دوره در روز ${best.name} ثبت شده و ${worst.name}‌ها کم‌فروش‌ترین روزند. برای ${worst.name} یک کمپین یا کد تخفیف هدفمند می‌تواند افت تقاضا را جبران کند.`,
+      body: `بیشترین فروش این دوره در روز ${best.name} ثبت شده (${compactToman(best.revenue)} تومان و ${best.orders} سفارش) و ${worst.name}‌ها کم‌فروش‌ترینند (${compactToman(worst.revenue)} تومان). برای ${worst.name} یک کد تخفیف همان روز می‌تواند افت را جبران کند.`,
       metric: `${best.name}: ${best.orders} سفارش`,
     });
   }
@@ -273,7 +274,7 @@ export function buildInsights(cur: Order[], prev: Order[], curS: Summary, prevS:
     out.push({
       tone: 'positive',
       title: `رشد ${bestCat.name}`,
-      body: `فروش دستهٔ «${bestCat.name}» نسبت به دورهٔ قبل ${Math.abs(Math.round(bestCat.d))}٪ رشد کرده و حالا ${cats.find((c) => c.name === bestCat.name)?.share.toFixed(0)}٪ از فروش را تشکیل می‌دهد. موجودی این دسته را برای ادامه کمپین بررسی کنید.`,
+      body: `فروش دستهٔ «${bestCat.name}» نسبت به دورهٔ قبل ${Math.abs(Math.round(bestCat.d))}٪ رشد کرده و حالا ${cats.find((c) => c.name === bestCat.name)?.share.toFixed(0)}٪ از فروش را تشکیل می‌دهد. پرفروش‌ترین قلم این دوره را در همین دسته بررسی کنید و موجودی‌اش را نگه دارید.`,
       metric: `${bestCat.d > 0 ? '+' : ''}${bestCat.d.toFixed(1)}٪`,
     });
   }
