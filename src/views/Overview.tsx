@@ -1,16 +1,13 @@
 import { useMemo, useState } from 'react';
-import {
-  ShoppingCart, Receipt, PiggyBank, Lightbulb, AlertTriangle, Info,
-  ArrowLeft, PlugZap, Trophy,
-} from 'lucide-react';
+import { TrendingDown, TrendingUp, Minus, ArrowLeft } from 'lucide-react';
 import type { Order, Product } from '../lib/types';
 import {
   summarize, pctChange, timeSeries, byCategory, groupBy, productRows, type Insight,
 } from '../lib/analytics';
-import { num, toman, compactToman, toFa } from '../lib/format';
+import { num, toman, compactToman, toFa, pct as pctFmt } from '../lib/format';
+import { faShortDate } from '../lib/jalali';
 import { AreaChart, RankBars, BLUE_SCALE } from '../components/charts';
-import { Delta, CardHeader, Legend } from '../components/ui';
-import type { View } from '../components/Sidebar';
+import type { View } from '../components/TopNav';
 
 interface Props {
   cur: Order[];
@@ -25,6 +22,18 @@ interface Props {
   setView: (v: View) => void;
 }
 
+function DeltaLine({ value }: { value: number }) {
+  const up = value > 0.05;
+  const down = value < -0.05;
+  const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
+  const cls = up ? 'up' : down ? 'down' : 'flat';
+  return (
+    <span className={`delta ${cls}`}>
+      <Icon size={13} strokeWidth={2.5} /> {pctFmt(value)}
+    </span>
+  );
+}
+
 export default function Overview({ cur, prev, from, to, compare, catalog, insights, source, autoGranularity, setView }: Props) {
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month' | null>(null);
   const g = granularity ?? autoGranularity;
@@ -35,110 +44,100 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
   const cats = useMemo(() => byCategory(cur), [cur]);
   const channels = useMemo(() => groupBy(cur, (o) => o.channel), [cur]);
   const topProducts = useMemo(() => productRows(cur, catalog).slice(0, 5), [cur, catalog]);
-  const topInsights = insights.slice(0, 4);
 
-  const statusLine = useMemo(() => {
-    const count = (st: string) => cur.filter((o) => o.status === st).length;
-    return { completed: count('completed'), processing: count('processing'), refunded: count('refunded') };
-  }, [cur]);
-
-  const heroStats = [
-    { icon: ShoppingCart, label: 'تعداد سفارش', value: <>{num(s.orders)} <span className="unit">سفارش</span></>, full: num(s.orders), delta: pctChange(s.orders, ps.orders), color: '#12b5a5' },
-    { icon: Receipt, label: 'میانگین مبلغ سفارش', value: <>{compactToman(s.aov)} <span className="unit">تومان</span></>, full: toman(s.aov), delta: pctChange(s.aov, ps.aov), color: '#f5a524' },
-    { icon: PiggyBank, label: 'سود ناخالص برآوردی', value: <>{compactToman(s.profit)} <span className="unit">تومان</span></>, full: toman(s.profit), delta: pctChange(s.profit, ps.profit), color: '#7a5af8' },
+  const trio = [
+    { label: 'تعداد سفارش', value: num(s.orders), unit: 'سفارش', delta: pctChange(s.orders, ps.orders), full: num(s.orders) },
+    { label: 'میانگین مبلغ سفارش', value: compactToman(s.aov), unit: 'تومان', delta: pctChange(s.aov, ps.aov), full: toman(s.aov) },
+    { label: 'سود ناخالص', value: compactToman(s.profit), unit: 'تومان', delta: pctChange(s.profit, ps.profit), full: toman(s.profit) },
   ];
 
   return (
-    <div>
+    <div className="overview-flow">
       {source === 'demo' && (
-        <div className="banner banner-demo" style={{ marginBottom: 18 }}>
-          <Info size={17} style={{ flexShrink: 0 }} />
+        <div className="demo-note">
           <span>
-            <b>حالت نمایشی.</b> داده‌های نمونه (۳۶۵ روز سفارش) نمایش داده می‌شود.
-            برای آمار واقعی فروشگاه‌تان، ووکامرس را وصل کنید.
+            حالت نمایشی — الان داده نمونه می‌بینی.
+            برای آمار واقعی، <button className="link-btn" onClick={() => setView('connect')}>فروشگاه‌ات را وصل کن</button>
           </span>
-          <button className="btn btn-primary btn-sm" style={{ marginInlineStart: 'auto' }} onClick={() => setView('connect')}>
-            <PlugZap size={15} /> اتصال ووکامرس
-          </button>
         </div>
       )}
 
-      <div className="dash-grid">
-        {/* هیر: یک ردیف تمام‌عرض */}
-        <div className="card hero-card dash-full">
-          <div className="hero-label">فروش خالص این دوره</div>
-          <div className="hero-value" title={toman(s.revenue)}>
-            {compactToman(s.revenue)} <span className="unit">تومان</span>
-          </div>
-          {compare
-            ? <Delta value={pctChange(s.revenue, ps.revenue)} />
-            : <div className="kpi-foot">مقایسه با دوره قبل خاموش است</div>}
-
-          <div className="hero-stats">
-            {heroStats.map((st) => (
-              <div className="hero-stat" key={st.label} title={st.full}>
-                <div className="k"><st.icon size={15} style={{ color: st.color }} /> {st.label}</div>
-                <div className="v">{st.value}</div>
-                {compare && <Delta value={st.delta} />}
-              </div>
-            ))}
-          </div>
-
-          <div className="hero-foot">
-            وضعیت سفارش‌ها: {num(statusLine.completed)} تکمیل‌شده · {num(statusLine.processing)} در حال آماده‌شدن · {num(statusLine.refunded)} مرجوعی
-            {' '}— جزئیات در صفحه سفارش‌ها
-          </div>
+      {/* یک نگاه: فقط چند عدد کلیدی */}
+      <section className="hero-block">
+        <div className="eyebrow">فروش خالص · {faShortDate(from)} تا {faShortDate(to)}</div>
+        <div className="giant-num" title={toman(s.revenue)}>
+          {compactToman(s.revenue)} <span className="unit">تومان</span>
+        </div>
+        <div className="hero-delta-line">
+          {compare ? (
+            <>
+              <DeltaLine value={pctChange(s.revenue, ps.revenue)} />
+              <span className="muted-text">نسبت به دوره قبل</span>
+            </>
+          ) : (
+            <span className="muted-text">مقایسه با دوره قبل خاموش است</span>
+          )}
         </div>
 
-        {/* نمودار + بینش‌ها: یک ردیف هم‌ارتفاع */}
-        <div className="card bleed dash-chart">
-          <CardHeader
-            title="روند فروش"
-            sub="فروش خالص؛ خط‌چین یعنی دوره قبل"
-            right={
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Legend items={[{ label: 'دوره جاری', color: '#2b7fff' }, ...(compare ? [{ label: 'دوره قبل', color: '#93a5bb', dashed: true }] : [])]} />
-                <div className="segmented">
-                  {([['day', 'روزانه'], ['week', 'هفتگی'], ['month', 'ماهانه']] as const).map(([v, l]) => (
-                    <button key={v} className={g === v ? 'active' : ''} onClick={() => setGranularity(v)}>{l}</button>
-                  ))}
-                </div>
-              </div>
-            }
-          />
-          <div className="card-bd">
-            <AreaChart points={series} compare={compare} height={258} />
-            <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 12, fontSize: 12.5, color: 'var(--ink-3)' }}>
-              <span>تخفیف اعطایی: <b style={{ color: 'var(--ink)' }}>{toman(s.discount)}</b></span>
-              <span>مرجوعی: <b style={{ color: 'var(--red)' }}>{num(s.refundedCount)} سفارش</b></span>
-              <span>اقلام فروخته‌شده: <b style={{ color: 'var(--ink)' }}>{num(s.itemsSold)} عدد</b></span>
+        <div className="kpi-trio">
+          {trio.map((t) => (
+            <div className="trio-item" key={t.label} title={t.full}>
+              <div className="t-label">{t.label}</div>
+              <div className="t-value">{t.value} <span className="unit">{t.unit}</span></div>
+              {compare && <DeltaLine value={t.delta} />}
             </div>
-          </div>
+          ))}
         </div>
+      </section>
 
-        <div className="card dash-insights">
-          <CardHeader title="بینش‌های مهم" sub="مهم‌ترین اتفاق‌های این دوره" right={<Lightbulb size={19} style={{ color: '#f5a524' }} />} />
-          <div className="card-bd" style={{ paddingTop: 2 }}>
-            {topInsights.map((ins, i) => (
-              <div className="insight" key={i}>
-                <div className={`insight-icon ${ins.tone}`}>
-                  {ins.tone === 'positive' ? <Trophy size={18} /> : ins.tone === 'warning' ? <AlertTriangle size={18} /> : <Info size={18} />}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <h4>{ins.title}</h4>
-                  <p>{ins.body}</p>
-                </div>
-              </div>
+      {/* نمودار روند — بدون قاب کارت */}
+      <section className="section">
+        <div className="section-hd">
+          <h3>روند فروش</h3>
+          <span className="section-sub">فروش خالص؛ خط‌چین یعنی دوره قبل</span>
+          <div className="tabs-underline">
+            {([['day', 'روزانه'], ['week', 'هفتگی'], ['month', 'ماهانه']] as const).map(([v, l]) => (
+              <button key={v} className={g === v ? 'active' : ''} onClick={() => setGranularity(v)}>{l}</button>
             ))}
-            {topInsights.length === 0 && <div className="empty-state">برای این بازه نکته کافی برای نمایش وجود ندارد؛ بازه بزرگ‌تری انتخاب کنید.</div>}
           </div>
         </div>
+        <AreaChart points={series} compare={compare} height={300} />
+        <div className="section-foot">
+          <span>تخفیف اعطایی: <b>{toman(s.discount)}</b></span>
+          <span>مرجوعی: <b>{num(s.refundedCount)} سفارش</b></span>
+          <span>اقلام فروخته‌شده: <b>{num(s.itemsSold)} عدد</b></span>
+        </div>
+      </section>
 
-        {/* ردیف سه‌تایی هم‌عرض و هم‌ارتفاع */}
-        <div className="card dash-cats">
-          <CardHeader title="فروش بر اساس دسته‌بندی" sub="سهم هر دسته از فروش" />
-          <div className="card-bd" style={{ paddingTop: 12 }}>
-            <div className="stack-bar" style={{ marginBottom: 6 }}>
+      {/* بینش‌ها */}
+      <section className="section">
+        <div className="section-hd">
+          <h3>بینش‌های مهم</h3>
+          <span className="section-sub">مهم‌ترین اتفاق‌های این دوره</span>
+        </div>
+        {insights.map((ins, i) => (
+          <div className="insight-row" key={i}>
+            <span className={`insight-dot ${ins.tone}`} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="insight-title">{ins.title}</div>
+              <p className="insight-body">{ins.body}</p>
+            </div>
+            {ins.metric && (
+              <span className={`insight-metric ${ins.tone}`}>{ins.metric}</span>
+            )}
+          </div>
+        ))}
+        {insights.length === 0 && <p className="muted-text" style={{ padding: '12px 0' }}>برای این بازه نکته کافی برای نمایش وجود ندارد؛ بازه بزرگ‌تری انتخاب کنید.</p>}
+      </section>
+
+      {/* دسته‌بندی و کانال‌ها کنار هم */}
+      <section className="section">
+        <div className="two-col">
+          <div>
+            <div className="section-hd" style={{ marginBottom: 16 }}>
+              <h3>فروش بر اساس دسته‌بندی</h3>
+            </div>
+            <div className="stack-bar" style={{ marginBottom: 10 }}>
               {cats.map((c, i) => (
                 <span key={c.name} title={`${c.name}: ${c.share.toFixed(1)}٪`} style={{ width: `${c.share}%`, background: BLUE_SCALE[i % BLUE_SCALE.length] }} />
               ))}
@@ -154,43 +153,43 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
               </div>
             ))}
           </div>
-        </div>
 
-        <div className="card dash-channels">
-          <CardHeader title="کانال‌های فروش" sub="سفارش از کدام کانال آمده است" />
-          <div className="card-bd" style={{ paddingTop: 10 }}>
-            <RankBars rows={channels} format={(v) => `${compactToman(v)} تومان`} color={(i) => (i === 0 ? '#0a6cff' : 'var(--border-strong)')} />
-            <div style={{ display: 'flex', gap: 7, marginTop: 14, flexWrap: 'wrap' }}>
-              {channels.map((c) => (
-                <span className="tag" key={c.name}>{c.name}: {num(c.count ?? 0)} سفارش</span>
-              ))}
+          <div>
+            <div className="section-hd" style={{ marginBottom: 16 }}>
+              <h3>کانال‌های فروش</h3>
+            </div>
+            <RankBars
+              rows={channels.map((c) => ({ name: c.name, value: c.value, sub: `${num(c.count ?? 0)} سفارش` }))}
+              format={(v) => `${compactToman(v)} تومان`}
+              color={(i) => (i === 0 ? '#0071e3' : 'var(--border-strong)')}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* پرفروش‌ترین‌ها */}
+      <section className="section">
+        <div className="section-hd">
+          <h3>پرفروش‌ترین کالاها</h3>
+          <span className="section-sub">بر اساس درآمد</span>
+          <button className="link-btn" style={{ marginInlineStart: 'auto' }} onClick={() => setView('products')}>
+            مشاهده همه کالاها <ArrowLeft size={15} />
+          </button>
+        </div>
+        {topProducts.map((r, i) => (
+          <div className="clean-row" key={r.product.id}>
+            <span className={`rank-num ${i === 0 ? 'top' : ''}`}>{num(i + 1)}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="prod-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.product.name}</div>
+              <div className="prod-meta">{r.product.category} · {num(r.qty)} عدد فروخته شد</div>
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 16, whiteSpace: 'nowrap' }}>
+              {compactToman(r.revenue)} <span style={{ fontSize: 12, color: 'var(--ink-3)', fontWeight: 600 }}>تومان</span>
             </div>
           </div>
-        </div>
-
-        <div className="card dash-top">
-          <CardHeader
-            title="پرفروش‌ترین کالاها"
-            sub="بر اساس درآمد"
-            right={<button className="btn btn-ghost btn-sm" onClick={() => setView('products')}>مشاهده همه <ArrowLeft size={14} /></button>}
-          />
-          <div className="card-bd" style={{ paddingTop: 2 }}>
-            {topProducts.map((r, i) => (
-              <div className="clean-row" key={r.product.id}>
-                <span className={`rank-num ${i === 0 ? 'top' : ''}`}>{num(i + 1)}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="prod-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.product.name}</div>
-                  <div className="prod-meta">{r.product.category} · {num(r.qty)} عدد</div>
-                </div>
-                <div style={{ fontWeight: 900, fontSize: 14.5, whiteSpace: 'nowrap' }}>
-                  {compactToman(r.revenue)} <span style={{ fontSize: 11, color: 'var(--ink-3)', fontWeight: 600 }}>تومان</span>
-                </div>
-              </div>
-            ))}
-            {topProducts.length === 0 && <div className="empty-state">کالایی در این بازه فروخته نشده است</div>}
-          </div>
-        </div>
-      </div>
+        ))}
+        {topProducts.length === 0 && <p className="muted-text" style={{ padding: '12px 0' }}>کالایی در این بازه فروخته نشده است</p>}
+      </section>
     </div>
   );
 }

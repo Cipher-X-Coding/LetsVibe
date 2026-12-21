@@ -3,7 +3,7 @@ import {
   Search, RefreshCw, Download, X, CheckCircle2, Moon, Sun, LayoutDashboard, TrendingUp,
   Package, Users, ShoppingBag, FileBarChart, PlugZap,
 } from 'lucide-react';
-import Sidebar, { type View } from './components/Sidebar';
+import TopNav, { type View } from './components/TopNav';
 import Overview from './views/Overview';
 import Sales from './views/Sales';
 import ProductsView from './views/Products';
@@ -37,15 +37,6 @@ const PRESETS: { id: DateRange['preset']; label: string; days: number }[] = [
   { id: '365d', label: 'یک سال اخیر', days: 365 },
 ];
 
-const MOBILE_NAV: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'نمای کلی', icon: LayoutDashboard },
-  { id: 'sales', label: 'فروش', icon: TrendingUp },
-  { id: 'products', label: 'کالاها', icon: Package },
-  { id: 'customers', label: 'مشتری‌ها', icon: Users },
-  { id: 'orders', label: 'سفارش‌ها', icon: ShoppingBag },
-  { id: 'report', label: 'گزارش', icon: FileBarChart },
-  { id: 'connect', label: 'اتصال', icon: PlugZap },
-];
 
 /** کاتالوگ نهایی = کاتالوگ پایه + هر محصولی که از ووکامرس/CSV آمده و در پایه نیست */
 function buildCatalog(orders: Order[]): Product[] {
@@ -211,61 +202,27 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar
+      <TopNav
         view={view} setView={setView}
-        source={source} storeName={storeName} siteUrl={siteUrl}
-        syncedAt={syncedAt} ordersCount={allOrders.length}
+        source={source} ordersCount={allOrders.length}
         onSync={handleSidebarSync} syncing={sidebarSyncing}
+        theme={theme} onToggleTheme={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
+        query={globalQuery}
+        onQuery={(v) => { setGlobalQuery(v); if (v && view !== 'orders') setView('orders'); }}
       />
 
-      <div className="main">
-        <div className="mobile-nav-bar">
-          {MOBILE_NAV.map((it) => (
-            <button key={it.id} className={view === it.id ? 'active' : ''} onClick={() => setView(it.id)}>
-              <it.icon size={15} /> {it.label}
-            </button>
-          ))}
-        </div>
-
-        <header className="topbar">
+      <main className="content">
+        <div className="page-head no-print">
           <div>
             <h1>{meta.title}</h1>
-            <div className="crumbs">
-              <span>لِتس‌وایب</span><span>/</span><span>{meta.crumb}</span><span>/</span>
-              <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{meta.title}</span>
-            </div>
+            <div className="page-sub">{meta.crumb} · {faDate(from)} تا {faDate(to)}</div>
           </div>
-          <div className="topbar-spacer" />
-          <div className="search-box">
-            <Search size={16} />
-            <input
-              value={globalQuery}
-              onChange={(e) => { setGlobalQuery(e.target.value); if (e.target.value && view !== 'orders') setView('orders'); }}
-              placeholder="جستجو: سفارش، مشتری، کالا…"
-            />
-            {globalQuery && (
-              <button onClick={() => setGlobalQuery('')} style={{ border: 0, background: 'transparent', color: 'var(--ink-4)', display: 'grid', placeItems: 'center' }} title="پاک‌کردن جستجو">
-                <X size={15} />
-              </button>
-            )}
-          </div>
-          <button
-            className="icon-btn"
-            title={theme === 'dark' ? 'حالت روشن' : 'حالت تیره'}
-            onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
-            aria-label="تغییر حالت روشن و تیره"
-          >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          <div style={{ flex: 1 }} />
+          <button className="btn btn-primary" onClick={() => exportOrdersCsv(cur)}>
+            <Download size={16} /> <span className="btn-label">دانلود سفارش‌ها</span>
           </button>
-          <button className="icon-btn" title="به‌روزرسانی داده" onClick={handleSidebarSync} disabled={sidebarSyncing}>
-            <RefreshCw size={17} style={sidebarSyncing ? { animation: 'spin .8s linear infinite' } : undefined} />
-          </button>
-          <button className="btn btn-ghost" onClick={() => exportOrdersCsv(cur)}>
-            <Download size={15} /> <span className="btn-label">دانلود سفارش‌ها</span>
-          </button>
-        </header>
+        </div>
 
-        <main className="content">
           <div className="filter-bar no-print">
             <div className="segmented" role="tablist" aria-label="بازه زمانی">
               {PRESETS.map((p) => (
@@ -315,8 +272,7 @@ export default function App() {
             <span>·</span>
             <span>فروش خالص = سفارش‌های تکمیل‌شده + در حال آماده‌شدن؛ لغوشده و مرجوعی حساب نمی‌شوند</span>
           </footer>
-        </main>
-      </div>
+      </main>
 
       {toastMsg && (
         <div className="toast" role="status">

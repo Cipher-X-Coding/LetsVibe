@@ -76,8 +76,8 @@ export function AreaChart({
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height, display: 'block' }} preserveAspectRatio="none">
         <defs>
           <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2b7fff" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#2b7fff" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="#0071e3" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#0071e3" stopOpacity="0.02" />
           </linearGradient>
         </defs>
 
@@ -103,14 +103,14 @@ export function AreaChart({
               d={`${smoothPath(data.cur)} L ${data.cur[data.cur.length - 1].x} ${H - PAD.bottom} L ${data.cur[0].x} ${H - PAD.bottom} Z`}
               fill="url(#areaFill)"
             />
-            <path d={smoothPath(data.cur)} fill="none" stroke="#2b7fff" strokeWidth="2.4" strokeLinecap="round" />
+            <path d={smoothPath(data.cur)} fill="none" stroke="#0071e3" strokeWidth="2.4" strokeLinecap="round" />
           </>
         )}
 
         {hoverXY && (
           <g>
             <line x1={hoverXY.x} x2={hoverXY.x} y1={PAD.top} y2={H - PAD.bottom} style={{ stroke: 'var(--ink)' }} strokeOpacity="0.3" strokeDasharray="3 3" />
-            <circle cx={hoverXY.x} cy={hoverXY.y} r="4.5" fill="#2b7fff" stroke="#fff" strokeWidth="2" />
+            <circle cx={hoverXY.x} cy={hoverXY.y} r="4.5" fill="#0071e3" stroke="#fff" strokeWidth="2" />
           </g>
         )}
       </svg>
@@ -151,7 +151,7 @@ export function AreaChart({
   );
 }
 
-export function Sparkline({ values, color = '#2b7fff', height = 40 }: { values: number[]; color?: string; height?: number }) {
+export function Sparkline({ values, color = '#0071e3', height = 40 }: { values: number[]; color?: string; height?: number }) {
   const id = useMemo(() => `sg-${Math.random().toString(36).slice(2, 8)}`, []);
   const w = 220;
   const h = 48;
@@ -228,7 +228,7 @@ export function Donut({
 /** میله‌های افقی رتبه‌بندی (جایگزین سبک و خوانای چارت میله‌ای در RTL) */
 export function RankBars({
   rows,
-  color = '#2b7fff',
+  color = '#0071e3',
   format,
 }: {
   rows: { name: string; value: number; sub?: string }[];
@@ -255,7 +255,7 @@ export function RankBars({
   );
 }
 
-export const CHART_COLORS = ['#2b7fff', '#12b5a5', '#f5a524', '#7a5af8', '#32b67a', '#ef5da8', '#f0643c', '#5b8def', '#8a97a8', '#b26a2a'];
+export const CHART_COLORS = ['#0071e3', '#12b5a5', '#f5a524', '#7a5af8', '#32b67a', '#ef5da8', '#f0643c', '#5b8def', '#8a97a8', '#b26a2a'];
 
 /** طیف تک‌رنگ آبی — برای دسته‌بندی‌ها به جای رنگ‌های متفاوت */
-export const BLUE_SCALE = ['#0a6cff', '#4d8dff', '#84b3ff', '#b3d1ff', '#d6e6ff', '#e3eeff'];
+export const BLUE_SCALE = ['#0071e3', '#4d8dff', '#84b3ff', '#b3d1ff', '#d6e6ff', '#e3eeff'];
