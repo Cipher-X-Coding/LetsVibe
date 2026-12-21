@@ -19,13 +19,13 @@ import { CHANNELS, type Order, type Product, type DateRange, type WcConfig } fro
 import { exportOrdersCsv } from './lib/export';
 
 const TITLES: Record<View, { title: string; crumb: string }> = {
-  overview: { title: 'نمای کلی فروش', crumb: 'داشبورد' },
-  sales: { title: 'تحلیل فروش', crumb: 'گزارش‌ها' },
-  products: { title: 'عملکرد محصولات', crumb: 'گزارش‌ها' },
-  customers: { title: 'مشتریان', crumb: 'گزارش‌ها' },
-  orders: { title: 'سفارش‌ها', crumb: 'فروشگاه' },
-  report: { title: 'گزارش مدیریتی و خروجی', crumb: 'سیستم' },
-  connect: { title: 'اتصال ووکامرس', crumb: 'سیستم' },
+  overview: { title: 'بازار امروز', crumb: 'دفتر بازار' },
+  sales: { title: 'شلوغی بازار', crumb: 'دفتر بازار' },
+  products: { title: 'کالاها', crumb: 'دفتر بازار' },
+  customers: { title: 'مشتری‌ها', crumb: 'دفتر بازار' },
+  orders: { title: 'دفتر سفارش‌ها', crumb: 'دکان' },
+  report: { title: 'خلاصه و چاپ', crumb: 'کارهای دکان' },
+  connect: { title: 'وصل کردن دکان', crumb: 'کارهای دکان' },
 };
 
 const PRESETS: { id: DateRange['preset']; label: string; days: number }[] = [
@@ -38,13 +38,13 @@ const PRESETS: { id: DateRange['preset']; label: string; days: number }[] = [
 ];
 
 const MOBILE_NAV: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'نمای کلی', icon: LayoutDashboard },
-  { id: 'sales', label: 'فروش', icon: TrendingUp },
-  { id: 'products', label: 'محصولات', icon: Package },
-  { id: 'customers', label: 'مشتریان', icon: Users },
+  { id: 'overview', label: 'بازار امروز', icon: LayoutDashboard },
+  { id: 'sales', label: 'شلوغی', icon: TrendingUp },
+  { id: 'products', label: 'کالاها', icon: Package },
+  { id: 'customers', label: 'مشتری‌ها', icon: Users },
   { id: 'orders', label: 'سفارش‌ها', icon: ShoppingBag },
-  { id: 'report', label: 'گزارش', icon: FileBarChart },
-  { id: 'connect', label: 'اتصال', icon: PlugZap },
+  { id: 'report', label: 'خلاصه', icon: FileBarChart },
+  { id: 'connect', label: 'وصل کردن', icon: PlugZap },
 ];
 
 /** کاتالوگ نهایی = کاتالوگ پایه + هر محصولی که از ووکامرس/CSV آمده و در پایه نیست */
@@ -152,7 +152,7 @@ export default function App() {
     setStoreName(clean || 'فروشگاه ووکامرس');
     setSyncedAt(Date.now());
     setView('overview');
-    toast('فروشگاه ووکامرس متصل شد؛ گزارش‌ها از داده واقعی ساخته شدند');
+    toast('دکان وصل شد! حالا اعداد، مال خودت شدند');
   };
 
   const handleImportCsv = (orders: Order[], name: string) => {
@@ -162,7 +162,7 @@ export default function App() {
     setStoreName('داده واردشده از CSV');
     setSyncedAt(Date.now());
     setView('overview');
-    toast('فایل CSV وارد شد و گزارش‌ها به‌روز شدند');
+    toast('فایل خوانده شد و دفتر تازه شد');
   };
 
   const handleResetDemo = () => {
@@ -183,11 +183,11 @@ export default function App() {
         const cfg = JSON.parse(raw) as WcConfig;
         const orders = await fetchWcOrders(cfg);
         if (orders.length) { setAllOrders(orders); setSyncedAt(Date.now()); }
-        toast('همگام‌سازی ووکامرس انجام شد');
+        toast('دفتر تازه شد');
       } else {
         await new Promise((r) => setTimeout(r, 700));
         setSyncedAt(Date.now());
-        toast(source === 'csv' ? 'داده CSV بارگذاری‌شده به‌روز است' : 'دیتای نمایشی به‌روز شد');
+        toast(source === 'csv' ? 'داده‌های فایل سر جایشان هستند' : 'دیتای تمرینی تازه شد');
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : 'خطا در همگام‌سازی');
@@ -220,8 +220,8 @@ export default function App() {
           <div>
             <h1>{meta.title}</h1>
             <div className="crumbs">
-              <span>لِتس‌وایب</span><span>/</span><span>{meta.crumb}</span><span>/</span>
-              <span style={{ color: '#0a2540', fontWeight: 600 }}>{meta.title}</span>
+              <span>دخل‌وخرج</span><span>/</span><span>{meta.crumb}</span><span>/</span>
+              <span style={{ color: '#22302a', fontWeight: 600 }}>{meta.title}</span>
             </div>
           </div>
           <div className="topbar-spacer" />
@@ -230,19 +230,19 @@ export default function App() {
             <input
               value={globalQuery}
               onChange={(e) => { setGlobalQuery(e.target.value); if (e.target.value && view !== 'orders') setView('orders'); }}
-              placeholder="جستجوی سفارش، مشتری، محصول…"
+              placeholder="دنبال چی می‌گردی؟ سفارش، مشتری، کالا…"
             />
             {globalQuery && (
-              <button onClick={() => setGlobalQuery('')} style={{ border: 0, background: 'transparent', color: '#8a94a6', display: 'grid', placeItems: 'center' }} title="پاک‌کردن جستجو">
+              <button onClick={() => setGlobalQuery('')} style={{ border: 0, background: 'transparent', color: '#8b9a8f', display: 'grid', placeItems: 'center' }} title="پاک‌کردن جستجو">
                 <X size={15} />
               </button>
             )}
           </div>
-          <button className="icon-btn" title="همگام‌سازی داده" onClick={handleSidebarSync} disabled={sidebarSyncing}>
+          <button className="icon-btn" title="تازه کن" onClick={handleSidebarSync} disabled={sidebarSyncing}>
             <RefreshCw size={17} style={sidebarSyncing ? { animation: 'spin .8s linear infinite' } : undefined} />
           </button>
           <button className="btn btn-ghost" onClick={() => exportOrdersCsv(cur)}>
-            <Download size={15} /> خروجی سفارش‌ها
+            <Download size={15} /> دانلود سفارش‌ها
           </button>
         </header>
 
@@ -266,8 +266,8 @@ export default function App() {
             </label>
             <div style={{ flex: 1 }} />
             <span className="filter-note">
-              بازه نمایش: <b style={{ color: '#0a2540' }}>{faDate(from)}</b> تا <b style={{ color: '#0a2540' }}>{faDate(to)}</b>
-              {' '}· آخرین به‌روزرسانی: {faDate(syncedAt, { short: true })}
+              از کی تا کی: <b style={{ color: '#22302a' }}>{faDate(from)}</b> تا <b style={{ color: '#22302a' }}>{faDate(to)}</b>
+              {' '}· آخرین تازه‌سازی: {faDate(syncedAt, { short: true })}
             </span>
           </div>
 
@@ -289,19 +289,19 @@ export default function App() {
               onConnect={handleConnect} onImportCsv={handleImportCsv} onResetDemo={handleResetDemo} toast={toast} />
           )}
 
-          <footer style={{ marginTop: 34, fontSize: 12, color: '#8a94a6', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span>سیستم گزارش‌دهی فروش لِتس‌وایب — متصل به WooCommerce REST API</span>
+          <footer style={{ marginTop: 34, fontSize: 12, color: '#8b9a8f', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>دفتر بازار «دخل‌وخرج» — وصل به سایت فروشگاه شما (WooCommerce)</span>
             <span>·</span>
             <span>مبالغ به تومان و تاریخ‌ها شمسی‌اند</span>
             <span>·</span>
-            <span>فروش خالص = سفارش‌های تکمیل‌شده + در حال پردازش</span>
+            <span>«فروختیم» یعنی سفارش تمام‌شده و در حال آماده‌شدن؛ لغوشده و مرجوعی حساب نمی‌شوند</span>
           </footer>
         </main>
       </div>
 
       {toastMsg && (
         <div className="toast" role="status">
-          <CheckCircle2 size={17} style={{ color: '#4ade80', flexShrink: 0 }} />
+          <CheckCircle2 size={17} style={{ color: '#7fc98f', flexShrink: 0 }} />
           {toastMsg}
         </div>
       )}

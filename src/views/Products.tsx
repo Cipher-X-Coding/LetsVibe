@@ -16,12 +16,12 @@ const CAT_ICON: Record<string, typeof Package> = {
   'ورزش و سفر': Dumbbell,
 };
 const CAT_BG: Record<string, string> = {
-  'موبایل و دیجیتال': '#e8f0fd',
-  'پوشاک و کفش': '#fdecec',
+  'موبایل و دیجیتال': '#e8edf3',
+  'پوشاک و کفش': '#f9e9e2',
   'خانه و آشپزخانه': '#fdf1d7',
-  'زیبایی و سلامت': '#f6e8f5',
-  'کتاب و سرگرمی': '#e5f4ee',
-  'ورزش و سفر': '#e8f5ec',
+  'زیبایی و سلامت': '#f5e8ee',
+  'کتاب و سرگرمی': '#e3efe3',
+  'ورزش و سفر': '#e9efe0',
 };
 
 type SortKey = 'revenue' | 'qty' | 'marginRate' | 'stock';
@@ -58,8 +58,8 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
               <i style={{ width: 10, height: 10, borderRadius: 3, background: CHART_COLORS[i % CHART_COLORS.length], display: 'inline-block' }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
             </div>
-            <div style={{ fontSize: 19, fontWeight: 800, marginTop: 6 }}>{compactToman(c.value)} <span style={{ fontSize: 12, color: '#697386' }}>تومان</span></div>
-            <div style={{ fontSize: 12, color: '#697386' }}>{c.share.toFixed(1)}٪ از فروش این دوره</div>
+            <div style={{ fontSize: 19, fontWeight: 800, marginTop: 6 }}>{compactToman(c.value)} <span style={{ fontSize: 12, color: '#6f7f73' }}>تومان</span></div>
+            <div style={{ fontSize: 12, color: '#6f7f73' }}>{c.share.toFixed(1)}٪ از فروش این دوره</div>
           </div>
         ))}
       </div>
@@ -68,8 +68,8 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
         <div className="banner banner-demo" style={{ marginBottom: 0 }}>
           <AlertTriangle size={18} style={{ flexShrink: 0 }} />
           <span>
-            <b>{num(lowStock.length)} محصول</b> کمتر از ۲۰ عدد موجودی دارند و در این دوره فروش داشته‌اند؛
-            برای جلوگیری از تمام‌شدن موجودی پرفروش‌ها، سفارش خرید را بررسی کنید.
+            <b>{num(lowStock.length)} محصول</b> کمتر از ۲۰ تا در انبارشان مانده و این مدت هم فروش داشته‌اند؛
+            حواست باشد تمام نشوند؛ از تأمین‌کننده دوباره سفارش بده.
           </span>
           <button className="btn btn-ghost btn-sm" style={{ marginInlineStart: 'auto' }} onClick={() => setOnlyLowStock((v) => !v)}>
             {onlyLowStock ? 'حذف فیلتر' : 'نمایش فقط کم‌موجودها'}
@@ -79,22 +79,22 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
 
       <div className="card">
         <CardHeader
-          title="عملکرد محصولات"
-          sub="حاشیه سود بر اساس بهای تمام‌شده ثبت‌شده در ووکامرس محاسبه می‌شود"
+          title="هر کالا چقدر سود داد؟"
+          sub="سود هر کالا = قیمت فروش منهای خرج خریدنش"
           right={
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <div className="search-box" style={{ width: 210, padding: '6px 11px' }}>
                 <Search size={15} />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجوی محصول یا برند…" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="دنبال کدام کالایی؟" />
               </div>
               <select className="select" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-                <option value="revenue">مرتب‌سازی: بیشترین درآمد</option>
-                <option value="qty">بیشترین تعداد فروش</option>
-                <option value="marginRate">بیشترین حاشیه سود</option>
-                <option value="stock">کمترین موجودی</option>
+                <option value="revenue">پول‌سازترین اول</option>
+                <option value="qty">پرفروش‌ترین اول</option>
+                <option value="marginRate">پرسودترین اول</option>
+                <option value="stock">کم‌موجود اول</option>
               </select>
               <button className="btn btn-ghost btn-sm" onClick={() => exportProductsCsv(cur, catalog)}>
-                <Download size={15} /> خروجی CSV
+                <Download size={15} /> دانلود فهرست کالاها
               </button>
             </div>
           }
@@ -103,7 +103,7 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
           <table className="tbl">
             <thead>
               <tr>
-                <th>محصول</th><th>قیمت (تومان)</th><th>فروش</th><th>درآمد</th><th>حاشیه سود</th><th>موجودی</th><th>امتیاز خریداران</th>
+                <th>کالا</th><th>قیمت</th><th>چند تا فروختیم</th><th>درآمد</th><th>سود این کالا</th><th>در انبار</th><th>مشتری‌ها چی می‌گویند؟</th>
               </tr>
             </thead>
             <tbody>
@@ -113,7 +113,7 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
                   <tr key={r.product.id}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                        <div className="prod-thumb" style={{ background: CAT_BG[r.product.category] ?? '#f0f2f5', color: '#425466' }}>
+                        <div className="prod-thumb" style={{ background: CAT_BG[r.product.category] ?? '#f0f2f5', color: '#4c5d54' }}>
                           <Icon size={19} />
                         </div>
                         <div>
@@ -129,11 +129,11 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
                     </td>
                     <td className="num">{num(r.revenue)}</td>
                     <td style={{ minWidth: 150 }}>
-                      <div className="num" style={{ color: r.marginRate >= 30 ? '#0a7d5c' : r.marginRate >= 18 ? '#0a2540' : '#c22730' }}>
+                      <div className="num" style={{ color: r.marginRate >= 30 ? '#2e7d4f' : r.marginRate >= 18 ? '#22302a' : '#b23a2e' }}>
                         {r.marginRate.toFixed(1)}٪
                       </div>
                       <div className="progress" style={{ marginTop: 4, height: 5 }}>
-                        <i style={{ width: `${Math.min(100, Math.max(0, r.marginRate))}%`, background: r.marginRate >= 30 ? '#0aa08c' : r.marginRate >= 18 ? '#635bff' : '#d9556b' }} />
+                        <i style={{ width: `${Math.min(100, Math.max(0, r.marginRate))}%`, background: r.marginRate >= 30 ? '#5b8c6a' : r.marginRate >= 18 ? '#0d7a74' : '#c05f33' }} />
                       </div>
                       <div className="muted">{toman(r.profit)} سود</div>
                     </td>
@@ -145,23 +145,23 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
                       )}
                     </td>
                     <td>
-                      <span className="star"><Star size={15} fill="#e8a13a" strokeWidth={0} /></span>{' '}
+                      <span className="star"><Star size={15} fill="#d99a26" strokeWidth={0} /></span>{' '}
                       <b>{r.product.rating.toFixed(1).replace('.', '٫')}</b>
-                      <span className="muted"> ({num(r.product.reviews)} دیدگاه)</span>
+                      <span className="muted"> ({num(r.product.reviews)} نظر)</span>
                     </td>
                   </tr>
                 );
               })}
               {rows.length === 0 && (
-                <tr><td colSpan={7} className="empty-state">محصولی با این جستجو/فیلتر پیدا نشد</td></tr>
+                <tr><td colSpan={7} className="empty-state">کالایی با این جستجو پیدا نشد</td></tr>
               )}
             </tbody>
           </table>
         </div>
         <div className="pager">
-          <span>نمایش <b>{num(rows.length)}</b> محصول</span>
+          <span>نمایش <b>{num(rows.length)}</b> کالا</span>
           <div className="spacer" />
-          <span>ستون «حاشیه سود» از (قیمت فروش − بهای تمام‌شده) محاسبه می‌شود و هزینه ارسال/عملیات در آن نیست.</span>
+          <span>«سود کالا» یعنی قیمت فروش منهای پولی که برای خریدنش دادیم؛ خرج ارسال و بسته‌بندی تویش نیست.</span>
         </div>
       </div>
     </div>

@@ -303,14 +303,14 @@ export function buildInsights(cur: Order[], prev: Order[], curS: Summary, prevS:
   if (refundRate > 3.5) {
     out.push({
       tone: 'warning',
-      title: 'نرخ مرجوعی بالاتر از میانگین است',
+      title: 'مرجوعی‌ها زیاد شده‌اند',
       body: `${refundRate.toFixed(1)}٪ از سفارش‌های این دوره مرجوع شده‌اند. بیشترین مرجوعی‌ها معمولاً از اختلاف سایز/رنگ یا مغایرت عکس محصول با کالای واقعی است؛ توضیحات و جدول سایزبندی را دقیق‌تر کنید.`,
       metric: `${refundRate.toFixed(1)}٪ مرجوعی`,
     });
   } else if (curS.allOrders > 0) {
     out.push({
       tone: 'positive',
-      title: 'نرخ مرجوعی تحت کنترل است',
+      title: 'مرجوعی‌ها کم‌اند و اوضاع خوب است',
       body: `فقط ${refundRate.toFixed(1)}٪ از سفارش‌ها مرجوع شده‌اند که برای فروشگاه آنلاین عدد سالمی است.`,
       metric: `${refundRate.toFixed(1)}٪ مرجوعی`,
     });

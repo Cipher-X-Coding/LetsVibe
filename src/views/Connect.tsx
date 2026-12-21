@@ -93,20 +93,20 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
       <div className="banner banner-info no-print" style={{ marginBottom: 0 }}>
         <PlugZap size={18} style={{ flexShrink: 0 }} />
         <span>
-          وضعیت فعلی داده: <b>{source === 'demo' ? 'نمایشی' : source === 'csv' ? 'فایل CSV' : 'ووکامرس'}</b>
+          الان دفتر از کجا می‌خواند: <b>{source === 'demo' ? 'تمرینی' : source === 'csv' ? 'فایل' : 'سایت دکان'}</b>
           {' '}· {num(ordersCount)} سفارش
           {syncedAt ? ` · آخرین همگام‌سازی ${faDate(syncedAt, { weekday: true })}` : ''}
         </span>
         {source !== 'demo' && (
-          <button className="btn btn-ghost btn-sm" style={{ marginInlineStart: 'auto' }} onClick={() => { onResetDemo(); toast('به دیتای نمایشی برگشتید'); }}>
-            <RotateCcw size={14} /> بازگشت به دیتای نمایشی
+          <button className="btn btn-ghost btn-sm" style={{ marginInlineStart: 'auto' }} onClick={() => { onResetDemo(); toast('برگشتیم به دیتای تمرینی'); }}>
+            <RotateCcw size={14} /> برگرد به تمرینی
           </button>
         )}
       </div>
 
       <div className="grid-2eq" style={{ alignItems: 'start' }}>
         <div className="card">
-          <CardHeader title="اتصال به ووکامرس" sub="سفارش‌ها و محصولات مستقیم از سایت شما خوانده می‌شود" right={<Globe size={18} style={{ color: '#635bff' }} />} />
+          <CardHeader title="دکان اینترنتی‌ات را وصل کن" sub="سفارش‌ها مستقیم از سایت خودت می‌آیند توی دفتر" right={<Globe size={18} style={{ color: '#0d7a74' }} />} />
           <div className="card-bd">
             <div className="stack" style={{ gap: 14 }}>
               <div className="field">
@@ -133,15 +133,15 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
 
             <div style={{ display: 'flex', gap: 9, marginTop: 16, flexWrap: 'wrap' }}>
               <button className="btn btn-ghost" disabled={!valid || testing || syncing} onClick={handleTest}>
-                {testing ? <><span className="spinner dark" /> در حال تست…</> : 'تست اتصال'}
+                {testing ? <><span className="spinner dark" /> داریم امتحان می‌کنیم…</> : 'اول امتحان کن'}
               </button>
               <button className="btn btn-primary" disabled={!valid || syncing || testing} onClick={handleSync}>
-                {syncing ? <><span className="spinner" /> همگام‌سازی ({num(syncProgress)})…</> : <><RefreshCw size={15} /> همگام‌سازی سفارش‌ها</>}
+                {syncing ? <><span className="spinner" /> داریم می‌آوریم… ({num(syncProgress)})</> : <><RefreshCw size={15} /> بیاور و وصل کن</>}
               </button>
             </div>
 
-            <div className="alert-box" style={{ marginTop: 16, background: '#f8fafc', border: '1px solid #e3e6eb', color: '#425466' }}>
-              <ShieldCheck size={17} style={{ flexShrink: 0, color: '#0a7d5c' }} />
+            <div className="alert-box" style={{ marginTop: 16, background: '#faf6ea', border: '1px solid #e6dbc2', color: '#4c5d54' }}>
+              <ShieldCheck size={17} style={{ flexShrink: 0, color: '#2e7d4f' }} />
               <span>
                 کلیدها فقط در مرورگر خودتان (localStorage) ذخیره می‌شوند و به هیچ سرور دیگری ارسال نمی‌شوند.
                 برای امنیت، در ووکامرس کلید را فقط با دسترسی <b>Read</b> بسازید. توجه: اگر دامنه این داشبورد با دامنه فروشگاه فرق داشته باشد، مرورگر به‌خاطر CORS ممکن است درخواست را ببندد؛ در این صورت روی سایت ووکامرس هدر CORS/افزونه مجاز کنید یا داشبورد را روی همان دامنه اجرا کنید.
@@ -152,7 +152,7 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
 
         <div className="stack" style={{ gap: 18 }}>
           <div className="card">
-            <CardHeader title="مراحل ساخت کلید API در ووکامرس" sub="حدود دو دقیقه طول می‌کشد" />
+            <CardHeader title="چطور کلید بگیریم؟ قدم‌به‌قدم" sub="حدود دو دقیقه طول می‌کشد" />
             <div className="card-bd">
               <div className="steps">
                 <div className="step"><div className="step-num">۱</div><div>
@@ -176,15 +176,15 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
           </div>
 
           <div className="card">
-            <CardHeader title="ورود با فایل CSV / Excel" sub="وقتی API در دسترس نیست یا خروجی فروشگاه را دارید" right={<FileSpreadsheet size={18} style={{ color: '#0aa08c' }} />} />
+            <CardHeader title="با فایل هم می‌شود" sub="اگر فایل خروجی فروشگاه را داری، همین‌جا بینداز" right={<FileSpreadsheet size={18} style={{ color: '#5b8c6a' }} />} />
             <div className="card-bd">
-              <p style={{ fontSize: 12.5, color: '#425466', lineHeight: 1.9 }}>
+              <p style={{ fontSize: 12.5, color: '#4c5d54', lineHeight: 1.9 }}>
                 فایل CSV با ستون‌های فارسی (شماره سفارش، تاریخ شمسی مثل ۱۴۰۵/۰۹/۳۰، مشتری، استان، محصول، دسته‌بندی، تعداد، قیمت واحد، تخفیف، ارسال، مبلغ نهایی، کانال، پرداخت، وضعیت) را انتخاب کنید؛ هر ردیف یک سفارش در نظر گرفته می‌شود.
               </p>
               <div style={{ display: 'flex', gap: 9, marginTop: 12, flexWrap: 'wrap' }}>
                 <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ''; }} />
                 <button className="btn btn-primary" onClick={() => fileRef.current?.click()}>
-                  <FileSpreadsheet size={16} /> انتخاب و ورود فایل CSV
+                  <FileSpreadsheet size={16} /> یک فایل انتخاب کن
                 </button>
                 <button className="btn btn-ghost" onClick={downloadSample}>
                   <Download size={15} /> دانلود فایل نمونه
@@ -194,10 +194,10 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
           </div>
 
           <div className="card">
-            <CardHeader title="نگاشت داده ووکامرس ← گزارش" sub="اینکه هر فیلد سایت کجا در گزارش می‌نشیند" />
+            <CardHeader title="هر چیز سایت کجا در دفتر می‌نشیند؟" sub="خلاصه ساده‌اش اینجاست" />
             <div className="table-wrap">
               <table className="tbl" style={{ minWidth: 420 }}>
-                <thead><tr><th>در ووکامرس</th><th>در گزارش فروش</th></tr></thead>
+                <thead><tr><th>در سایت شما</th><th>در دفتر بازار</th></tr></thead>
                 <tbody>
                   {[
                     ['orders.total / line_items', 'مبلغ فروش، میانگین سفارش، درآمد محصول'],
@@ -206,7 +206,7 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
                     ['orders.shipping_total', 'درآمد ارسال و ارسال رایگان'],
                     ['billing.state / city', 'گزارش استانی و شهری'],
                     ['orders.payment_method_title', 'روش‌های پرداخت'],
-                    ['customer_id', 'مشتری جدید/بازگشتی و نرخ وفاداری'],
+                    ['customer_id', 'تازه‌وارد و قدیمی و اینکه مشتری برمی‌گردد یا نه'],
                     ['meta_data با کلید channel (اختیاری)', 'کانال فروش؛ در غیر این صورت «وب‌سایت موبایل»'],
                   ].map(([a, b]) => (
                     <tr key={a}><td><code className="inline">{a}</code></td><td>{b}</td></tr>
@@ -214,11 +214,11 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
                 </tbody>
               </table>
             </div>
-            <div style={{ padding: '12px 20px 16px', fontSize: 12, color: '#697386', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+            <div style={{ padding: '12px 20px 16px', fontSize: 12, color: '#6f7f73', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
               <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
               <span>بهای تمام‌شده برای محاسبه سود از کاتالوگ داخلی خوانده می‌شود؛ اگر محصول ووکامرس در کاتالوگ نبود، ۶۵٪ قیمت به‌عنوان هزینه پیش‌فرض در نظر گرفته می‌شود.</span>
             </div>
-            {syncing && <div style={{ padding: '0 20px 16px', fontSize: 12.5, color: '#425466', display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> در حال دریافت سفارش‌ها… {num(syncProgress)} سفارش گرفته شد</div>}
+            {syncing && <div style={{ padding: '0 20px 16px', fontSize: 12.5, color: '#4c5d54', display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> داریم سفارش‌ها را می‌آوریم… {num(syncProgress)} تا گرفتیم</div>}
           </div>
         </div>
       </div>

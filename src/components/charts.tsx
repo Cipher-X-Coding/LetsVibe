@@ -76,8 +76,8 @@ export function AreaChart({
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height, display: 'block' }} preserveAspectRatio="none">
         <defs>
           <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#635bff" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#635bff" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="#0d7a74" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#0d7a74" stopOpacity="0.02" />
           </linearGradient>
         </defs>
 
@@ -85,8 +85,8 @@ export function AreaChart({
           const y = PAD.top + (H - PAD.top - PAD.bottom) * (1 - g);
           return (
             <g key={g}>
-              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke="#eceef2" strokeWidth="1" />
-              <text x={W - PAD.right - 2} y={y - 4} fontSize="10" fill="#8a94a6" textAnchor="end">
+              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke="#eee5cf" strokeWidth="1" />
+              <text x={W - PAD.right - 2} y={y - 4} fontSize="10" fill="#8b9a8f" textAnchor="end">
                 {metric === 'revenue' ? compactToman(data.max * g) : toFa(Math.round(data.max * g))}
               </text>
             </g>
@@ -94,7 +94,7 @@ export function AreaChart({
         })}
 
         {compare && points.length > 1 && (
-          <path d={smoothPath(data.prev)} fill="none" stroke="#9aa6b8" strokeWidth="1.6" strokeDasharray="5 4" />
+          <path d={smoothPath(data.prev)} fill="none" stroke="#a8b3a2" strokeWidth="1.6" strokeDasharray="5 4" />
         )}
 
         {points.length > 1 && (
@@ -103,26 +103,26 @@ export function AreaChart({
               d={`${smoothPath(data.cur)} L ${data.cur[data.cur.length - 1].x} ${H - PAD.bottom} L ${data.cur[0].x} ${H - PAD.bottom} Z`}
               fill="url(#areaFill)"
             />
-            <path d={smoothPath(data.cur)} fill="none" stroke="#635bff" strokeWidth="2.4" strokeLinecap="round" />
+            <path d={smoothPath(data.cur)} fill="none" stroke="#0d7a74" strokeWidth="2.4" strokeLinecap="round" />
           </>
         )}
 
         {hoverXY && (
           <g>
-            <line x1={hoverXY.x} x2={hoverXY.x} y1={PAD.top} y2={H - PAD.bottom} stroke="#0a2540" strokeOpacity="0.25" strokeDasharray="3 3" />
-            <circle cx={hoverXY.x} cy={hoverXY.y} r="4.5" fill="#635bff" stroke="#fff" strokeWidth="2" />
+            <line x1={hoverXY.x} x2={hoverXY.x} y1={PAD.top} y2={H - PAD.bottom} stroke="#22302a" strokeOpacity="0.25" strokeDasharray="3 3" />
+            <circle cx={hoverXY.x} cy={hoverXY.y} r="4.5" fill="#0d7a74" stroke="#fff" strokeWidth="2" />
           </g>
         )}
       </svg>
 
       {/* برچسب محور افقی — نمونه‌برداری برای جلوگیری از شلوغی */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 6px', fontSize: 11, color: '#8a94a6', direction: 'rtl' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 6px', fontSize: 11, color: '#8b9a8f', direction: 'rtl' }}>
         {points
           .map((p, i) => ({ p, i }))
           .filter(({ i }) => i === 0 || i === points.length - 1 || i % Math.ceil(points.length / 7) === 0)
           .slice(0, 8)
           .map(({ p, i }) => (
-            <span key={i} style={{ fontWeight: hover === i ? 700 : 400, color: hover === i ? '#0a2540' : undefined }}>
+            <span key={i} style={{ fontWeight: hover === i ? 700 : 400, color: hover === i ? '#22302a' : undefined }}>
               {p.label}
             </span>
           ))}
@@ -151,7 +151,7 @@ export function AreaChart({
   );
 }
 
-export function Sparkline({ values, color = '#635bff', height = 40 }: { values: number[]; color?: string; height?: number }) {
+export function Sparkline({ values, color = '#0d7a74', height = 40 }: { values: number[]; color?: string; height?: number }) {
   const id = useMemo(() => `sg-${Math.random().toString(36).slice(2, 8)}`, []);
   const w = 220;
   const h = 48;
@@ -188,7 +188,7 @@ export function Donut({
     <div className="donut-wrap">
       <div style={{ position: 'relative', width: 150, height: 150, flexShrink: 0 }} dir="ltr">
         <svg viewBox="0 0 140 140" style={{ width: 150, height: 150, transform: 'rotate(-90deg)' }}>
-          <circle cx="70" cy="70" r={r} fill="none" stroke="#eef0f4" strokeWidth="17" />
+          <circle cx="70" cy="70" r={r} fill="none" stroke="#f3ecd9" strokeWidth="17" />
           {slices.map((s) => {
             const len = (s.share / totalShare) * c;
             const el = (
@@ -208,7 +208,7 @@ export function Donut({
         <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', textAlign: 'center' }}>
           <div>
             <div style={{ fontSize: 20, fontWeight: 800 }}>{toFa(slices.length)} مورد</div>
-            <div style={{ fontSize: 11, color: '#697386' }}>دسته‌بندی</div>
+            <div style={{ fontSize: 11, color: '#6f7f73' }}>گروه کالا</div>
           </div>
         </div>
       </div>
@@ -216,8 +216,8 @@ export function Donut({
         {slices.map((s) => (
           <div className="row" key={s.name}>
             <i style={{ width: 10, height: 10, borderRadius: 3, background: s.color, display: 'inline-block' }} />
-            <span style={{ color: '#425466' }}>{s.name}</span>
-            <span className="v">{num(s.value)} <span style={{ color: '#8a94a6', fontWeight: 500, fontSize: 11.5 }}> ({s.share.toFixed(0)}٪)</span></span>
+            <span style={{ color: '#4c5d54' }}>{s.name}</span>
+            <span className="v">{num(s.value)} <span style={{ color: '#8b9a8f', fontWeight: 500, fontSize: 11.5 }}> ({s.share.toFixed(0)}٪)</span></span>
           </div>
         ))}
       </div>
@@ -228,7 +228,7 @@ export function Donut({
 /** میله‌های افقی رتبه‌بندی (جایگزین سبک و خوانای چارت میله‌ای در RTL) */
 export function RankBars({
   rows,
-  color = '#635bff',
+  color = '#0d7a74',
   format,
 }: {
   rows: { name: string; value: number; sub?: string }[];
@@ -242,7 +242,7 @@ export function RankBars({
         <div className="mini-bar-row" key={r.name}>
           <div className="lbl" title={r.name}>
             {r.name}
-            {r.sub && <span style={{ color: '#8a94a6', fontSize: 11 }}> — {r.sub}</span>}
+            {r.sub && <span style={{ color: '#8b9a8f', fontSize: 11 }}> — {r.sub}</span>}
           </div>
           <div className="progress">
             <i style={{ width: `${(r.value / max) * 100}%`, background: typeof color === 'function' ? color(i) : color }} />
@@ -255,4 +255,4 @@ export function RankBars({
   );
 }
 
-export const CHART_COLORS = ['#635bff', '#0aa08c', '#e8a13a', '#d9556b', '#3a86d5', '#8a6bc9', '#5aa469', '#c26d2d', '#697386', '#b0528a'];
+export const CHART_COLORS = ['#0d7a74', '#c05f33', '#d99a26', '#3d5a80', '#7d8c3f', '#8f4f6d', '#5b8c6a', '#b26a2a', '#6f7f73', '#9b4a6b'];
