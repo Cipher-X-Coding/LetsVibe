@@ -89,7 +89,7 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
   };
 
   return (
-    <div className="stack" style={{ gap: 18 }}>
+    <div className="stack">
       <div className="banner banner-info no-print" style={{ marginBottom: 0 }}>
         <PlugZap size={18} style={{ flexShrink: 0 }} />
         <span>
@@ -150,7 +150,7 @@ export default function ConnectView({ source, syncedAt, ordersCount, onConnect, 
           </div>
         </div>
 
-        <div className="stack" style={{ gap: 18 }}>
+        <div className="stack">
           <div className="card">
             <CardHeader title="مراحل ساخت کلید در ووکامرس" sub="حدود دو دقیقه طول می‌کشد" />
             <div className="card-bd">

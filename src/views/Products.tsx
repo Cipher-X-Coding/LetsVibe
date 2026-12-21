@@ -50,7 +50,7 @@ export default function ProductsView({ cur, catalog }: { cur: Order[]; catalog: 
   const lowStock = useMemo(() => productRows(cur, catalog).filter((r) => r.product.stock < 20), [cur, catalog]);
 
   return (
-    <div className="stack" style={{ gap: 18 }}>
+    <div className="stack">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 14 }}>
         {cats.map((c, i) => (
           <div className="card" key={c.name} style={{ padding: '14px 18px' }}>

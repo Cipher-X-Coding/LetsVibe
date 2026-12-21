@@ -57,7 +57,7 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
   ];
 
   return (
-    <div className="stack" style={{ gap: 18 }}>
+    <div className="stack">
       <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', marginBottom: 0 }}>
         {stats.map((st) => (
           <div className="card kpi-card" key={st.label}>
