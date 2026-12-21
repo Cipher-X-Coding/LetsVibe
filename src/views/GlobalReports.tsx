@@ -485,7 +485,7 @@ export default function GlobalReports({ cur, prev, all, catalog, from, to, sourc
               sub="هر ردیف: مشتریانی که اولین خریدشان در آن ماه بوده؛ ستون‌ها: چند درصدشان در ماه‌های بعد برگشتند"
               right={<span className="tag">ریزش نسبت به دوره قبل: {faPct(cohort.churn)} ({num(cohort.prevCount)} مشتری)</span>}
             />
-            <div className="table-wrap">
+            <div className="table-wrap keep-scroll">
               <table className="tbl" style={{ minWidth: 640 }}>
                 <thead>
                   <tr><th>اولین خرید</th><th>تعداد مشتری</th>{[0, 1, 2, 3, 4, 5, 6, 7].map((k) => <th key={k}>ماه +{num(k)}</th>)}</tr>

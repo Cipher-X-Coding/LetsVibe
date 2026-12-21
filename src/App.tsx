@@ -216,6 +216,34 @@ export default function App() {
 
   const meta = TITLES[view];
 
+  // در موبایل، جدول‌ها به لیست تبدیل می‌شوند؛ برچسب هر ستون از سطر عنوان خوانده و روی خانه‌ها گذاشته می‌شود
+  useEffect(() => {
+    let raf = 0;
+    const labelTables = () => {
+      document.querySelectorAll('main.content .tbl').forEach((tbl) => {
+        if (tbl.closest('.keep-scroll')) return;
+        const heads = tbl.querySelectorAll('thead th');
+        if (!heads.length) return;
+        tbl.querySelectorAll('tbody tr').forEach((tr) => {
+          const cells = tr.querySelectorAll('td');
+          if (cells.length !== heads.length) return;
+          cells.forEach((td, i) => {
+            if (i === 0) return;
+            const label = heads[i]?.textContent?.trim();
+            if (label) td.setAttribute('data-label', label);
+          });
+        });
+      });
+    };
+    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(labelTables); };
+    labelTables();
+    const root = document.querySelector('main.content');
+    const mo = root ? new MutationObserver(schedule) : null;
+    if (mo && root) mo.observe(root, { childList: true, subtree: true });
+    window.addEventListener('resize', schedule);
+    return () => { mo?.disconnect(); cancelAnimationFrame(raf); window.removeEventListener('resize', schedule); };
+  }, []);
+
   return (
     <div className="app-shell">
       <TopNav
@@ -231,7 +259,7 @@ export default function App() {
         theme={theme} onToggleTheme={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
       />
 
-      <main className="content">
+      <main className={`content view-${view}`}>
         <div className="page-head no-print">
           <div>
             <h1>{meta.title}</h1>

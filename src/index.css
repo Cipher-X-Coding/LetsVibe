@@ -839,27 +839,128 @@ body::before { display: none; }
 .cr-chip:hover { background: var(--card-soft); }
 .cr-digest { background: var(--card-soft); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
 
-/* ---------- تجربه موبایل: ناوبری پایینی و چیدمان لمسی ---------- */
+/* ---------- موبایل: چیدمان اختصاصی، نه فشرده‌سازی دسکتاپ ---------- */
 .mobile-nav, .mobile-sheet-root { display: none; }
 
 @media (max-width: 768px) {
   body { -webkit-tap-highlight-color: transparent; }
 
-  /* هدر بالای باریک موبایلی؛ لینک‌های متنی جایشان را به نوار پایین داده‌اند */
+  /* هدر بالای باریک */
   .top-links { display: none !important; }
   .topnav-inner { height: 54px; padding: 0 14px; gap: 10px; }
   .top-icon-btn { min-width: 44px; min-height: 44px; }
   .top-avatar { display: none; }
   .conn-pill { font-size: 11.5px; padding: 5px 10px; }
 
-  /* محتو زیر نوار پایین جا می‌شود */
-  .content { padding: 16px 14px calc(94px + env(safe-area-inset-bottom, 0px)); }
-  .page-head { margin-bottom: 18px; align-items: center; }
-  .page-head h1 { font-size: 23px; }
+  /* جریان تک‌ستونه با فضای تنفس واقعی */
+  .content { padding: 14px 16px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .page-head { margin-bottom: 16px; align-items: center; }
+  .page-head h1 { font-size: 22px; }
+  .page-sub { font-size: 12px; }
   .page-head .btn .btn-label { display: none; }
   .page-head .btn { padding: 0 13px; }
+  .section { padding: 26px 0; }
+  .section-hd { margin-bottom: 14px; }
+  .section-hd h3 { font-size: 18px; }
+  .section-sub { display: none; }
+  .stack { gap: 14px !important; }
+  .demo-note { font-size: 12.5px; line-height: 1.7; }
+  .insight-row { padding: 16px 0; }
 
-  /* نوار پایینی به سبک iOS */
+  /* فیلترها تمام‌عرض؛ سلکت‌ها کنار هم، سوییچ در ردیف خودش */
+  .filter-bar { flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .filter-bar .segmented { display: flex; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .filter-bar .segmented::-webkit-scrollbar { display: none; }
+  .filter-bar .segmented button { flex: 1 0 auto; min-height: 42px; }
+  .filter-bar .select { flex: 1 1 150px; min-height: 46px; font-size: 16px; }
+  .filter-bar .switch { flex: 1 1 100%; padding: 4px 2px; }
+
+  /* تب‌های گزارش‌ها: نوار چسبان زیر هدر، لبه‌به‌لبه */
+  .seg-tabs {
+    display: flex; width: calc(100% + 32px); max-width: none;
+    margin: 0 -16px 16px; padding: 10px 16px;
+    overflow-x: auto; scrollbar-width: none;
+    position: sticky; top: 55px; z-index: 35;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border); border-radius: 0;
+  }
+  .seg-tabs::-webkit-scrollbar { display: none; }
+  .seg-tabs button { flex: 0 0 auto; min-height: 42px; padding: 9px 16px; }
+
+  /* گریدهای آماری: تک‌ستون، کارت بزرگ، خوانا */
+  .kpi-grid { grid-template-columns: 1fr !important; gap: 12px !important; }
+  .kpi-card { padding: 18px !important; }
+  .kpi-value { font-size: 25px; }
+  .kv-grid { grid-template-columns: 1fr; }
+  .grid-2eq { grid-template-columns: 1fr !important; gap: 14px; }
+  .two-col { grid-template-columns: 1fr !important; gap: 26px; }
+  .report-cols { grid-template-columns: 1fr !important; }
+
+  /* نمای کلی: عدد غول‌پیکر متناسب، سه شاخص ردیفی، نمودار لبه‌به‌لبه */
+  .giant-num { font-size: clamp(42px, 13vw, 60px); }
+  .giant-num .unit { font-size: 15px; }
+  .kpi-trio { grid-template-columns: 1fr; gap: 0; margin-top: 28px; padding-top: 6px; }
+  .trio-item { padding: 15px 2px; border-bottom: 1px solid var(--border); }
+  .trio-item:last-child { border-bottom: 0; }
+  .trio-item .t-value { font-size: 22px; }
+  .area-chart-wrap { margin-inline: -16px; }
+
+  /* کارت‌ها با پدینگ سخاوتمندانه */
+  .card { border-radius: 18px; }
+  .card-hd { padding: 18px 18px 0; }
+  .card-hd h3 { font-size: 17px; }
+  .card-bd { padding: 14px 18px 18px; }
+
+  /* جدول‌ها ← لیست‌های برچسب‌دار (هر ردیف یک آیتم لیست) */
+  .table-wrap { overflow: visible; }
+  .tbl { min-width: 0 !important; font-size: 14px; }
+  .tbl thead { display: none; }
+  .tbl, .tbl tbody, .tbl tr, .tbl td { display: block; width: 100%; }
+  .tbl tr { padding: 13px 18px; border-bottom: 1px solid var(--border); }
+  .tbl tr:last-child { border-bottom: 0; }
+  .tbl td {
+    border: 0; padding: 4px 0; min-height: 26px;
+    display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
+  }
+  .tbl td::before {
+    content: attr(data-label);
+    color: var(--ink-3); font-size: 12px; font-weight: 600; flex-shrink: 0;
+  }
+  .tbl td:first-child {
+    font-weight: 800; font-size: 15.5px; color: var(--ink);
+    padding-bottom: 9px; margin-bottom: 5px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .tbl td:first-child::before { content: none; }
+  .tbl td[colspan] { display: block; text-align: center; padding: 22px 0; }
+  .tbl .stmt-total { background: var(--card-soft); border-radius: 12px; padding-inline: 14px; }
+
+  /* جدول‌های خیلی عریض (کوهورت) اسکرولی می‌مانند */
+  .table-wrap.keep-scroll {
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--border); border-radius: 14px;
+  }
+  .table-wrap.keep-scroll .tbl { display: table; min-width: 620px !important; }
+  .table-wrap.keep-scroll .tbl thead { display: table-header-group; }
+  .table-wrap.keep-scroll .tbl tbody { display: table-row-group; }
+  .table-wrap.keep-scroll .tbl tr { display: table-row; padding: 0; border-bottom: 0; }
+  .table-wrap.keep-scroll .tbl td { display: table-cell; width: auto; border-bottom: 1px solid var(--border); }
+  .table-wrap.keep-scroll .tbl td:first-child { border-bottom: 1px solid var(--border); padding-bottom: 11px; margin-bottom: 0; font-size: 14px; }
+  .table-wrap.keep-scroll .tbl td::before { content: none; }
+
+  /* ورودی‌ها ۱۶ پیکسل (ضد زوم آیفون) و فرم‌ها تمام‌عرضِ روی هم */
+  .input, select.input, textarea.input, .select, .search-box input { font-size: 16px; }
+  .btn { min-height: 47px; }
+  .search-box { width: 100% !important; }
+  .cr-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .cr-row .input { width: 100% !important; }
+  .cr-row .btn { width: 100%; justify-content: center; }
+  .cr-row .top-icon-btn { align-self: flex-start; }
+
+  .cash-bar-wrap { height: 110px; }
+
+  /* نوار پایینی iOS */
   .mobile-nav {
     display: flex;
     position: fixed; bottom: 0; inset-inline: 0; z-index: 60;
@@ -872,12 +973,12 @@ body::before { display: none; }
   .mnav-btn {
     flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     background: none; border: 0; cursor: pointer; font-family: inherit;
-    font-size: 10.5px; font-weight: 600; color: var(--ink-3);
-    padding: 6px 2px 4px; border-radius: 12px; min-height: 52px;
+    font-size: 11px; font-weight: 600; color: var(--ink-3);
+    padding: 6px 2px 4px; border-radius: 12px; min-height: 54px;
   }
   .mnav-btn.active { color: var(--primary); }
 
-  /* Bottom Sheet منوی «بیشتر» */
+  /* Bottom Sheet «بیشتر» */
   .mobile-sheet-root { display: block; }
   .mobile-sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.38); z-index: 70; animation: fadein .18s ease; }
   .mobile-sheet {
@@ -890,50 +991,10 @@ body::before { display: none; }
   @keyframes fadein { from { opacity: 0; } }
   .msheet-handle { width: 38px; height: 4px; border-radius: 99px; background: var(--border-strong); margin: 2px auto 12px; }
   .msheet-row {
-    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px;
-    padding: 12px 4px; background: none; border: 0; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px;
+    padding: 13px 4px; background: none; border: 0; border-bottom: 1px solid var(--border);
     cursor: pointer; font-family: inherit; text-align: right; color: var(--ink);
   }
   .msheet-row:last-child { border-bottom: 0; }
-  .msheet-icon { width: 38px; height: 38px; border-radius: 11px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; flex-shrink: 0; }
-
-  /* ورودی‌ها ۱۶ پیکسل تا آیفون هنگام فوکوس زوم نکند */
-  .input, select.input, textarea.input, .search-box input { font-size: 16px; }
-  .btn { min-height: 46px; }
-  .segmented button { min-height: 42px; padding: 9px 15px; font-size: 13.5px; }
-
-  /* گریدها: دو ستون موبایلی به جای چهار ستون دسکتاپ */
-  .kpi-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px !important; }
-  .kpi-value { font-size: 20px; }
-  .kv-grid { grid-template-columns: 1fr; }
-  .grid-2eq { grid-template-columns: 1fr !important; gap: 16px; }
-  .two-col { grid-template-columns: 1fr !important; gap: 24px; }
-
-  /* نمای کلی: عدد غول‌پیکر کوچک‌تر و سه شاخص به‌صورت ردیف‌های تمام‌عرض */
-  .giant-num { font-size: clamp(40px, 12vw, 58px); }
-  .giant-num .unit { font-size: 15px; }
-  .kpi-trio { grid-template-columns: 1fr; gap: 0; margin-top: 26px; padding-top: 10px; }
-  .trio-item { padding: 13px 2px; border-bottom: 1px solid var(--border); }
-  .trio-item:last-child { border-bottom: 0; }
-
-  /* کارت و بخش‌ها فشرده‌تر و لمسی‌تر */
-  .card-hd { padding: 16px 16px 0; }
-  .card-bd { padding: 12px 16px 16px; }
-  .section { padding: 20px 0; }
-  .section-hd h3 { font-size: 17px; }
-
-  /* جدول‌ها: اسکرول افقی با ستون اول چسبان */
-  .tbl th, .tbl td { padding: 11px 12px; }
-  .tbl th:first-child, .tbl td:first-child {
-    position: sticky; right: 0; z-index: 1; background: var(--card);
-    box-shadow: -10px 0 14px -12px rgba(0,0,0,.35);
-  }
-  .table-wrap { -webkit-overflow-scrolling: touch; }
-
-  .cash-bar-wrap { height: 100px; }
-  .cr-row { flex-wrap: wrap; }
-  .cr-row .input { min-width: 118px; }
-  .demo-note { font-size: 12.5px; line-height: 1.7; }
-  .filter-bar { flex-wrap: wrap; gap: 8px; }
-  .tbl { font-size: 13px; }
+  .msheet-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; flex-shrink: 0; }
 }

@@ -72,7 +72,7 @@ export function AreaChart({
   const tipTop = hoverXY ? `${(hoverXY.y / H) * 100}%` : 0;
 
   return (
-    <div ref={ref} style={{ position: 'relative' }} dir="ltr" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+    <div ref={ref} className="area-chart-wrap" style={{ position: 'relative' }} dir="ltr" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height, display: 'block' }} preserveAspectRatio="none">
         <defs>
           <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">

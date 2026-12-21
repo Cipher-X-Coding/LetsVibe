@@ -329,6 +329,7 @@ function ProfitTab({ cur, all, from, to, days }: { cur: Order[]; all: Order[]; f
         <CardHeader title="صورت سود خالص" sub="سود بعد از همه هزینه‌های ثابت و تبلیغات دوره" />
         <div className="table-wrap">
           <table className="tbl" style={{ minWidth: 520 }}>
+            <thead><tr><th>شرح</th><th>مبلغ (تومان)</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.label} className={r.total ? 'stmt-total' : undefined}>
