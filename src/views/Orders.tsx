@@ -23,7 +23,7 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
   }, [orders]);
 
   const filtered = useMemo(() => {
-    const needle = (globalQuery || q).trim();
+    const needle = (q || globalQuery).trim();
     return orders
       .filter((o) => status === 'all' || o.status === status)
       .filter((o) =>
