@@ -3,6 +3,7 @@ import {
   Search, RefreshCw, Download, X, CheckCircle2, Moon, Sun, LayoutDashboard, TrendingUp,
   Package, Users, ShoppingBag, FileBarChart, PlugZap,
 } from 'lucide-react';
+import MobileNav from './components/MobileNav';
 import TopNav, { type View } from './components/TopNav';
 import Overview from './views/Overview';
 import Sales from './views/Sales';
@@ -224,6 +225,10 @@ export default function App() {
         theme={theme} onToggleTheme={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
         query={globalQuery}
         onQuery={(v) => { setGlobalQuery(v); if (v && view !== 'orders') setView('orders'); }}
+      />
+      <MobileNav
+        view={view} setView={setView}
+        theme={theme} onToggleTheme={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
       />
 
       <main className="content">
