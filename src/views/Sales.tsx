@@ -50,9 +50,9 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
   }, [cur]);
 
   const stats = [
-    { icon: BadgePercent, label: 'تخفیف‌هایی که دادیم', value: toman(s.discount), sub: s.gross ? `${((s.discount / Math.max(1, s.gross)) * 100).toFixed(1)}٪ از فروش ناخالص` : '' },
-    { icon: Truck, label: 'پول ارسال', value: toman(s.shipping), sub: `${num(s.orders)} سفارش مشمول ارسال` },
-    { icon: RotateCcw, label: 'برگشتی و مرجوعی', value: `${num(s.refundedCount)} سفارش`, sub: toman(s.refundedAmount) },
+    { icon: BadgePercent, label: 'مجموع تخفیف‌ها', value: toman(s.discount), sub: s.gross ? `${((s.discount / Math.max(1, s.gross)) * 100).toFixed(1)}٪ از فروش ناخالص` : '' },
+    { icon: Truck, label: 'هزینه ارسال دریافتی', value: toman(s.shipping), sub: `${num(s.orders)} سفارش مشمول ارسال` },
+    { icon: RotateCcw, label: 'مرجوعی و استرداد', value: `${num(s.refundedCount)} سفارش`, sub: toman(s.refundedAmount) },
     { icon: CreditCard, label: 'فروش قبل از تخفیف', value: toman(s.gross), sub: 'بدون احتساب هزینه ارسال' },
   ];
 
@@ -61,7 +61,7 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
       <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', marginBottom: 0 }}>
         {stats.map((st) => (
           <div className="card kpi-card" key={st.label}>
-            <div className="kpi-label"><st.icon size={15} style={{ color: '#0d7a74' }} /> {st.label}</div>
+            <div className="kpi-label"><st.icon size={15} style={{ color: 'var(--primary)' }} /> {st.label}</div>
             <div className="kpi-value" style={{ fontSize: 20 }}>{st.value}</div>
             <div className="kpi-foot">{st.sub}</div>
           </div>
@@ -70,14 +70,14 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
 
       <div className="card">
         <CardHeader
-          title="فروش و تعداد خرید، کنار هم"
-          sub="می‌خواهی مبلغ فروش را ببینی یا تعداد خریدها را؟"
+          title="روند فروش و سفارش‌ها"
+          sub="نمودار بین مبلغ فروش و تعداد سفارش جابه‌جا می‌شود"
           right={
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Legend items={[{ label: 'دوره جاری', color: '#0d7a74' }, ...(compare ? [{ label: 'دوره قبل', color: '#a8b3a2', dashed: true }] : [])]} />
+              <Legend items={[{ label: 'دوره جاری', color: 'var(--primary)' }, ...(compare ? [{ label: 'دوره قبل', color: '#a8b3a2', dashed: true }] : [])]} />
               <div className="segmented">
                 <button className={metric === 'revenue' ? 'active' : ''} onClick={() => setMetric('revenue')}>مبلغ فروش</button>
-                <button className={metric === 'orders' ? 'active' : ''} onClick={() => setMetric('orders')}>تعداد خرید</button>
+                <button className={metric === 'orders' ? 'active' : ''} onClick={() => setMetric('orders')}>تعداد سفارش</button>
               </div>
             </div>
           }
@@ -87,7 +87,7 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
 
       <div className="grid-2eq">
         <div className="card">
-          <CardHeader title="بازار چه ساعتی شلوغ است؟" sub="سفارش‌ها بیشتر چه ساعتی می‌آیند؟" right={<Clock3 size={18} style={{ color: '#6f7f73' }} />} />
+          <CardHeader title="ساعت‌های اوج خرید" sub="توزیع سفارش‌ها در ساعت‌های مختلف روز" right={<Clock3 size={18} style={{ color: 'var(--ink-3)' }} />} />
           <div className="card-bd">
             <div style={{ height: 150, display: 'flex', alignItems: 'flex-end', gap: 2, direction: 'ltr' }}>
               {hours.map((h) => (
@@ -95,41 +95,41 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
                   style={{
                     flex: 1,
                     height: `${Math.max(3, (h.orders / maxHour) * 100)}%`,
-                    background: h.orders === maxHour ? '#0d7a74' : '#b9d9d2',
+                    background: h.orders === maxHour ? 'var(--primary)' : '#b9d9d2',
                     borderRadius: '3px 3px 0 0',
                     transition: 'height .4s',
                   }} />
               ))}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#8b9a8f', marginTop: 6, direction: 'ltr' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--ink-4)', marginTop: 6, direction: 'ltr' }}>
               <span>00</span><span>06</span><span>12</span><span>18</span><span>23</span>
             </div>
-            <p style={{ fontSize: 12.5, color: '#6f7f73', marginTop: 10, lineHeight: 1.8 }}>
-              اوج سفارش‌ها ساعت <b style={{ color: '#22302a' }}>{toFa(hours.reduce((b, h) => (h.orders > hours[b].orders ? h.hour : b), 0))}:۰۰</b> است؛
-              پس پیامک و تبلیغ را یکی دو ساعت قبلش بفرست تا مشتری دم دست باشد.
+            <p style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 10, lineHeight: 1.8 }}>
+              اوج سفارش‌ها ساعت <b style={{ color: 'var(--ink)' }}>{toFa(hours.reduce((b, h) => (h.orders > hours[b].orders ? h.hour : b), 0))}:۰۰</b> است؛
+              کمپین‌ها و پیامک یادآوری را یکی دو ساعت قبل از این ساعت (حدود ۱۸ تا ۲۰) ارسال کنید.
             </p>
           </div>
         </div>
 
         <div className="card">
-          <CardHeader title="کدام روز هفته شلوغ‌تر است؟" sub="شنبه تا جمعه" />
+          <CardHeader title="فروش بر اساس روز هفته" sub="شنبه تا جمعه" />
           <div className="card-bd">
-            <RankBars rows={weekdays.map((w) => ({ name: w.name, value: w.revenue }))} format={(v) => compactToman(v)} color="#5b8c6a" />
+            <RankBars rows={weekdays.map((w) => ({ name: w.name, value: w.revenue }))} format={(v) => compactToman(v)} color="#12b5a5" />
           </div>
         </div>
       </div>
 
       <div className="card">
-        <CardHeader title="نقشه شلوغی بازار" sub="رنگ پررنگ‌تر یعنی خرید بیشتر؛ از شنبه تا جمعه، از ۱۲ شب تا ۱۲ شب" />
+        <CardHeader title="نقشه خرید هفته و ساعت" sub="رنگ پررنگ‌تر یعنی سفارش بیشتر (شنبه تا جمعه، ساعت ۰ تا ۲۳)" />
         <div className="card-bd">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {heat.names.map((name, r) => (
               <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ width: 64, fontSize: 12, color: '#4c5d54', fontWeight: 600, flexShrink: 0 }}>{name}</span>
+                <span style={{ width: 64, fontSize: 12, color: 'var(--ink-2)', fontWeight: 600, flexShrink: 0 }}>{name}</span>
                 <div className="heat" style={{ flex: 1 }}>
                   {heat.grid[r].map((v, c) => (
                     <i key={c} title={`${name} ساعت ${toFa(c)} — ${num(v)} سفارش`}
-                      style={{ background: v === 0 ? '#f3ecd9' : `rgba(13,122,116,${0.15 + (v / heat.max) * 0.85})` }} />
+                      style={{ background: v === 0 ? 'var(--card-soft)' : `rgba(13,122,116,${0.15 + (v / heat.max) * 0.85})` }} />
                   ))}
                 </div>
               </div>
@@ -143,22 +143,22 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
 
       <div className="grid-2eq">
         <div className="card">
-          <CardHeader title="پول چطور رسید دست‌مان؟" sub="با کارت، پرداخت در محل یا کیف پول؟" />
+          <CardHeader title="روش‌های پرداخت" sub="سهم هر روش از مبلغ فروش" />
           <div className="card-bd">
             <RankBars rows={payments} format={(v) => `${compactToman(v)} تومان`} color={(i) => CHART_COLORS[i % CHART_COLORS.length]} />
           </div>
         </div>
         <div className="card">
-          <CardHeader title="کدهای تخفیف محبوب" sub="کدام کد بیشتر به کار مردم آمد؟" />
+          <CardHeader title="کدهای تخفیف پراستفاده" sub="بر اساس مجموع تخفیف اعطایی" />
           <div className="card-bd">
             {coupons.map((c) => (
               <div className="mini-bar-row" key={c.name} style={{ gridTemplateColumns: '130px 1fr 150px' }}>
                 <div className="lbl" style={{ direction: 'ltr', textAlign: 'right', fontFamily: 'ui-monospace,monospace' }}>{c.name}</div>
-                <div className="progress"><i style={{ width: `${coupons[0] ? (c.discount / coupons[0].discount) * 100 : 0}%`, background: '#d99a26' }} /></div>
+                <div className="progress"><i style={{ width: `${coupons[0] ? (c.discount / coupons[0].discount) * 100 : 0}%`, background: '#f5a524' }} /></div>
                 <div className="val" style={{ fontSize: 12 }}>{num(c.count)} بار · {compactToman(c.discount)}</div>
               </div>
             ))}
-            {coupons.length === 0 && <div className="empty-state">در این مدت کسی از کد تخفیف استفاده نکرده</div>}
+            {coupons.length === 0 && <div className="empty-state">در این دوره کد تخفیفی استفاده نشده است</div>}
           </div>
         </div>
       </div>

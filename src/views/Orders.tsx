@@ -45,15 +45,15 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
       <div className="card-hd" style={{ paddingBottom: 10 }}>
         <div>
           <h3>همه سفارش‌ها</h3>
-          <div className="sub">روی هر سفارش بزن تا ریزش را ببینی</div>
+          <div className="sub">همه سفارش‌های بازه انتخاب‌شده — برای دیدن جزئیات هر سفارش روی آن کلیک کنید</div>
         </div>
         <div className="spacer" />
         <div className="search-box" style={{ width: 220, padding: '6px 11px' }}>
           <Search size={15} />
-          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="دنبال کدام سفارشی؟" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="جستجوی شماره سفارش، مشتری یا کالا…" />
         </div>
         <button className="btn btn-ghost btn-sm" disabled={filtered.length === 0} onClick={() => exportOrdersCsv(filtered)}>
-          <Download size={15} /> دانلود این فهرست
+          <Download size={15} /> خروجی CSV
         </button>
       </div>
 
@@ -67,9 +67,9 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
               onClick={() => { setStatus(st); setPage(0); }}
               className="btn btn-sm"
               style={{
-                border: `1px solid ${status === st ? '#0d7a74' : '#d3d8e0'}`,
-                background: status === st ? '#e2efec' : '#fff',
-                color: status === st ? '#0a635e' : '#4c5d54',
+                border: `1px solid ${status === st ? 'var(--primary)' : 'var(--border-strong)'}`,
+                background: status === st ? 'var(--primary-soft)' : '#fff',
+                color: status === st ? 'var(--primary-hover)' : 'var(--ink-2)',
                 fontWeight: status === st ? 800 : 600,
               }}
             >
@@ -82,7 +82,7 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
       <div className="table-wrap">
         <table className="tbl">
           <thead>
-            <tr><th style={{ width: 34 }}></th><th>شماره سفارش</th><th>تاریخ</th><th>مشتری</th><th>مقصد</th><th>از کجا / چطور پرداخته</th><th>مبلغ نهایی</th><th>وضعیت</th></tr>
+            <tr><th style={{ width: 34 }}></th><th>شماره سفارش</th><th>تاریخ</th><th>مشتری</th><th>مقصد</th><th>کانال / پرداخت</th><th>مبلغ نهایی</th><th>وضعیت</th></tr>
           </thead>
           <tbody>
             {pageRows.map((o) => {
@@ -92,7 +92,7 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
               return (
                 <Fragment key={o.id}>
                   <tr onClick={() => setExpanded(open ? null : o.id)} style={{ cursor: 'pointer' }}>
-                    <td><ChevronDown size={16} style={{ color: '#8b9a8f', transform: open ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} /></td>
+                    <td><ChevronDown size={16} style={{ color: 'var(--ink-4)', transform: open ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} /></td>
                     <td className="num" style={{ direction: 'ltr', textAlign: 'right' }}>{o.id}</td>
                     <td>
                       <div style={{ fontWeight: 600 }}>{faDate(o.ts, { short: true })}</div>
@@ -111,22 +111,22 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
                     <td><StatusPill status={o.status} /></td>
                   </tr>
                   {open && (
-                    <tr style={{ background: '#faf6ea' }}>
+                    <tr style={{ background: 'var(--card-soft)' }}>
                       <td colSpan={8} style={{ padding: '14px 44px' }}>
                         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 18 }}>
                           <div>
-                            <div style={{ fontSize: 12, fontWeight: 800, color: '#6f7f73', marginBottom: 8 }}>چی خریده؟</div>
+                            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink-3)', marginBottom: 8 }}>اقلام سفارش</div>
                             {o.items.map((it, idx) => (
-                              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px dashed #e6dbc2', fontSize: 13 }}>
+                              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px dashed var(--border)', fontSize: 13 }}>
                                 <span>{it.name} <span className="muted">× {num(it.qty)} · {it.category}</span></span>
                                 <b>{num(it.unitPrice * it.qty)} تومان</b>
                               </div>
                             ))}
                           </div>
                           <div style={{ fontSize: 13, lineHeight: 2 }}>
-                            <div style={{ fontSize: 12, fontWeight: 800, color: '#6f7f73' }}>حسابش چه‌جوری شد؟</div>
+                            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink-3)' }}>خلاصه مبالغ</div>
                             <div>جمع اقلام: <b>{toman(o.subtotal)}</b></div>
-                            <div>تخفیف: <b style={{ color: '#b23a2e' }}>− {toman(o.discount)}</b></div>
+                            <div>تخفیف: <b style={{ color: 'var(--red)' }}>− {toman(o.discount)}</b></div>
                             <div>هزینه ارسال: <b>{o.shipping ? toman(o.shipping) : 'رایگان'}</b></div>
                             <div>مبلغ نهایی: <b>{toman(o.total)}</b></div>
                           </div>
@@ -138,7 +138,7 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={8} className="empty-state">سفارشی پیدا نشد؛ فیلتر را عوض کن{effectiveQuery ? ` برای «${effectiveQuery}»` : ''}</td></tr>
+              <tr><td colSpan={8} className="empty-state">سفارشی با این فیلتر پیدا نشد{effectiveQuery ? ` برای «${effectiveQuery}»` : ''}</td></tr>
             )}
           </tbody>
         </table>

@@ -23,26 +23,26 @@ export default function ReportView({ cur, from, to, catalog, insights, source, s
   const top = productRows(cur, catalog).slice(0, 8);
 
   const kvs = [
-    { k: 'چقدر فروختیم؟', v: toman(s.revenue) },
-    { k: 'چند نفر خریدند؟', v: `${num(s.orders)} سفارش` },
-    { k: 'هر خرید چقدر شد؟', v: toman(s.aov) },
-    { k: 'سودمان چقدر شد؟', v: toman(s.profit) },
-    { k: 'تخفیف دادیم', v: toman(s.discount) },
-    { k: 'برگشتی‌ها', v: `${num(s.refundedCount)} سفارش · ${compactToman(s.refundedAmount)} تومان` },
-    { k: 'چند نفر، در کل', v: num(s.uniqueCustomers) },
-    { k: 'چند نفر دوباره برگشتند؟', v: `${s.repeatRate.toFixed(1).replace('.', '٫')}٪` },
-    { k: 'چند کالا فروختیم', v: `${num(s.itemsSold)} عدد` },
+    { k: 'فروش خالص', v: toman(s.revenue) },
+    { k: 'تعداد سفارش نهایی', v: `${num(s.orders)} سفارش` },
+    { k: 'میانگین مبلغ سفارش', v: toman(s.aov) },
+    { k: 'سود ناخالص برآوردی', v: toman(s.profit) },
+    { k: 'تخفیف اعطایی', v: toman(s.discount) },
+    { k: 'مرجوعی', v: `${num(s.refundedCount)} سفارش · ${compactToman(s.refundedAmount)} تومان` },
+    { k: 'مشتری یکتا', v: num(s.uniqueCustomers) },
+    { k: 'نرخ خرید مجدد', v: `${s.repeatRate.toFixed(1).replace('.', '٫')}٪` },
+    { k: 'اقلام فروخته‌شده', v: `${num(s.itemsSold)} عدد` },
   ];
 
   return (
     <div>
       <div className="filter-bar no-print">
-        <span className="filter-note">این برگه را چاپ کن یا به‌صورت PDF ذخیره کن و برای شریک یا مدیرت بفرست.</span>
+        <span className="filter-note">این صفحه نسخه قابل چاپ گزارش است؛ برای PDF، «چاپ / PDF» را بزنید و ذخیره به‌صورت PDF را انتخاب کنید.</span>
         <div style={{ flex: 1 }} />
         <button className="btn btn-ghost" onClick={() => exportOrdersCsv(cur)}><FileDown size={16} /> سفارش‌ها</button>
-        <button className="btn btn-ghost" onClick={() => exportProductsCsv(cur, catalog)}><Package size={16} /> کالاها</button>
-        <button className="btn btn-ghost" onClick={() => exportSummaryTxt(s, from, to)}><FileText size={16} /> خلاصه کوتاه</button>
-        <button className="btn btn-primary" onClick={() => window.print()}><Printer size={16} /> چاپ کن</button>
+        <button className="btn btn-ghost" onClick={() => exportProductsCsv(cur, catalog)}><Package size={16} /> کالاها (CSV)</button>
+        <button className="btn btn-ghost" onClick={() => exportSummaryTxt(s, from, to)}><FileText size={16} /> خلاصه (TXT)</button>
+        <button className="btn btn-primary" onClick={() => window.print()}><Printer size={16} /> چاپ / PDF</button>
       </div>
 
       <div className="card report-sheet">
@@ -50,15 +50,15 @@ export default function ReportView({ cur, from, to, catalog, insights, source, s
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div className="brand-mark">ل‌و</div>
             <div>
-              <div style={{ fontSize: 18, fontWeight: 800 }}>خلاصه بازارِ {storeName}</div>
-              <div style={{ fontSize: 12, color: '#6f7f73' }}>
-                بازه {faDate(from)} تا {faDate(to)} · چاپ‌شده در {faDate(Date.now(), { weekday: true })}
+              <div style={{ fontSize: 18, fontWeight: 800 }}>گزارش فروش {storeName}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>
+                بازه {faDate(from)} تا {faDate(to)} · تهیه‌شده در {faDate(Date.now(), { weekday: true })}
                 {source === 'demo' && ' · حالت نمایشی (دیتای نمونه)'}
               </div>
             </div>
           </div>
           <span className="tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <CheckCircle2 size={13} style={{ color: '#2e7d4f' }} /> از دفتر «دخل‌وخرج»
+            <CheckCircle2 size={13} style={{ color: 'var(--green)' }} /> گزارش سیستمی لِتس‌وایب
           </span>
         </div>
 
@@ -70,38 +70,38 @@ export default function ReportView({ cur, from, to, catalog, insights, source, s
 
         <div className="ledger-lines" style={{ padding: '20px 24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
           <div>
-            <h4 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>کدام گروه کالا بیشتر فروخت؟</h4>
+            <h4 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>فروش بر اساس دسته‌بندی</h4>
             {cats.map((c) => (
-              <div key={c.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px dashed #efe8d3', fontSize: 13 }}>
+              <div key={c.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px dashed var(--border)', fontSize: 13 }}>
                 <span>{c.name}</span>
-                <b>{compactToman(c.value)} <span style={{ color: '#8b9a8f', fontWeight: 500 }}>({c.share.toFixed(0)}٪)</span></b>
+                <b>{compactToman(c.value)} <span style={{ color: 'var(--ink-4)', fontWeight: 500 }}>({c.share.toFixed(0)}٪)</span></b>
               </div>
             ))}
-            <h4 style={{ fontSize: 14, fontWeight: 800, margin: '18px 0 10px' }}>مشتری‌ها از کجا آمدند؟</h4>
+            <h4 style={{ fontSize: 14, fontWeight: 800, margin: '18px 0 10px' }}>کانال‌های فروش</h4>
             {channels.map((c) => (
-              <div key={c.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px dashed #efe8d3', fontSize: 13 }}>
+              <div key={c.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px dashed var(--border)', fontSize: 13 }}>
                 <span>{c.name}</span>
                 <b>{num(c.count ?? 0)} سفارش</b>
               </div>
             ))}
           </div>
           <div>
-            <h4 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>نکته‌های مهم این مدت</h4>
+            <h4 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>بینش‌های مهم این دوره</h4>
             {insights.map((ins, i) => (
-              <div key={i} style={{ padding: '9px 0', borderBottom: '1px dashed #efe8d3', fontSize: 13 }}>
+              <div key={i} style={{ padding: '9px 0', borderBottom: '1px dashed var(--border)', fontSize: 13 }}>
                 <b>{ins.title}</b>
-                <div style={{ color: '#4c5d54', lineHeight: 1.8, marginTop: 2 }}>{ins.body}</div>
+                <div style={{ color: 'var(--ink-2)', lineHeight: 1.8, marginTop: 2 }}>{ins.body}</div>
               </div>
             ))}
-            {insights.length === 0 && <p style={{ color: '#6f7f73', fontSize: 13 }}>بینش کافی تولید نشد.</p>}
+            {insights.length === 0 && <p style={{ color: 'var(--ink-3)', fontSize: 13 }}>بینش کافی تولید نشد.</p>}
           </div>
         </div>
 
         <div style={{ padding: '0 24px 24px' }}>
           <h4 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>پرفروش‌ترین کالاها</h4>
-          <div className="table-wrap" style={{ border: '1px solid #e6dbc2', borderRadius: 10 }}>
+          <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 10 }}>
             <table className="tbl" style={{ minWidth: 560 }}>
-              <thead><tr><th>کالا</th><th>دسته</th><th>تعداد</th><th>درآمد</th><th>سود کالا</th></tr></thead>
+              <thead><tr><th>محصول</th><th>دسته</th><th>تعداد</th><th>درآمد</th><th>حاشیه سود</th></tr></thead>
               <tbody>
                 {top.map((r) => (
                   <tr key={r.product.id}>
@@ -115,15 +115,15 @@ export default function ReportView({ cur, from, to, catalog, insights, source, s
               </tbody>
             </table>
           </div>
-          <p style={{ fontSize: 11.5, color: '#8b9a8f', marginTop: 14, lineHeight: 1.8 }}>
-            «فروختیم» یعنی سفارش‌های تمام‌شده و در حال آماده‌شدن؛ لغوشده و مرجوعی حساب نشده‌اند.
-            سود هر کالا از قیمت فروش منهای خرج خریدنش حساب شده است.
+          <p style={{ fontSize: 11.5, color: 'var(--ink-4)', marginTop: 14, lineHeight: 1.8 }}>
+            فروش خالص شامل سفارش‌های «تکمیل‌شده» و «در حال پردازش» است؛ سفارش‌های لغوشده و مرجوعی در فروش شمرده نمی‌شوند.
+            حاشیه سود بر اساس بهای تمام‌شده ثبت‌شده برای هر کالا محاسبه شده است.
           </p>
         </div>
       </div>
 
-      <div className="no-print" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 14, fontSize: 12, color: '#6f7f73', alignItems: 'center' }}>
-        <StatusPill status="completed" /> این خلاصه مستقیم از سفارش‌های همین مدت ساخته شده است.
+      <div className="no-print" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 14, fontSize: 12, color: 'var(--ink-3)', alignItems: 'center' }}>
+        <StatusPill status="completed" /> این گزارش مستقیم از داده‌های سفارش دوره انتخاب‌شده ساخته شده است.
       </div>
     </div>
   );

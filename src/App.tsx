@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Search, RefreshCw, Download, X, CheckCircle2, LayoutDashboard, TrendingUp,
+  Search, RefreshCw, Download, X, CheckCircle2, Moon, Sun, LayoutDashboard, TrendingUp,
   Package, Users, ShoppingBag, FileBarChart, PlugZap,
 } from 'lucide-react';
 import Sidebar, { type View } from './components/Sidebar';
@@ -19,13 +19,13 @@ import { CHANNELS, type Order, type Product, type DateRange, type WcConfig } fro
 import { exportOrdersCsv } from './lib/export';
 
 const TITLES: Record<View, { title: string; crumb: string }> = {
-  overview: { title: 'بازار امروز', crumb: 'دفتر بازار' },
-  sales: { title: 'شلوغی بازار', crumb: 'دفتر بازار' },
-  products: { title: 'کالاها', crumb: 'دفتر بازار' },
-  customers: { title: 'مشتری‌ها', crumb: 'دفتر بازار' },
-  orders: { title: 'دفتر سفارش‌ها', crumb: 'دکان' },
-  report: { title: 'خلاصه و چاپ', crumb: 'کارهای دکان' },
-  connect: { title: 'وصل کردن دکان', crumb: 'کارهای دکان' },
+  overview: { title: 'نمای کلی فروش', crumb: 'داشبورد' },
+  sales: { title: 'فروش', crumb: 'گزارش‌ها' },
+  products: { title: 'کالاها', crumb: 'گزارش‌ها' },
+  customers: { title: 'مشتری‌ها', crumb: 'گزارش‌ها' },
+  orders: { title: 'سفارش‌ها', crumb: 'فروشگاه' },
+  report: { title: 'گزارش و خروجی', crumb: 'ابزارها' },
+  connect: { title: 'اتصال فروشگاه', crumb: 'ابزارها' },
 };
 
 const PRESETS: { id: DateRange['preset']; label: string; days: number }[] = [
@@ -38,13 +38,13 @@ const PRESETS: { id: DateRange['preset']; label: string; days: number }[] = [
 ];
 
 const MOBILE_NAV: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'بازار امروز', icon: LayoutDashboard },
-  { id: 'sales', label: 'شلوغی', icon: TrendingUp },
+  { id: 'overview', label: 'نمای کلی', icon: LayoutDashboard },
+  { id: 'sales', label: 'فروش', icon: TrendingUp },
   { id: 'products', label: 'کالاها', icon: Package },
   { id: 'customers', label: 'مشتری‌ها', icon: Users },
   { id: 'orders', label: 'سفارش‌ها', icon: ShoppingBag },
-  { id: 'report', label: 'خلاصه', icon: FileBarChart },
-  { id: 'connect', label: 'وصل کردن', icon: PlugZap },
+  { id: 'report', label: 'گزارش', icon: FileBarChart },
+  { id: 'connect', label: 'اتصال', icon: PlugZap },
 ];
 
 /** کاتالوگ نهایی = کاتالوگ پایه + هر محصولی که از ووکامرس/CSV آمده و در پایه نیست */
@@ -94,6 +94,17 @@ export default function App() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [sidebarSyncing, setSidebarSyncing] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('letsvibe.theme');
+      if (saved === 'light' || saved === 'dark') return saved;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch { return 'light'; }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('letsvibe.theme', theme); } catch { /* ignore */ }
+  }, [theme]);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const toast = (msg: string) => {
@@ -152,7 +163,7 @@ export default function App() {
     setStoreName(clean || 'فروشگاه ووکامرس');
     setSyncedAt(Date.now());
     setView('overview');
-    toast('دکان وصل شد! حالا اعداد، مال خودت شدند');
+    toast('فروشگاه وصل شد؛ گزارش‌ها از داده واقعی ساخته شدند');
   };
 
   const handleImportCsv = (orders: Order[], name: string) => {
@@ -162,7 +173,7 @@ export default function App() {
     setStoreName('داده واردشده از CSV');
     setSyncedAt(Date.now());
     setView('overview');
-    toast('فایل خوانده شد و دفتر تازه شد');
+    toast('فایل وارد شد و گزارش‌ها به‌روز شدند');
   };
 
   const handleResetDemo = () => {
@@ -183,14 +194,14 @@ export default function App() {
         const cfg = JSON.parse(raw) as WcConfig;
         const orders = await fetchWcOrders(cfg);
         if (orders.length) { setAllOrders(orders); setSyncedAt(Date.now()); }
-        toast('دفتر تازه شد');
+        toast('همه‌چیز به‌روز شد');
       } else {
         await new Promise((r) => setTimeout(r, 700));
         setSyncedAt(Date.now());
-        toast(source === 'csv' ? 'داده‌های فایل سر جایشان هستند' : 'دیتای تمرینی تازه شد');
+        toast(source === 'csv' ? 'داده‌های فایل به‌روز هستند' : 'دیتای نمایشی به‌روز شد');
       }
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'خطا در همگام‌سازی');
+      toast(e instanceof Error ? e.message : 'خطا در به‌روزرسانی');
     } finally {
       setSidebarSyncing(false);
     }
@@ -220,8 +231,8 @@ export default function App() {
           <div>
             <h1>{meta.title}</h1>
             <div className="crumbs">
-              <span>دخل‌وخرج</span><span>/</span><span>{meta.crumb}</span><span>/</span>
-              <span style={{ color: '#22302a', fontWeight: 600 }}>{meta.title}</span>
+              <span>لِتس‌وایب</span><span>/</span><span>{meta.crumb}</span><span>/</span>
+              <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{meta.title}</span>
             </div>
           </div>
           <div className="topbar-spacer" />
@@ -230,15 +241,23 @@ export default function App() {
             <input
               value={globalQuery}
               onChange={(e) => { setGlobalQuery(e.target.value); if (e.target.value && view !== 'orders') setView('orders'); }}
-              placeholder="دنبال چی می‌گردی؟ سفارش، مشتری، کالا…"
+              placeholder="جستجو: سفارش، مشتری، کالا…"
             />
             {globalQuery && (
-              <button onClick={() => setGlobalQuery('')} style={{ border: 0, background: 'transparent', color: '#8b9a8f', display: 'grid', placeItems: 'center' }} title="پاک‌کردن جستجو">
+              <button onClick={() => setGlobalQuery('')} style={{ border: 0, background: 'transparent', color: 'var(--ink-4)', display: 'grid', placeItems: 'center' }} title="پاک‌کردن جستجو">
                 <X size={15} />
               </button>
             )}
           </div>
-          <button className="icon-btn" title="تازه کن" onClick={handleSidebarSync} disabled={sidebarSyncing}>
+          <button
+            className="icon-btn"
+            title={theme === 'dark' ? 'حالت روشن' : 'حالت تیره'}
+            onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
+            aria-label="تغییر حالت روشن و تیره"
+          >
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button className="icon-btn" title="به‌روزرسانی داده" onClick={handleSidebarSync} disabled={sidebarSyncing}>
             <RefreshCw size={17} style={sidebarSyncing ? { animation: 'spin .8s linear infinite' } : undefined} />
           </button>
           <button className="btn btn-ghost" onClick={() => exportOrdersCsv(cur)}>
@@ -266,8 +285,8 @@ export default function App() {
             </label>
             <div style={{ flex: 1 }} />
             <span className="filter-note">
-              از کی تا کی: <b style={{ color: '#22302a' }}>{faDate(from)}</b> تا <b style={{ color: '#22302a' }}>{faDate(to)}</b>
-              {' '}· آخرین تازه‌سازی: {faDate(syncedAt, { short: true })}
+              بازه نمایش: <b style={{ color: 'var(--ink)' }}>{faDate(from)}</b> تا <b style={{ color: 'var(--ink)' }}>{faDate(to)}</b>
+              {' '}· آخرین به‌روزرسانی: {faDate(syncedAt, { short: true })}
             </span>
           </div>
 
@@ -289,19 +308,19 @@ export default function App() {
               onConnect={handleConnect} onImportCsv={handleImportCsv} onResetDemo={handleResetDemo} toast={toast} />
           )}
 
-          <footer style={{ marginTop: 34, fontSize: 12, color: '#8b9a8f', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span>دفتر بازار «دخل‌وخرج» — وصل به سایت فروشگاه شما (WooCommerce)</span>
+          <footer style={{ marginTop: 34, fontSize: 12, color: 'var(--ink-4)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>سیستم گزارش‌دهی فروش — متصل به ووکامرس (WooCommerce)</span>
             <span>·</span>
             <span>مبالغ به تومان و تاریخ‌ها شمسی‌اند</span>
             <span>·</span>
-            <span>«فروختیم» یعنی سفارش تمام‌شده و در حال آماده‌شدن؛ لغوشده و مرجوعی حساب نمی‌شوند</span>
+            <span>فروش خالص = سفارش‌های تکمیل‌شده + در حال آماده‌شدن؛ لغوشده و مرجوعی حساب نمی‌شوند</span>
           </footer>
         </main>
       </div>
 
       {toastMsg && (
         <div className="toast" role="status">
-          <CheckCircle2 size={17} style={{ color: '#7fc98f', flexShrink: 0 }} />
+          <CheckCircle2 size={17} style={{ color: '#3dd68c', flexShrink: 0 }} />
           {toastMsg}
         </div>
       )}

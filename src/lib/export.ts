@@ -29,7 +29,7 @@ export function exportOrdersCsv(orders: Order[]) {
 
 export function exportProductsCsv(orders: Order[], catalog: Product[]) {
   const rows = productRows(orders, catalog);
-  const head = ['کالا', 'گروه کالا', 'برند', 'کد کالا', 'چند تا فروختیم', 'درآمد', 'سود', 'سود کالا (٪)', 'قیمت', 'در انبار'];
+  const head = ['محصول', 'دسته‌بندی', 'برند', 'SKU', 'تعداد فروش', 'درآمد', 'سود', 'حاشیه سود (٪)', 'قیمت', 'موجودی'];
   const lines = rows.map((r) =>
     [r.product.name, r.product.category, r.product.brand, r.product.sku, r.qty, r.revenue, r.profit, r.marginRate.toFixed(1), r.product.price, r.product.stock]
       .map(esc).join(','),
@@ -39,10 +39,10 @@ export function exportProductsCsv(orders: Order[], catalog: Product[]) {
 
 export function exportSummaryTxt(summary: Summary, from: number, to: number) {
   const text = [
-    'خلاصه بازار — دفتر دخل‌وخرج',
+    'گزارش فروش لِتس‌وایب',
     `بازه: ${faDate(from)} تا ${faDate(to)}`,
     '',
-    `چقدر فروختیم: ${summary.revenue.toLocaleString('en')} تومان`,
+    `فروش خالص: ${summary.revenue.toLocaleString('en')} تومان`,
     `تعداد سفارش: ${summary.orders}`,
     `میانگین مبلغ سفارش: ${Math.round(summary.aov).toLocaleString('en')} تومان`,
     `تخفیف اعطایی: ${summary.discount.toLocaleString('en')} تومان`,

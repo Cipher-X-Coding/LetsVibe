@@ -46,40 +46,40 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
 
   const kpis = [
     {
-      label: 'چقدر فروختیم؟',
+      label: 'فروش خالص',
       icon: Banknote,
       value: <>{compactToman(s.revenue)} <span className="unit">تومان</span></>,
       full: toman(s.revenue),
       delta: pctChange(s.revenue, ps.revenue),
       spark: series.map((p) => p.revenue),
-      color: '#0d7a74',
+      color: 'var(--primary)',
     },
     {
-      label: 'چند نفر خریدند؟',
+      label: 'تعداد سفارش',
       icon: ShoppingCart,
       value: <>{num(s.orders)} <span className="unit">سفارش</span></>,
       full: num(s.orders),
       delta: pctChange(s.orders, ps.orders),
       spark: series.map((p) => p.orders),
-      color: '#5b8c6a',
+      color: '#12b5a5',
     },
     {
-      label: 'هر خرید چقدر شد؟',
+      label: 'میانگین مبلغ سفارش',
       icon: Receipt,
       value: <>{compactToman(s.aov)} <span className="unit">تومان</span></>,
       full: toman(s.aov),
       delta: pctChange(s.aov, ps.aov),
       spark: series.map((p) => (p.orders ? p.revenue / p.orders : 0)),
-      color: '#d99a26',
+      color: '#f5a524',
     },
     {
-      label: 'سودمان چقدر شد؟',
+      label: 'سود ناخالص',
       icon: PiggyBank,
       value: <>{compactToman(s.profit)} <span className="unit">تومان</span></>,
       full: toman(s.profit),
       delta: pctChange(s.profit, ps.profit),
       spark: series.map((p) => p.revenue * 0.32),
-      color: '#c05f33',
+      color: '#f0643c',
     },
   ];
 
@@ -89,11 +89,11 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
         <div className="banner banner-demo">
           <Info size={18} style={{ flexShrink: 0 }} />
           <span>
-            <b>این‌ها عددهای تمرینی‌اند.</b> دیتای زیر نمونه است (یک سال سفارش، شبیه دکان واقعی) تا ببینی دفتر چطور کار می‌کند.
-            برای دیدن فروش واقعی دکان خودت، سایتت را وصل کن.
+            <b>حالت نمایشی فعال است.</b> دیتای زیر نمونه واقعی‌نما (۳۶۵ روز سفارش) است تا ساختار گزارش مشخص شود.
+            برای مشاهده فروش واقعی فروشگاه‌تان، ووکامرس را وصل کنید.
           </span>
           <button className="btn btn-primary btn-sm" style={{ marginInlineStart: 'auto' }} onClick={() => setView('connect')}>
-            <PlugZap size={15} /> وصل کردن دکانم
+            <PlugZap size={15} /> اتصال ووکامرس
           </button>
         </div>
       )}
@@ -104,7 +104,7 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
           <div className="card kpi-card" key={k.label} title={k.full}>
             <div className="kpi-label"><k.icon size={15} style={{ color: k.color }} /> {k.label}</div>
             <div className="kpi-value">{k.value}</div>
-            {compare ? <Delta value={k.delta} /> : <div className="kpi-foot">مقایسه با قبل خاموش است</div>}
+            {compare ? <Delta value={k.delta} /> : <div className="kpi-foot">مقایسه با دوره قبل خاموش است</div>}
             <div className="kpi-spark" dir="ltr"><Sparkline values={k.spark} color={k.color} height={34} /></div>
           </div>
         ))}
@@ -114,11 +114,11 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
       <div className="grid-2">
         <div className="card card-arch">
           <CardHeader
-            title="فروش، روزبه‌روز"
-            sub="چقدر فروختیم؛ خط‌چین یعنی دوره قبل"
+            title="روند فروش"
+            sub="فروش خالص؛ خط‌چین یعنی دوره قبل"
             right={
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Legend items={[{ label: 'دوره جاری', color: '#0d7a74' }, ...(compare ? [{ label: 'دوره قبل', color: '#a8b3a2', dashed: true }] : [])]} />
+                <Legend items={[{ label: 'دوره جاری', color: 'var(--primary)' }, ...(compare ? [{ label: 'دوره قبل', color: '#a8b3a2', dashed: true }] : [])]} />
                 <div className="segmented">
                   {([['day', 'روزانه'], ['week', 'هفتگی'], ['month', 'ماهانه']] as const).map(([v, l]) => (
                     <button key={v} className={g === v ? 'active' : ''} onClick={() => setGranularity(v)}>{l}</button>
@@ -129,16 +129,16 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
           />
           <div className="card-bd">
             <AreaChart points={series} compare={compare} />
-            <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginTop: 12, fontSize: 12.5, color: '#6f7f73' }}>
-              <span>فروش این مدت: <b style={{ color: '#22302a' }}>{toman(s.revenue)}</b></span>
-              <span>تخفیف‌هایی که دادیم: <b style={{ color: '#22302a' }}>{toman(s.discount)}</b></span>
-              <span>مرجوعی: <b style={{ color: '#b23a2e' }}>{num(s.refundedCount)} سفارش</b></span>
+            <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginTop: 12, fontSize: 12.5, color: 'var(--ink-3)' }}>
+              <span>مجموع فروش دوره: <b style={{ color: 'var(--ink)' }}>{toman(s.revenue)}</b></span>
+              <span>تخفیف اعطایی: <b style={{ color: 'var(--ink)' }}>{toman(s.discount)}</b></span>
+              <span>مرجوعی: <b style={{ color: 'var(--red)' }}>{num(s.refundedCount)} سفارش</b></span>
             </div>
           </div>
         </div>
 
         <div className="card">
-          <CardHeader title="نکته‌های دفتر بازار" sub="چیزهایی که از اعداد این مدت فهمیدیم" right={<Lightbulb size={18} style={{ color: '#d99a26' }} />} />
+          <CardHeader title="بینش‌های مهم" sub="مهم‌ترین اتفاق‌های این دوره، خودکار استخراج شده‌اند" right={<Lightbulb size={18} style={{ color: '#f5a524' }} />} />
           <div className="card-bd" style={{ paddingTop: 2 }}>
             {insights.map((ins, i) => (
               <div className="insight" key={i}>
@@ -149,10 +149,10 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
                   <h4>{ins.title}</h4>
                   <p>{ins.body}</p>
                 </div>
-                {ins.metric && <span className="metric" style={{ color: ins.tone === 'warning' ? '#b23a2e' : ins.tone === 'positive' ? '#2e7d4f' : '#0d7a74' }}>{ins.metric}</span>}
+                {ins.metric && <span className="metric" style={{ color: ins.tone === 'warning' ? 'var(--red)' : ins.tone === 'positive' ? 'var(--green)' : 'var(--primary)' }}>{ins.metric}</span>}
               </div>
             ))}
-            {insights.length === 0 && <div className="empty-state">برای این مدت نکته‌ای پیدا نشد؛ یک مدت طولانی‌تر انتخاب کن.</div>}
+            {insights.length === 0 && <div className="empty-state">برای این بازه نکته کافی برای نمایش وجود ندارد؛ بازه بزرگ‌تری انتخاب کنید.</div>}
           </div>
         </div>
       </div>
@@ -160,13 +160,13 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
       {/* دسته‌بندی + کانال + استان */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 18 }}>
         <div className="card">
-          <CardHeader title="کدام گروه کالا بیشتر فروخت؟" sub="سهم هر گروه از فروش" />
+          <CardHeader title="فروش بر اساس دسته‌بندی" sub="سهم هر دسته از فروش" />
           <div className="card-bd">
             <Donut slices={cats.map((c, i) => ({ ...c, color: CHART_COLORS[i % CHART_COLORS.length] }))} />
           </div>
         </div>
         <div className="card">
-          <CardHeader title="مشتری‌ها از کجا آمدند؟" sub="از موبایل، کامپیوتر، اپلیکیشن یا اینستاگرام؟" />
+          <CardHeader title="کانال‌های فروش" sub="سفارش از کدام کانال آمده است" />
           <div className="card-bd">
             <RankBars rows={channels} format={(v) => `${num(v)} تومان`} color={(i) => CHART_COLORS[i % CHART_COLORS.length]} />
             <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
@@ -177,9 +177,9 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
           </div>
         </div>
         <div className="card">
-          <CardHeader title="خریداران کجای ایران‌اند؟" sub="بر اساس مبلغ فروش" />
+          <CardHeader title="برترین استان‌ها" sub="بر اساس مبلغ فروش" />
           <div className="card-bd">
-            <RankBars rows={provinces} format={(v) => compactToman(v)} color="#3d5a80" />
+            <RankBars rows={provinces} format={(v) => compactToman(v)} color="#2b7fff" />
           </div>
         </div>
       </div>
@@ -189,12 +189,12 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
         <div className="card">
           <CardHeader
             title="پرفروش‌ترین کالاها"
-            sub="کدام کالا پول بیشتری آورد؟"
-            right={<button className="btn btn-ghost btn-sm" onClick={() => setView('products')}>همه کالاها <ArrowLeft size={14} /></button>}
+            sub="بر اساس درآمد در این دوره"
+            right={<button className="btn btn-ghost btn-sm" onClick={() => setView('products')}>مشاهده همه <ArrowLeft size={14} /></button>}
           />
           <div className="table-wrap">
             <table className="tbl" style={{ minWidth: 480 }}>
-              <thead><tr><th>کالا</th><th>چند تا فروختیم</th><th>درآمد</th></tr></thead>
+              <thead><tr><th>کالا</th><th>تعداد فروش</th><th>درآمد</th></tr></thead>
               <tbody>
                 {topProducts.map((r, i) => (
                   <tr key={r.product.id}>
@@ -218,21 +218,21 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
         </div>
 
         <div className="card">
-          <CardHeader title="سفارش‌ها به کجا رسیدند؟" sub="همه سفارش‌های این مدت" right={<Package size={18} style={{ color: '#6f7f73' }} />} />
+          <CardHeader title="وضعیت سفارش‌ها" sub="توزیع همه سفارش‌های این دوره" right={<Package size={18} style={{ color: 'var(--ink-3)' }} />} />
           <div className="card-bd">
             {statusCounts.map(([st, count]) => {
               const share = cur.length ? (count / cur.length) * 100 : 0;
               return (
                 <div className="mini-bar-row" key={st} style={{ gridTemplateColumns: '150px 1fr 110px' }}>
                   <div className="lbl"><StatusPill status={st} /></div>
-                  <div className="progress"><i style={{ width: `${share}%`, background: '#0d7a74' }} /></div>
+                  <div className="progress"><i style={{ width: `${share}%`, background: 'var(--primary)' }} /></div>
                   <div className="val">{num(count)} <span className="muted" style={{ fontWeight: 500 }}>({share.toFixed(0)}٪)</span></div>
                 </div>
               );
             })}
-            <div style={{ marginTop: 12, fontSize: 12.5, color: '#6f7f73', lineHeight: 1.8 }}>
-              <b style={{ color: '#22302a' }}>{num(cur.length)}</b> سفارش در این بازه ثبت شده؛{' '}
-              <b style={{ color: '#2e7d4f' }}>{num(s.orders)}</b> سفارشش تمام شده و در «فروختیم» حساب می‌شود.
+            <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.8 }}>
+              <b style={{ color: 'var(--ink)' }}>{num(cur.length)}</b> سفارش در این بازه ثبت شده؛{' '}
+              <b style={{ color: 'var(--green)' }}>{num(s.orders)}</b> سفارش آن نهایی شده و در فروش خالص شمرده می‌شود.
               لغوشده‌ها: {num(s.cancelledCount)} و مرجوعی‌ها: {num(s.refundedCount)} سفارش.
             </div>
           </div>

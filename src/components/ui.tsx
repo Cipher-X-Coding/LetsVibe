@@ -52,7 +52,7 @@ export function initials(name: string) {
   return (parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '');
 }
 
-const AVATAR_COLORS = ['#0d7a74', '#5b8c6a', '#d99a26', '#c05f33', '#3d5a80', '#8f4f6d'];
+const AVATAR_COLORS = ['#2b7fff', '#12b5a5', '#f5a524', '#7a5af8', '#32b67a', '#ef5da8'];
 export function avatarColor(seed: number) {
   return AVATAR_COLORS[Math.abs(seed) % AVATAR_COLORS.length];
 }
