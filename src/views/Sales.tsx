@@ -122,7 +122,7 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
       <div className="card">
         <CardHeader title="نقشه خرید هفته و ساعت" sub="رنگ پررنگ‌تر یعنی سفارش بیشتر (شنبه تا جمعه، ساعت ۰ تا ۲۳)" />
         <div className="card-bd">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className="heat-scroll"><div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 540 }}>
             {heat.names.map((name, r) => (
               <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ width: 64, fontSize: 12, color: 'var(--ink-2)', fontWeight: 600, flexShrink: 0 }}>{name}</span>
@@ -134,6 +134,7 @@ export default function Sales({ cur, prev, from, to, compare, autoGranularity }:
                 </div>
               </div>
             ))}
+          </div>
           </div>
           <div className="heat-labels" style={{ marginInlineStart: 74 }}>
             <span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>23</span>

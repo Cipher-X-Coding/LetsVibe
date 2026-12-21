@@ -261,7 +261,7 @@ export default function App() {
             <RefreshCw size={17} style={sidebarSyncing ? { animation: 'spin .8s linear infinite' } : undefined} />
           </button>
           <button className="btn btn-ghost" onClick={() => exportOrdersCsv(cur)}>
-            <Download size={15} /> دانلود سفارش‌ها
+            <Download size={15} /> <span className="btn-label">دانلود سفارش‌ها</span>
           </button>
         </header>
 

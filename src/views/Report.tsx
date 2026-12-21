@@ -68,7 +68,7 @@ export default function ReportView({ cur, from, to, catalog, insights, source, s
           ))}
         </div>
 
-        <div className="ledger-lines" style={{ padding: '20px 24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+        <div className="ledger-lines report-cols" style={{ padding: '28px 36px' }}>
           <div>
             <h4 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>فروش بر اساس دسته‌بندی</h4>
             {cats.map((c) => (

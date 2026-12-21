@@ -124,7 +124,7 @@ export default function OrdersView({ orders, globalQuery }: { orders: Order[]; g
                   {open && (
                     <tr style={{ background: 'var(--card-soft)' }}>
                       <td colSpan={8} style={{ padding: '14px 44px' }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 18 }}>
+                        <div className="order-detail-grid">
                           <div>
                             <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink-3)', marginBottom: 8 }}>اقلام سفارش</div>
                             {o.items.map((it, idx) => (

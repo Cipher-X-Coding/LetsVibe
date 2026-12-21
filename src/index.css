@@ -455,7 +455,6 @@ code.inline { background: var(--card-soft); border-radius: 8px; padding: 1px 8px
 /* ---------- ریسپانسیو ---------- */
 @media (max-width: 1180px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-  .grid-2, .grid-2eq { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
   .sidebar { display: none; }
@@ -492,4 +491,76 @@ code.inline { background: var(--card-soft); border-radius: 8px; padding: 1px 8px
   .content { padding: 0; max-width: none; }
   .card { box-shadow: none; border-color: #ccc; }
   .app-shell { display: block; }
+}
+
+/* ============================================================
+   ریسپانسیو کامل: موبایل / تبلت (ریل آیکونی) / دسکتاپ
+   ============================================================ */
+html, body { overflow-x: hidden; overflow-x: clip; }
+body { -webkit-tap-highlight-color: transparent; }
+.card, .grid-2 > *, .grid-2eq > * { min-width: 0; }
+.heat-scroll { overflow-x: auto; padding-bottom: 6px; }
+.order-detail-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+.report-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+
+/* تبلت: سایدبار به ریل آیکونی باریک تبدیل می‌شود (حذف نمی‌شود) */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .sidebar { width: 80px; }
+  .brand { justify-content: center; padding: 22px 0 16px; }
+  .brand-name, .brand-sub, .store-name, .store-url, .nav-section-text, .nav-label, .btn-label,
+  .conn-card h4, .conn-card p, .user-name, .user-role { display: none; }
+  .store-switcher { margin: 2px 14px 14px; width: calc(100% - 28px); justify-content: center; padding: 10px 6px; }
+  .store-switcher > svg { display: none; }
+  .nav-section { padding: 18px 0 8px; text-align: center; }
+  .nav-section::after { content: ''; display: block; width: 26px; height: 1px; background: var(--border); margin: 6px auto 0; }
+  .nav-item { justify-content: center; padding-inline: 0; }
+  .nav-item .badge-count { position: absolute; top: 3px; inset-inline-end: 5px; margin: 0; }
+  .conn-card { padding: 10px 6px; text-align: center; }
+  .conn-card .btn { padding-inline: 0; }
+  .user-row { justify-content: center; padding-inline: 0; }
+  .content { padding: 40px 36px 80px; }
+}
+
+/* موبایل و پایین‌تر */
+@media (max-width: 900px) {
+  .grid-2, .grid-2eq { grid-template-columns: 1fr; }
+  .content { padding: 30px 22px 64px; }
+  .card-hd { padding: 24px 24px 0; }
+  .card-bd { padding: 12px 24px 26px; }
+  .input, .select, .search-box input { font-size: 16px; } /* جلوگیری از زوم خودکار iOS */
+  .segmented button { min-height: 44px; }
+  .order-detail-grid { grid-template-columns: 1fr; }
+  .mobile-nav-bar { scrollbar-width: none; }
+  .mobile-nav-bar::-webkit-scrollbar { display: none; }
+}
+
+@media (max-width: 700px) {
+  .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .segmented::-webkit-scrollbar { display: none; }
+  .segmented button { flex-shrink: 0; }
+  .filter-bar .select { flex: 1 1 150px; }
+  .card-hd .search-box { width: 100% !important; flex: 1 1 100%; }
+  .card-hd > div:last-child { flex: 1 1 100%; }
+  .report-cols { grid-template-columns: 1fr; padding: 24px !important; }
+}
+
+@media (max-width: 560px) {
+  .content { padding: 24px 14px 56px; }
+  .stack { gap: 34px; }
+  .topbar { padding: 13px 14px; gap: 10px; }
+  .topbar h1 { font-size: 21px; }
+  .crumbs { display: none; }
+  .btn-label { display: none; }
+  .topbar .btn { padding-inline: 15px; }
+  .hero-card { padding: 30px 20px 24px; }
+  .hero-value { font-size: clamp(32px, 10vw, 44px); }
+  .card-hd { padding: 22px 18px 0; }
+  .card-bd { padding: 10px 18px 24px; }
+  .report-head { padding: 20px 18px 16px; }
+  .report-cols { padding: 22px 18px !important; }
+  .kv-grid .v { font-size: 15.5px; }
+  .toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .pager { justify-content: center; }
+  .pager .spacer { display: none; }
+  .modal-bd { padding: 14px 18px 20px; }
 }

@@ -63,7 +63,7 @@ export default function Sidebar({ view, setView, source, storeName, siteUrl, syn
       <nav className="nav">
         {NAV.map((sec) => (
           <div key={sec.section}>
-            <div className="nav-section">{sec.section}</div>
+            <div className="nav-section"><span className="nav-section-text">{sec.section}</span></div>
             {sec.items.map((it) => {
               const Icon = it.icon;
               return (
@@ -73,7 +73,7 @@ export default function Sidebar({ view, setView, source, storeName, siteUrl, syn
                   onClick={() => setView(it.id)}
                 >
                   <Icon size={19} strokeWidth={view === it.id ? 2.4 : 2} />
-                  {it.label}
+                  <span className="nav-label">{it.label}</span>
                   {it.id === 'orders' && <span className="badge-count">{num(ordersCount)}</span>}
                 </button>
               );
@@ -95,7 +95,7 @@ export default function Sidebar({ view, setView, source, storeName, siteUrl, syn
           </p>
           <button className="btn btn-ghost btn-sm" style={{ marginTop: 9, width: '100%' }} onClick={onSync} disabled={syncing}>
             <RefreshCw size={15} style={syncing ? { animation: 'spin .8s linear infinite' } : undefined} />
-            {syncing ? 'در حال به‌روزرسانی…' : 'تازه‌سازی'}
+            <span className="btn-label">{syncing ? 'در حال به‌روزرسانی…' : 'تازه‌سازی'}</span>
           </button>
         </div>
         <div className="user-row">
