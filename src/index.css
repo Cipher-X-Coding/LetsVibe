@@ -564,3 +564,66 @@ body { -webkit-tap-highlight-color: transparent; }
   .pager .spacer { display: none; }
   .modal-bd { padding: 14px 18px 20px; }
 }
+
+/* ============================================================
+   بهره‌وری فضا: فشرده، هم‌تراز، بدون فضای پرت
+   گاتر ثابت ۱۸px · محتوای تمام‌عرض · گرید ۱۲ ستونه نمای کلی
+   ============================================================ */
+body { font-size: 15px; }
+.content { padding: 24px 28px 40px; max-width: 1560px; }
+.stack { gap: 18px; }
+.grid-2, .grid-2eq { gap: 18px; }
+.sidebar { width: 262px; }
+.brand { padding: 16px 18px 12px; }
+.nav { gap: 4px; }
+.nav-item { min-height: 42px; padding: 9px 12px; }
+.topbar { padding: 13px 28px; }
+.topbar h1 { font-size: 22px; }
+.filter-bar { margin-bottom: 18px; }
+.card-hd { padding: 18px 22px 0; }
+.card-hd h3 { font-size: 16px; }
+.card-bd { padding: 8px 22px 18px; }
+.hero-card { padding: 24px 28px 18px; border-radius: 18px; }
+.hero-value { font-size: clamp(32px, 3.2vw, 44px); }
+.hero-stats { margin-top: 22px; padding-top: 18px; }
+.hero-stat .v { font-size: 21px; }
+.hero-foot { margin-top: 16px; }
+.kpi-grid { gap: 16px; }
+.kpi-card { padding: 18px 20px 14px; border-radius: 16px; }
+.kpi-value { font-size: 27px; }
+.insight { padding: 13px 0; }
+.insight p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.clean-row { padding: 12px 2px; }
+.tbl th { padding: 11px 16px; }
+.tbl td { padding: 12px 16px; }
+.banner { padding: 11px 16px; }
+.pager { padding: 10px 16px; }
+.btn { min-height: 42px; }
+.icon-btn { width: 42px; height: 42px; }
+.search-box { min-height: 42px; }
+.select { min-height: 42px; }
+.input { min-height: 46px; }
+
+.dash-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; align-items: stretch; }
+.dash-grid > .card { display: flex; flex-direction: column; min-width: 0; }
+.dash-grid .card-bd { flex: 1; }
+.dash-full { grid-column: span 12; }
+.dash-chart { grid-column: span 8; }
+.dash-insights { grid-column: span 4; }
+.dash-cats, .dash-channels, .dash-top { grid-column: span 4; }
+
+@media (max-width: 900px) {
+  .content { padding: 18px 16px 36px; }
+  .stack { gap: 16px; }
+  .card-hd { padding: 16px 18px 0; }
+  .card-bd { padding: 8px 18px 16px; }
+  .dash-chart, .dash-insights, .dash-cats, .dash-channels, .dash-top { grid-column: span 12; }
+}
+@media (max-width: 560px) {
+  .content { padding: 16px 12px 32px; }
+  .stack { gap: 14px; }
+  .dash-grid { gap: 14px; }
+  .hero-card { padding: 20px 18px 16px; }
+  .hero-value { font-size: clamp(30px, 9vw, 40px); }
+  .topbar { padding: 11px 14px; }
+}
