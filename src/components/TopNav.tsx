@@ -1,7 +1,7 @@
 import { BarChart3, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
 import { num } from '../lib/format';
 
-export type View = 'overview' | 'sales' | 'products' | 'customers' | 'orders' | 'global' | 'report' | 'connect';
+export type View = 'overview' | 'sales' | 'products' | 'customers' | 'orders' | 'global' | 'control' | 'report' | 'connect';
 
 const LINKS: { id: View; label: string }[] = [
   { id: 'overview', label: 'نمای کلی' },
@@ -10,6 +10,7 @@ const LINKS: { id: View; label: string }[] = [
   { id: 'customers', label: 'مشتری‌ها' },
   { id: 'orders', label: 'سفارش‌ها' },
   { id: 'global', label: 'گزارش‌های جهانی' },
+  { id: 'control', label: 'اتاق کنترل' },
   { id: 'report', label: 'خلاصه و چاپ' },
   { id: 'connect', label: 'اتصال فروشگاه' },
 ];

@@ -11,8 +11,10 @@ import CustomersView from './views/Customers';
 import OrdersView from './views/Orders';
 import ReportView from './views/Report';
 import GlobalReports from './views/GlobalReports';
+import ControlRoom from './views/ControlRoom';
 import ConnectView from './views/Connect';
-import { generateDemoOrders, PRODUCTS } from './lib/data';
+import { PRODUCTS } from './lib/data';
+import { STORES, loadActiveStoreId, saveActiveStoreId, storeOrders } from './lib/stores';
 import { summarize, buildInsights } from './lib/analytics';
 import { fetchWcOrders } from './lib/woocommerce';
 import { faDate } from './lib/jalali';
@@ -26,6 +28,7 @@ const TITLES: Record<View, { title: string; crumb: string }> = {
   customers: { title: 'مشتری‌ها', crumb: 'گزارش‌ها' },
   orders: { title: 'سفارش‌ها', crumb: 'فروشگاه' },
   global: { title: 'گزارش‌های جهانی', crumb: 'استانداردهای جهانی کسب‌وکار' },
+  control: { title: 'اتاق کنترل', crumb: 'ابزارهای هوشمند مدیر' },
   report: { title: 'گزارش و خروجی', crumb: 'ابزارها' },
   connect: { title: 'اتصال فروشگاه', crumb: 'ابزارها' },
 };
@@ -73,7 +76,8 @@ export default function App() {
     d.setHours(23, 59, 59, 999);
     return d.getTime();
   });
-  const [allOrders, setAllOrders] = useState<Order[]>(() => generateDemoOrders(now));
+  const [storeId, setStoreId] = useState<string>(() => loadActiveStoreId());
+  const [allOrders, setAllOrders] = useState<Order[]>(() => storeOrders(loadActiveStoreId(), now));
   const [source, setSource] = useState<'demo' | 'woocommerce' | 'csv'>('demo');
   const [siteUrl, setSiteUrl] = useState('');
   const [storeName, setStoreName] = useState('فروشگاه اینترنتی لِتس‌وایب');
@@ -169,11 +173,20 @@ export default function App() {
     toast('فایل وارد شد و گزارش‌ها به‌روز شدند');
   };
 
+  const activateStore = (id: string) => {
+    setStoreId(id);
+    saveActiveStoreId(id);
+    const st = STORES.find((x) => x.id === id);
+    if (st) setStoreName(st.name);
+    if (source === 'demo') setAllOrders(storeOrders(id, now));
+    toast(`فروشگاه «${st?.name ?? id}» فعال شد`);
+  };
+
   const handleResetDemo = () => {
-    setAllOrders(generateDemoOrders(now));
+    setAllOrders(storeOrders(storeId, now));
     setSource('demo');
     setSiteUrl('');
-    setStoreName('فروشگاه اینترنتی لِتس‌وایب');
+    setStoreName(STORES.find((x) => x.id === storeId)?.name ?? 'فروشگاه اینترنتی لِتس‌وایب');
     setSyncedAt(Date.now());
   };
 
@@ -251,7 +264,7 @@ export default function App() {
 
           {view === 'overview' && (
             <Overview cur={cur} prev={prev} from={from} to={to} compare={compare} catalog={catalog}
-              insights={insights} source={source} autoGranularity={autoGranularity} setView={setView} />
+              all={filteredAll} insights={insights} source={source} autoGranularity={autoGranularity} setView={setView} />
           )}
           {view === 'sales' && (
             <Sales cur={cur} prev={prev} from={from} to={to} compare={compare} autoGranularity={autoGranularity} />
@@ -261,6 +274,9 @@ export default function App() {
           {view === 'orders' && <OrdersView orders={cur} globalQuery={globalQuery} />}
           {view === 'global' && (
             <GlobalReports cur={cur} prev={prev} all={filteredAll} catalog={catalog} from={from} to={to} source={source} />
+            )}
+            {view === 'control' && (
+              <ControlRoom cur={cur} prev={prev} all={filteredAll} catalog={catalog} from={from} to={to} source={source} now={now} storeId={storeId} onActivateStore={activateStore} />
           )}
           {view === 'report' && (
             <ReportView cur={cur} from={from} to={to} catalog={catalog} insights={insights} source={source} storeName={storeName} />

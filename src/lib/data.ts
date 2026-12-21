@@ -9,7 +9,8 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const rnd = mulberry32(14050430);
+let rndState = mulberry32(14050430);
+const rnd = () => rndState();
 const pick = <T,>(arr: T[]) => arr[Math.floor(rnd() * arr.length)];
 function weighted<T>(pairs: [T, number][]): T {
   const total = pairs.reduce((s, [, w]) => s + w, 0);
@@ -118,9 +119,23 @@ function campaignBoost(ts: number): number {
   return 1;
 }
 
+
+// جفت‌کالاهای همراه واقعی (برای سبد خرید باورپذیر): ایندکس محصول در کاتالوگ
+const AFFINITY_PAIRS: [number, number][] = [
+  [0, 5], [0, 7], [1, 6], [1, 7], [2, 5], [2, 6], [3, 29], [4, 29], [5, 6],
+  [8, 13], [9, 13], [10, 11], [10, 12], [14, 15], [15, 18], [17, 18],
+  [20, 21], [21, 23], [20, 22], [24, 25], [24, 26], [27, 28], [27, 29], [28, 29],
+];
+const AFFINITY = new Map<number, number>();
+for (const [a, b] of AFFINITY_PAIRS) { AFFINITY.set(a, b); AFFINITY.set(b, a); }
+
 export const DEMO_YEARS = 365;
 
-export function generateDemoOrders(now: number = Date.now()): Order[] {
+export interface DemoOpts { seed?: number; scale?: number }
+
+export function generateDemoOrders(now: number = Date.now(), opts?: DemoOpts): Order[] {
+  rndState = mulberry32(opts?.seed ?? 14050430);
+  const scale = opts?.scale ?? 1;
   const orders: Order[] = [];
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -136,7 +151,7 @@ export function generateDemoOrders(now: number = Date.now()): Order[] {
     const dowFactor = dow === 5 ? 1.25 : dow === 6 ? 0.85 : dow === 3 ? 1.08 : 1;
     const monthFactor = 1 + 0.18 * Math.sin(dayIdx / 29); // موج ماهانه (حقوق‌ها)
     const boost = campaignBoost(day.getTime());
-    const base = (14 + ageRatio * 16) * dowFactor * monthFactor * boost;
+    const base = (14 + ageRatio * 16) * dowFactor * monthFactor * boost * scale;
     const count = Math.max(2, Math.round(base * (0.7 + rnd() * 0.7)));
 
     for (let i = 0; i < count; i++) {
@@ -158,10 +173,18 @@ export function generateDemoOrders(now: number = Date.now()): Order[] {
       const itemCount = rnd() < 0.55 ? 1 : rnd() < 0.72 ? 2 : 3;
       const items: Order['items'] = [];
       const used = new Set<number>();
+      let firstPid = -1;
       for (let k = 0; k < itemCount; k++) {
-        let pid = weighted(PRODUCTS.map((_, idx) => [idx, POPULARITY[idx]] as [number, number]));
-        let guard = 0;
-        while (used.has(pid) && guard++ < 8) pid = Math.floor(rnd() * PRODUCTS.length);
+        let pid: number;
+        const partner = firstPid >= 0 ? AFFINITY.get(firstPid) : undefined;
+        if (k > 0 && partner !== undefined && !used.has(partner) && rnd() < 0.5) {
+          pid = partner; // خرید همراه واقعی: مشتری کالای مکمل را هم برداشته
+        } else {
+          pid = weighted(PRODUCTS.map((_, idx) => [idx, POPULARITY[idx]] as [number, number]));
+          let guard = 0;
+          while (used.has(pid) && guard++ < 8) pid = Math.floor(rnd() * PRODUCTS.length);
+        }
+        if (k === 0) firstPid = pid;
         used.add(pid);
         const p = PRODUCTS[pid];
         const qty = p.price > 10_000_000 ? 1 : weighted<number>([[1, 72], [2, 20], [3, 8]]);

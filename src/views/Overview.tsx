@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { TrendingDown, TrendingUp, Minus, ArrowLeft } from 'lucide-react';
+import { TrendingDown, TrendingUp, Minus, ArrowLeft, Target, BellRing } from 'lucide-react';
 import type { Order, Product } from '../lib/types';
 import {
   summarize, pctChange, timeSeries, byCategory, groupBy, productRows, type Insight,
 } from '../lib/analytics';
-import { num, toman, compactToman, toFa, pct as pctFmt } from '../lib/format';
+import { num, toman, compactToman, toFa, faPercent, pct as pctFmt } from '../lib/format';
+import { monthlyTarget, buildAlerts } from '../lib/expansion';
 import { faShortDate } from '../lib/jalali';
 import { AreaChart, RankBars, BLUE_SCALE } from '../components/charts';
 import type { View } from '../components/TopNav';
@@ -16,6 +17,7 @@ interface Props {
   to: number;
   compare: boolean;
   catalog: Product[];
+  all: Order[];
   insights: Insight[];
   source: 'demo' | 'woocommerce' | 'csv';
   autoGranularity: 'day' | 'week' | 'month';
@@ -34,7 +36,7 @@ function DeltaLine({ value }: { value: number }) {
   );
 }
 
-export default function Overview({ cur, prev, from, to, compare, catalog, insights, source, autoGranularity, setView }: Props) {
+export default function Overview({ cur, prev, from, to, compare, catalog, all, insights, source, autoGranularity, setView }: Props) {
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month' | null>(null);
   const g = granularity ?? autoGranularity;
 
@@ -44,6 +46,11 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
   const cats = useMemo(() => byCategory(cur), [cur]);
   const channels = useMemo(() => groupBy(cur, (o) => o.channel), [cur]);
   const topProducts = useMemo(() => productRows(cur, catalog).slice(0, 5), [cur, catalog]);
+  const target = useMemo(() => monthlyTarget(all, to), [all, to]);
+  const alerts = useMemo(
+    () => buildAlerts({ cur, prev, all, catalog, days: Math.max(1, Math.round((to - from) / 86400000)) }),
+    [cur, prev, all, catalog, from, to],
+  );
 
   const trio = [
     { label: 'تعداد سفارش', value: num(s.orders), unit: 'سفارش', delta: pctChange(s.orders, ps.orders), full: num(s.orders) },
@@ -88,6 +95,27 @@ export default function Overview({ cur, prev, from, to, compare, catalog, insigh
             </div>
           ))}
         </div>
+      </section>
+
+      {/* هدف ماهانه و هشدارها */}
+      <section className="section">
+        <div className="section-hd">
+          <h3 style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Target size={16} /> هدف {target.monthLabel}</h3>
+          <button className="link-btn" onClick={() => setView('control')}>مشاهده در اتاق کنترل</button>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, fontSize: 14.5 }}>
+          <span>تا امروز <b>{compactToman(target.monthToDate)} تومان</b> از هدف {compactToman(target.target)} تومان</span>
+          <span style={{ fontWeight: 800 }}>{faPercent(Math.min(999, target.progressPct))}</span>
+        </div>
+        <div className="progress" style={{ height: 10, marginTop: 10 }}>
+          <i style={{ width: `${Math.min(100, target.progressPct)}%`, background: target.progressPct >= 100 ? 'var(--green)' : 'var(--primary)' }} />
+        </div>
+        <p className="muted-text" style={{ fontSize: 13, marginTop: 10 }}>
+          {target.progressPct >= 100 ? 'هدف ماه محقق شده است؛ آفرین.' : <>روزی <b style={{ color: 'var(--ink)' }}>{compactToman(target.requiredPerDay)} تومان</b> لازم است تا به هدف برسید ({num(target.remainingDays)} روز مانده).</>}
+          {alerts.length > 0 && (
+            <> <BellRing size={13} style={{ verticalAlign: -2, color: 'var(--red)' }} /> <b style={{ color: 'var(--red)' }}>{num(alerts.length)} هشدار فعال</b> — {alerts[0].title}</>
+          )}
+        </p>
       </section>
 
       {/* نمودار روند — بدون قاب کارت */}

@@ -828,3 +828,13 @@ body::before { display: none; }
 .stmt-total td { font-weight: 800; border-top: 2px solid var(--border-strong) !important; background: var(--card-soft); }
 .cash-bar-wrap { display: flex; align-items: flex-end; gap: 3px; height: 140px; }
 .cash-bar { flex: 1; border-radius: 3px 3px 0 0; min-height: 2px; }
+
+/* اتاق کنترل */
+.cr-alert { border: 1px solid var(--border); border-inline-start: 4px solid #e8a13a; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; background: var(--card); }
+.cr-row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.cr-row .input { flex: 1; min-width: 0; }
+.cr-cust-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 10px; border: 0; cursor: pointer; font-family: inherit; text-align: right; color: var(--ink); margin-bottom: 4px; }
+.cr-cust-row:hover { background: var(--card-soft); }
+.cr-chip { cursor: pointer; font-family: inherit; font-size: 12.5px; padding: 7px 12px; border: 0; }
+.cr-chip:hover { background: var(--card-soft); }
+.cr-digest { background: var(--card-soft); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }

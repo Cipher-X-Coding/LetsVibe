@@ -21,7 +21,7 @@ export function StatusPill({ status }: { status: OrderStatus }) {
   return <span className={`status-pill st-${status}`}>{STATUS_LABELS[status]}</span>;
 }
 
-export function CardHeader({ title, sub, right }: { title: string; sub?: string; right?: React.ReactNode }) {
+export function CardHeader({ title, sub, right }: { title: React.ReactNode; sub?: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="card-hd">
       <div>
