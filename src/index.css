@@ -685,7 +685,7 @@ html[data-theme='dark'] {
   --plum-bg: #33240a;
   color-scheme: dark;
 }
-body { font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Vazirmatn', Tahoma, sans-serif; background: var(--bg); font-size: 15.5px; }
+body { font-family: 'Almarai', 'Vazirmatn', Tahoma, sans-serif; background: var(--bg); font-size: 15.5px; }
 body::before { display: none; }
 
 .app-shell { display: block; }
