@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../src/app.js';
@@ -233,5 +235,73 @@ describe('hardening', () => {
     assert.equal(res.status, 503);
     assert.throws(() => loadConfig({ NODE_ENV: 'production', OTP_DEV_ECHO: 'true', DATABASE_URL: 'x', APP_SECRET: 'x'.repeat(32) }));
     assert.throws(() => loadConfig({ NODE_ENV: 'production' }));
+  });
+});
+
+describe('mobile code over SMS.ir', () => {
+  const sent: { key: string | undefined; mobile: string; templateId: number; parameters: { name: string; value: string }[] }[] = [];
+  let refuse = false;
+  let provider: Server;
+  let real: Awaited<ReturnType<typeof createApp>>;
+  let url: string;
+
+  before(async () => {
+    provider = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => { raw += chunk; });
+      req.on('end', () => {
+        sent.push({ key: req.headers['x-api-key'] as string, ...JSON.parse(raw) });
+        res.setHeader('content-type', 'application/json').end(JSON.stringify({ status: refuse ? 113 : 1, message: '' }));
+      });
+    });
+    await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
+    const { port } = provider.address() as AddressInfo;
+    const config = loadConfig({ OPEN_SIGNUP: 'false', SMSIR_API_KEY: 'key', SMSIR_TEMPLATE_ID: '123456', SMSIR_URL: `http://127.0.0.1:${port}` });
+    real = await createApp(config, db, { rateLimit: false, log: false });
+    await real.listen(0, '127.0.0.1');
+    url = await real.getUrl();
+  });
+
+  after(async () => {
+    await real?.close();
+    provider?.close();
+  });
+
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(`${url}/api/${path}`, { method: 'POST', headers: { 'x-ravand': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() as any };
+  };
+
+  it('texts the code to an account, and nothing to a stranger, answering both alike', async () => {
+    const stranger = await post('auth/otp/request', { mobile: '09130000001' });
+    assert.deepEqual(stranger, { status: 200, body: {} });
+    assert.equal(sent.length, 0);
+    assert.equal((await post('auth/otp/request', { mobile: '09130000001' })).status, 429);
+
+    await db.insert(users).values({ name: 'همکار', mobile: '09130000002' });
+    assert.deepEqual(await post('auth/otp/request', { mobile: '09130000002' }), { status: 200, body: {} });
+    const [message] = sent;
+    assert.deepEqual([message!.key, message!.mobile, message!.templateId, message!.parameters[0]!.name], ['key', '09130000002', 123456, 'CODE']);
+    assert.equal((await post('auth/otp/verify', { mobile: '09130000002', code: message!.parameters[0]!.value })).status, 200);
+  });
+
+  it('reports a refused send and lets it be tried again at once', async () => {
+    await db.insert(users).values({ name: 'همکار', mobile: '09130000003' });
+    refuse = true;
+    assert.equal((await post('auth/otp/request', { mobile: '09130000003' })).status, 502);
+    refuse = false;
+    assert.equal((await post('auth/otp/request', { mobile: '09130000003' })).status, 200);
+  });
+
+  it('lets an invited person sign up with a mobile and join', async () => {
+    const owner = await signup('sms-owner@example.com');
+    const { body } = await owner.c('POST', `workspaces/${owner.workspace}/invites`, { label: 'همکار', sections: ['overview'], allStores: true, storeIds: [], hideAmounts: false });
+    assert.ok(body.token, JSON.stringify(body));
+    const mobile = '09130000004';
+    await post('auth/otp/request', { mobile, invite: body.token });
+    const code = sent.at(-1)!.parameters[0]!.value;
+    assert.equal(sent.at(-1)!.mobile, mobile);
+    const joined = await post('auth/otp/verify', { mobile, code, invite: body.token, name: 'تازه‌وارد' });
+    assert.deepEqual(joined, { status: 200, body: { ok: true, workspaceId: owner.workspace } });
   });
 });
