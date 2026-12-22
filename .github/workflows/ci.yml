@@ -61,7 +61,8 @@ jobs:
           # The tail of a failed run is also published as an annotation, readable through the API.
           if ! node e2e/wordpress.mjs > /tmp/e2e.log 2>&1; then
             cat /tmp/e2e.log
-            summary=$(grep -v 'Nest\]' /tmp/e2e.log | tail -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            summary=$( { wp plugin list --path="$WP_PATH" --fields=name,status,version 2>&1;
+              grep -v 'Nest\]' /tmp/e2e.log | grep -E '✔|rror|Warning|Fatal|assert|expected|actual|Command failed' | cut -c1-300 | head -c 2800; } | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error title=End-to-end failed::$summary"
             exit 1
           fi
