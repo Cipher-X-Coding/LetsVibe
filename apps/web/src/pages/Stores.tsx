@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Store, type Workspace } from '../api';
 import { Status, useLoad } from '../ui';
-import { StoreSettings } from './StoreSettings';
+import { CombinedSettings, StoreSettings } from './StoreSettings';
 
 const number = (n: number) => n.toLocaleString('fa-IR');
 const dateTime = (v: string) => new Date(v).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -107,6 +107,7 @@ export function Stores({ workspace }: { workspace: Workspace }) {
       {data?.length === 0 && workspace.role !== 'owner' && (
         <div className="card empty"><p className="muted">هنوز فروشگاهی در دسترس شما نیست.</p></div>
       )}
+      {workspace.role === 'owner' && data && data.length > 1 && <CombinedSettings workspace={workspace} />}
       {workspace.role === 'owner' && <ConnectCard workspace={workspace} />}
     </>
   );

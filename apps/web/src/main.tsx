@@ -3,13 +3,15 @@ import './styles.css';
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { api, ApiError, type Me } from './api';
+import { api, ApiError, type Me, type Section } from './api';
 import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
+import { BreakdownPage } from './pages/Breakdown';
 import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
 import { Stores } from './pages/Stores';
+import { TimePage } from './pages/Time';
 import { Logo, ThemeToggle } from './ui';
 
 let saved: string | null = null;
@@ -44,7 +46,9 @@ function App() {
   if (!me) return <Auth onDone={reload} />;
 
   const workspace = me.workspaces.find((w) => w.id === selected) ?? me.workspaces[0]!;
-  const dashboard = workspace.sections.includes('overview') || workspace.role === 'owner';
+  const can = (section: Section) => workspace.role === 'owner' || workspace.sections.includes(section);
+  const dashboard = can('overview');
+  const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : '/stores';
   return (
     <div className="shell">
       <aside>
@@ -57,6 +61,8 @@ function App() {
         </label>
         <nav>
           {dashboard && <NavLink to="/" end>داشبورد</NavLink>}
+          {can('breakdown') && <NavLink to="/breakdown">تفکیک فروش</NavLink>}
+          {can('time') && <NavLink to="/time">تحلیل زمانی</NavLink>}
           <NavLink to="/stores">فروشگاه‌ها</NavLink>
           {workspace.role === 'owner' && <NavLink to="/members">کاربران و دسترسی‌ها</NavLink>}
           {!me.authDisabled && <NavLink to="/account">حساب من</NavLink>}
@@ -75,10 +81,12 @@ function App() {
       <main key={workspace.id}>
         <Routes>
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
+          {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
+          {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} />} />}
           {!me.authDisabled && <Route path="/account" element={<Account me={me} reload={reload} />} />}
-          <Route path="*" element={<Navigate to={dashboard ? '/' : '/stores'} replace />} />
+          <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
       </main>
     </div>

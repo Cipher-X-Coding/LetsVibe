@@ -1,6 +1,6 @@
 # LetsVibe — روند (Ravand)
 
-WooCommerce sales reporting and analytics. Requirements: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) · Status: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
+WooCommerce sales reporting and analytics: dashboard, breakdowns, time analysis and several stores, with the Jalali calendar. Requirements: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) · Status: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
 
 ## Development
 

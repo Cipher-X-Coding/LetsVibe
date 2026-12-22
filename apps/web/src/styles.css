@@ -102,3 +102,30 @@ select.narrow, .controls select { width: auto; }
 .days button { border: 0; padding: .2rem 0; border-radius: 8px; }
 .days button[aria-pressed=true] { background: var(--primary); color: var(--primary-text); }
 .days button:disabled { opacity: .3; cursor: default; }
+
+/* Tables, breakdowns and time analysis */
+.shell > main:has(table) { max-width: 72rem; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: start; padding: .45rem .6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+thead th { font-size: .82rem; font-weight: 500; color: var(--muted); }
+tbody th { font-weight: 500; white-space: normal; min-width: 10rem; }
+tbody tr:last-child > * { border-bottom: 0; }
+tr.child > * { background: var(--bg); font-size: .9rem; }
+tr.child th { padding-inline-start: 2rem; }
+button.sort { border: 0; background: none; padding: 0; text-align: start; }
+.share { display: block; min-width: 4.5rem; background: linear-gradient(to left, var(--soft) var(--share), transparent var(--share)); border-radius: 4px; padding-inline-start: .3rem; }
+.heatmap { table-layout: fixed; min-width: 36rem; }
+.heatmap th, .heatmap td { border: 0; padding: 1px; min-width: 0; }
+.heatmap thead th { font-size: .7rem; text-align: center; }
+.heatmap tbody th { font-size: .8rem; white-space: nowrap; }
+.heatmap thead th:first-child { width: 4.5rem; }
+.heatmap button { display: block; width: 100%; height: 1.8rem; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--primary) var(--heat), var(--bg)); }
+.occasion { border-top: 1px solid var(--border); padding: .8rem 0; }
+.occasion dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .5rem 0 0; }
+.occasion dt { font-size: .8rem; color: var(--muted); }
+.occasion dd { margin: 0; }
+.occasion .before { display: block; font-size: .78rem; }
+.occasion .badge { margin-inline-end: .3rem; }
+.controls:empty { display: none; }
+@media (max-width: 720px) { .occasion dl { grid-template-columns: 1fr; } }

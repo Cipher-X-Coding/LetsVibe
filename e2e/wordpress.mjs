@@ -80,6 +80,7 @@ try {
   const item = await one('select * from order_items where order_id = $1', first);
   assert.equal(Number(item.quantity), 2);
   assert.equal(item.categories[0].name, 'دسته');
+  assert.equal(item.product_name, 'کالای آزمایشی');
   const store = await one('select * from stores where url = $1', wp('option', 'get', 'home').toLowerCase());
   assert.equal(store.import_total, 2);
   assert.equal(store.import_done, 2);

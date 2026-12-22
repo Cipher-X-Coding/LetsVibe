@@ -8,6 +8,7 @@ import {
 
 export interface ReportStore {
   id: string;
+  name?: string;
   currency: string;
   timezone: string;
   saleStatuses: string[];
@@ -23,22 +24,22 @@ export interface ReportQuery {
 }
 
 /** Sums that can be added across chart points. */
-const ZERO = {
+export const ZERO = {
   orders: 0, items: 0, sales: 0, total: 0, discount: 0, tax: 0, shipping: 0,
   refunded: 0, refundedNet: 0, refundedTax: 0, refundedShipping: 0, refundedItems: 0,
 };
-type Sums = typeof ZERO;
+export type Sums = typeof ZERO;
 
 /** Toman and Rial are one money; every other currency is reported on its own. */
 const IRANIAN = ['IRT', 'IRR'];
-const group = (currency: string) => (IRANIAN.includes(currency) ? 'IR' : currency);
+export const group = (currency: string) => (IRANIAN.includes(currency) ? 'IR' : currency);
 
 export interface Metrics {
   netSales: number; total: number; orders: number; averageOrder: number; items: number;
   discount: number; refunds: number; tax: number; shipping: number;
 }
 
-function metrics(s: Sums, factor: number): Metrics {
+export function metrics(s: Sums, factor: number): Metrics {
   const money = (v: number) => Math.round((v / factor) * 100) / 100;
   return {
     netSales: money(s.sales - s.refundedNet),
@@ -55,7 +56,7 @@ function metrics(s: Sums, factor: number): Metrics {
 }
 
 /** WordPress sends either a zone name or a fixed offset such as +03:30. */
-function zone(timezone: string): { sql: SQL; name: string } {
+export function zone(timezone: string): { sql: SQL; name: string } {
   // PostgreSQL reads offset *strings* with the opposite sign, so they are passed as intervals.
   if (/^[+-]\d{2}:\d{2}$/.test(timezone)) return { sql: sql`${timezone}::interval`, name: timezone };
   try {
@@ -66,63 +67,99 @@ function zone(timezone: string): { sql: SQL; name: string } {
   }
 }
 
-const wallClock = (m: Moment) => `${isoDay(m.day)} ${new Date(m.second * 1000).toISOString().slice(11, 19)}`;
+export const wallClock = (m: Moment) => `${isoDay(m.day)} ${new Date(m.second * 1000).toISOString().slice(11, 19)}`;
 
 @Injectable()
 export class ReportService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async report(store: ReportStore, query: ReportQuery, clock = new Date()) {
-    const tz = zone(store.timezone);
-    const now = await this.localTime(tz.sql, clock);
-    const custom = query.preset === 'custom' ? { from: dayNumber(query.from!), to: dayNumber(query.to!) } : undefined;
-    const range = currentRange(query.preset, now, custom);
-    const earlier = compareRange(query.preset, query.compare, range, now);
-    const unit = query.unit ?? autoUnit(range);
-
-    const found = await this.currencies(store.id);
-    const groups = [...new Set([...found.map(group), group(store.currency)])];
-    const currency = query.currency && groups.includes(query.currency) ? query.currency : group(store.currency);
+  /**
+   * Everything a report over one or several stores needs: the periods (in each store's own time),
+   * the money to report in, and the SQL that selects the counted orders.
+   * `unitOfAll` is the Toman/Rial choice for the combined view.
+   */
+  async scope(list: ReportStore[], query: ReportQuery, clock: Date, unitOfAll?: 'IRT' | 'IRR') {
+    const found = await Promise.all(list.map((s) => this.currencies(s.id)));
+    const own = list.map((s) => group(s.currency));
+    const currencies = [...new Set([...found.flat().map(group), ...own])];
+    const preferred = own.includes('IR') ? 'IR' : own[0]!;
+    const currency = query.currency && currencies.includes(query.currency) ? query.currency : preferred;
     // Iranian amounts are added up in Rial and then shown in the chosen unit.
-    const shown = currency === 'IR'
-      ? store.displayUnit ?? (store.currency === 'IRR' ? 'IRR' : 'IRT')
-      : currency;
-    const factor = shown === 'IRT' ? 10 : 1;
+    const single = list.length === 1 ? list[0]! : undefined;
+    const shown = currency !== 'IR' ? currency
+      : single ? single.displayUnit ?? (single.currency === 'IRR' ? 'IRR' : 'IRT') : unitOfAll ?? 'IRT';
 
-    const [current, before] = await Promise.all([
-      this.sums(store, tz.sql, range, currency),
-      this.sums(store, tz.sql, earlier, currency),
-    ]);
+    const stores = await Promise.all(list.map(async (store) => {
+      const tz = zone(store.timezone);
+      const now = await this.localTime(tz.sql, clock);
+      const custom = query.preset === 'custom' ? { from: dayNumber(query.from!), to: dayNumber(query.to!) } : undefined;
+      const range = currentRange(query.preset, now, custom);
+      return { store, tz: tz.sql, now, range, earlier: compareRange(query.preset, query.compare, range, now) };
+    }));
+    return { stores, currency, currencies, shown, factor: shown === 'IRT' ? 10 : 1 };
+  }
 
-    const series = (data: typeof current, within: Range) => {
+  /** SQL pieces shared by every query over the sales of one store. */
+  counted(store: ReportStore, tz: SQL, range: Range, currency: string) {
+    const from = sql`(${wallClock(range.from)}::timestamp at time zone ${tz})`;
+    const to = sql`(${wallClock(range.to)}::timestamp at time zone ${tz})`;
+    // A fully refunded order stays a sale; its refund is subtracted on the refund's date.
+    const statuses = sql.join([...new Set([...store.saleStatuses, 'refunded'])].map((s) => sql`${s}`), sql`, `);
+    const orders = sql`o.store_id = ${store.id} and not o.deleted and o.status in (${statuses})
+      and ${currency === 'IR' ? sql`o.currency in ('IRT', 'IRR')` : sql`o.currency = ${currency}`}`;
+    const rial = currency === 'IR' ? sql`(case o.currency when 'IRT' then 10 else 1 end)` : sql`1`;
+    const saleTime = sql`coalesce(o.paid_at, o.created_at)`;
+    return {
+      orders, rial, saleTime,
+      sold: sql`${orders} and ${saleTime} >= ${from} and ${saleTime} < ${to}`,
+      refunded: sql`r.store_id = ${store.id} and ${orders} and r.created_at >= ${from} and r.created_at < ${to}`,
+    };
+  }
+
+  async report(input: ReportStore | ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+    const scope = await this.scope(Array.isArray(input) ? input : [input], query, clock, unitOfAll);
+    const { factor, currency } = scope;
+    const first = scope.stores[0]!;
+    const unit = query.unit ?? autoUnit(first.range);
+    const parts = await Promise.all(scope.stores.map(async (s) => ({
+      store: s.store,
+      current: await this.sums(s.store, s.tz, s.range, currency),
+      before: await this.sums(s.store, s.tz, s.earlier, currency),
+    })));
+    type Rows = (typeof parts)[number]['current'];
+
+    const series = (data: Rows, within: Range) => {
       const byKey = new Map<string, Sums>();
       for (const row of data) add(byKey, bucketOf(unit, row.day, row.hour), row.sums);
       return buckets(unit, within).map((b) => ({
         day: isoDay(b.day), hour: unit === 'hour' ? b.hour : undefined, ...metrics(byKey.get(b.key) ?? ZERO, factor),
       }));
     };
-    const sum = (data: typeof current) => {
+    const sum = (data: Rows) => {
       const all = new Map<string, Sums>();
       for (const row of data) add(all, '', row.sums);
       return metrics(all.get('') ?? ZERO, factor);
     };
     const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
+    const current = parts.flatMap((p) => p.current);
+    const before = parts.flatMap((p) => p.before);
 
     return {
       unit,
       currency,
-      shownCurrency: shown,
-      currencies: groups,
-      period: describe(range),
-      comparedPeriod: describe(earlier),
+      shownCurrency: scope.shown,
+      currencies: scope.currencies,
+      period: describe(first.range),
+      comparedPeriod: describe(first.earlier),
       totals: sum(current),
       previousTotals: sum(before),
-      series: series(current, range),
-      previousSeries: series(before, earlier),
+      series: series(current, first.range),
+      previousSeries: series(before, first.earlier),
+      stores: parts.map((p) => ({ id: p.store.id, name: p.store.name ?? '', totals: sum(p.current), previousTotals: sum(p.before) })),
     };
   }
 
-  private async localTime(tz: SQL, clock: Date): Promise<Moment> {
+  async localTime(tz: SQL, clock: Date): Promise<Moment> {
     const { rows } = await this.db.execute<{ day: string; second: number }>(sql`
       select to_char(t, 'YYYY-MM-DD') as day, floor(extract(epoch from t::time))::int as second
       from (select ${clock.toISOString()}::timestamptz at time zone ${tz} as t) x`);
@@ -136,15 +173,8 @@ export class ReportService {
   }
 
   /** Hourly sums of one range: sales by the sale date of the order, refunds by their own date. */
-  private async sums(store: ReportStore, tz: SQL, range: Range, currency: string) {
-    const from = sql`(${wallClock(range.from)}::timestamp at time zone ${tz})`;
-    const to = sql`(${wallClock(range.to)}::timestamp at time zone ${tz})`;
-    // A fully refunded order stays a sale; its refund is subtracted on the refund's date.
-    const statuses = sql.join([...new Set([...store.saleStatuses, 'refunded'])].map((s) => sql`${s}`), sql`, `);
-    const counted = sql`o.store_id = ${store.id} and not o.deleted and o.status in (${statuses})
-      and ${currency === 'IR' ? sql`o.currency in ('IRT', 'IRR')` : sql`o.currency = ${currency}`}`;
-    const rial = currency === 'IR' ? sql`(case o.currency when 'IRT' then 10 else 1 end)` : sql`1`;
-    const saleTime = sql`coalesce(o.paid_at, o.created_at)`;
+  async sums(store: ReportStore, tz: SQL, range: Range, currency: string) {
+    const { rial, saleTime, sold, refunded } = this.counted(store, tz, range, currency);
     const bucket = (time: SQL) => sql`to_char(${time} at time zone ${tz}, 'YYYY-MM-DD') as day,
       extract(hour from ${time} at time zone ${tz})::int as hour`;
 
@@ -152,11 +182,11 @@ export class ReportService {
       sql`select ${bucket(saleTime)}, count(*) as orders,
           sum(o.total * ${rial}) as total, sum(o.total_tax * ${rial}) as tax,
           sum(o.shipping_total * ${rial}) as shipping, sum(o.discount_total * ${rial}) as discount
-        from orders o where ${counted} and ${saleTime} >= ${from} and ${saleTime} < ${to}
+        from orders o where ${sold}
         group by 1, 2`,
       sql`select ${bucket(saleTime)}, sum(i.total * ${rial}) as sales, sum(i.quantity) as items
         from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
-        where ${counted} and ${saleTime} >= ${from} and ${saleTime} < ${to}
+        where ${sold}
         group by 1, 2`,
       sql`select ${bucket(sql`r.created_at`)},
           sum(r.total * ${rial}) as refunded, sum(r.tax * ${rial}) as "refundedTax",
@@ -164,7 +194,7 @@ export class ReportService {
           sum((r.total - r.tax - r.shipping) * ${rial}) as "refundedNet",
           sum((select coalesce(sum((x->>'quantity')::numeric), 0) from jsonb_array_elements(r.items) x)) as "refundedItems"
         from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
-        where r.store_id = ${store.id} and ${counted} and r.created_at >= ${from} and r.created_at < ${to}
+        where ${refunded}
         group by 1, 2`,
     ];
     const results = await Promise.all(queries.map((q) => this.db.execute<Record<string, unknown>>(q)));

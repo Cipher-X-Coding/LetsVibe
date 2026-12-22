@@ -9,7 +9,11 @@ export const DB = Symbol('db');
 export const CONFIG = Symbol('config');
 
 export async function openDb(url: string): Promise<Db> {
-  const db = drizzle(new pg.Pool({ connectionString: url }), { schema });
+  const pool = new pg.Pool({ connectionString: url });
+  // A lost connection (a database restart) must not crash the process; the pool opens a new one on the next query.
+  pool.on('error', (error) => console.error('database connection lost:', error.message));
+  pool.on('connect', (client) => client.on('error', () => {}));
+  const db = drizzle(pool, { schema });
   await migrate(db, { migrationsFolder: fileURLToPath(new URL('../../../drizzle', import.meta.url)) });
   return db;
 }

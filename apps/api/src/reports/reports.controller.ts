@@ -1,15 +1,20 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Query, UseGuards,
+  Body, Controller, Delete, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put,
+  Query, UseGuards,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
-import { stores } from '../db/schema.js';
+import { occasions, stores, workspaces } from '../db/schema.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
+import type { Section } from '../workspaces/sections.js';
+import { BreakdownService, DIMENSIONS } from './breakdown.service.js';
+import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
 import { ReportService } from './report.service.js';
+import { TimeService } from './time.service.js';
 
 const day = z.iso.date('تاریخ معتبر نیست');
 const reportQuery = z.object({
@@ -32,30 +37,105 @@ const settings = z.object({
   displayUnit: z.enum(['IRT', 'IRR']).nullable(),
 });
 
+const dates = {
+  from: day.refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست'),
+  to: day.refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست'),
+};
+// A year is the longest sensible campaign.
+const ordered = (d: { from: string; to: string }) => d.from <= d.to && Date.parse(d.to) - Date.parse(d.from) <= 366 * 86_400_000;
+const custom = z.object({ name: z.string().trim().min(2, 'نام باید حداقل ۲ حرف باشد').max(60), ...dates })
+  .refine(ordered, 'بازهٔ تاریخ معتبر نیست');
+const correction = z.object({ year: z.number().int().min(1300).max(2100), ...dates }).refine(ordered, 'بازهٔ تاریخ معتبر نیست');
+const builtin = z.enum(OCCASIONS.map((o) => o.key) as [string, ...string[]], 'پیدا نشد');
+
+/** `:sid` is a store id, or `all` for every store the user may see. */
 @UseGuards(AuthGuard)
-@Controller('api/workspaces/:wid/stores/:sid')
+@Controller('api/workspaces/:wid')
 export class ReportsController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(ReportService) private readonly reports: ReportService,
+    @Inject(BreakdownService) private readonly breakdowns: BreakdownService,
+    @Inject(TimeService) private readonly time: TimeService,
   ) {}
 
-  @Get('report')
+  @Get('stores/:sid/report')
   async report(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
-    const workspaceId = parse(uuid, wid);
-    const storeId = parse(uuid, sid);
-    const sections = await this.access.sections(workspaceId, user.id);
-    if (!sections.includes('overview')) throw new ForbiddenException('به این بخش دسترسی ندارید');
-    const visible = await this.access.visibleStores(workspaceId, user.id);
-    if (!visible.some((s) => s.id === storeId)) throw new NotFoundException('پیدا نشد');
-    const input = parse(reportQuery, query);
-    const [store] = await this.db.select().from(stores).where(eq(stores.id, storeId));
-    if (!store) throw new BadRequestException('پیدا نشد');
-    return this.reports.report(store, input);
+    const { list, unit } = await this.scope(wid, sid, user, 'overview');
+    return this.reports.report(list, parse(reportQuery, query), new Date(), unit);
+  }
+
+  @Get('stores/:sid/breakdown')
+  async breakdown(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit } = await this.scope(wid, sid, user, 'breakdown');
+    const { by } = parse(z.object({ by: z.enum(DIMENSIONS).default('product') }), query);
+    return this.breakdowns.breakdown(list, by, parse(reportQuery, query), new Date(), unit);
+  }
+
+  @Get('stores/:sid/heatmap')
+  async heatmap(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit } = await this.scope(wid, sid, user, 'time');
+    return this.time.heatmap(list, parse(reportQuery, query), new Date(), unit);
+  }
+
+  @Get('stores/:sid/occasions')
+  async occasionReport(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit } = await this.scope(wid, sid, user, 'time');
+    const { currency } = parse(z.object({ currency: z.string().max(10).optional() }), query);
+    return this.time.occasions(wid, list, currency, new Date(), unit);
+  }
+
+  @Post('occasions')
+  async addOccasion(@Param('wid') wid: string, @CurrentUser() user: User, @Body() body: unknown) {
+    await this.access.requireOwner(parse(uuid, wid), user.id);
+    await this.db.insert(occasions).values({ workspaceId: wid, ...parse(custom, body) });
+    return { ok: true };
+  }
+
+  @Delete('occasions/:id')
+  async removeOccasion(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User) {
+    await this.access.requireOwner(parse(uuid, wid), user.id);
+    await this.db.delete(occasions).where(and(eq(occasions.workspaceId, wid), eq(occasions.id, parse(uuid, id))));
+    return { ok: true };
+  }
+
+  /** The owner's dates for one year of a built-in occasion. */
+  @Put('occasions/builtin/:key')
+  async correct(@Param('wid') wid: string, @Param('key') key: string, @CurrentUser() user: User, @Body() body: unknown) {
+    await this.access.requireOwner(parse(uuid, wid), user.id);
+    const value = { workspaceId: wid, key: parse(builtin, key), name: '', ...parse(correction, body) };
+    await this.db.insert(occasions).values(value)
+      .onConflictDoUpdate({ target: [occasions.workspaceId, occasions.key, occasions.year], set: value });
+    return { ok: true };
+  }
+
+  @Delete('occasions/builtin/:key/:year')
+  async reset(@Param('wid') wid: string, @Param('key') key: string, @Param('year') year: string, @CurrentUser() user: User) {
+    await this.access.requireOwner(parse(uuid, wid), user.id);
+    await this.db.delete(occasions).where(and(
+      eq(occasions.workspaceId, wid), eq(occasions.key, parse(builtin, key)),
+      eq(occasions.year, parse(z.coerce.number().int(), year)),
+    ));
+    return { ok: true };
   }
 
   @Get('settings')
+  async combined(@Param('wid') wid: string, @CurrentUser() user: User) {
+    await this.access.requireOwner(parse(uuid, wid), user.id);
+    const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, wid));
+    return { displayUnit: workspace!.displayUnit };
+  }
+
+  @Patch('settings')
+  async saveCombined(@Param('wid') wid: string, @CurrentUser() user: User, @Body() body: unknown) {
+    await this.access.requireOwner(parse(uuid, wid), user.id);
+    await this.db.update(workspaces).set(parse(z.object({ displayUnit: z.enum(['IRT', 'IRR']) }), body))
+      .where(eq(workspaces.id, wid));
+    return { ok: true };
+  }
+
+  @Get('stores/:sid/settings')
   async read(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
     const store = await this.owned(wid, sid, user);
     const { rows } = await this.db.$client.query<{ status: string }>(
@@ -67,11 +147,24 @@ export class ReportsController {
     };
   }
 
-  @Patch('settings')
+  @Patch('stores/:sid/settings')
   async update(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
     const store = await this.owned(wid, sid, user);
     await this.db.update(stores).set(parse(settings, body)).where(eq(stores.id, store.id));
     return { ok: true };
+  }
+
+  /** The stores a report covers, after checking the user's section and store access. */
+  private async scope(wid: string, sid: string, user: User, section: Section) {
+    const workspaceId = parse(uuid, wid);
+    const sections = await this.access.sections(workspaceId, user.id);
+    if (!sections.includes(section)) throw new ForbiddenException('به این بخش دسترسی ندارید');
+    const visible = await this.access.visibleStores(workspaceId, user.id);
+    const ids = visible.map((s) => s.id).filter((id) => sid === 'all' || id === sid);
+    if (!ids.length) throw new NotFoundException('پیدا نشد');
+    const list = await this.db.select().from(stores).where(inArray(stores.id, ids)).orderBy(stores.createdAt);
+    const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
+    return { list, unit: workspace!.displayUnit };
   }
 
   private async owned(wid: string, sid: string, user: User) {

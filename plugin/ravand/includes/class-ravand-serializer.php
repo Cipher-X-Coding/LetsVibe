@@ -71,6 +71,8 @@ final class Ravand_Serializer
             'productId' => $item->get_product_id(),
             'variationId' => $item->get_variation_id(),
             'name' => self::text($item->get_name(), 500),
+            // The parent product's name, so that variations can be grouped under it.
+            'productName' => self::text($item->get_product_id() ? html_entity_decode(get_the_title($item->get_product_id())) : '', 500),
             'quantity' => (float) $item->get_quantity(),
             'total' => (float) $item->get_total(),
             'tax' => (float) $item->get_total_tax(),

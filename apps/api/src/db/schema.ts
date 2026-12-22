@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid,
+  bigint, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
@@ -37,6 +37,8 @@ export const workspaces = pgTable('workspaces', {
   id: id(),
   name: text('name').notNull(),
   ownerId: uuid('owner_id').notNull().references(() => users.id),
+  /** Unit of the combined view of all stores. */
+  displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }).notNull().default('IRT'),
   createdAt: createdAt(),
 });
 
@@ -110,6 +112,8 @@ export const orderItems = pgTable('order_items', {
   productId: externalId('product_id'),
   variationId: externalId('variation_id'),
   name: text('name').notNull(),
+  /** Name of the parent product; empty for data sent by older plugin versions. */
+  productName: text('product_name').notNull().default(''),
   quantity: numeric('quantity', { precision: 14, scale: 4 }).notNull(),
   total: money('total'),
   tax: money('tax'),
@@ -168,3 +172,14 @@ export const invites = pgTable('invites', {
   acceptedAt: time('accepted_at'),
   createdAt: createdAt(),
 });
+
+/** A custom occasion (key is null), or the owner's correction of a built-in one for one year. */
+export const occasions = pgTable('occasions', {
+  id: id(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  key: text('key'),
+  year: integer('year'),
+  name: text('name').notNull(),
+  from: date('from_date').notNull(),
+  to: date('to_date').notNull(),
+}, (t) => [unique('occasions_override').on(t.workspaceId, t.key, t.year)]);

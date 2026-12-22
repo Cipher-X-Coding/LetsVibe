@@ -35,7 +35,7 @@ const order = z.object({
   createdAt: date,
   paidAt: date.nullable(),
   items: z.array(z.object({
-    id, productId: id, variationId: id, name: text(500), quantity: amount, total: amount, tax: amount,
+    id, productId: id, variationId: id, name: text(500), productName: text(500).default(''), quantity: amount, total: amount, tax: amount,
     categories: z.array(z.object({ id, name: text() })).max(100),
   })).max(2000),
   refunds: z.array(z.object({

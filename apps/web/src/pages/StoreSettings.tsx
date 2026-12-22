@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, type Workspace } from '../api';
 import { Form, Status, useLoad } from '../ui';
 
 const STATUSES: Record<string, string> = {
@@ -49,5 +49,36 @@ export function StoreSettings({ path }: { path: string }) {
       )}
       {saved && <p className="notice" role="status">ذخیره شد.</p>}
     </Form>
+  );
+}
+
+/** The money unit of the view that adds all stores together. */
+export function CombinedSettings({ workspace }: { workspace: Workspace }) {
+  const path = `workspaces/${workspace.id}/settings`;
+  const load = useCallback(() => api<{ displayUnit: 'IRT' | 'IRR' }>(path), [path]);
+  const { data, error, reload } = useLoad(load);
+  const [failed, setFailed] = useState('');
+  return (
+    <div className="card">
+      <h2>نمای «همهٔ فروشگاه‌ها»</h2>
+      <Status error={error || failed} loading={!data} />
+      {data && (
+        <label className="field">
+          <span>واحد پول جمع فروشگاه‌ها (برای همهٔ کاربران)</span>
+          <select value={data.displayUnit} onChange={async (e) => {
+            try {
+              await api(path, 'PATCH', { displayUnit: e.target.value });
+              setFailed('');
+              await reload();
+            } catch (err) {
+              setFailed((err as Error).message);
+            }
+          }}>
+            <option value="IRT">تومان</option>
+            <option value="IRR">ریال</option>
+          </select>
+        </label>
+      )}
+    </div>
   );
 }

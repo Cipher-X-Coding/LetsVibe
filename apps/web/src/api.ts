@@ -49,4 +49,26 @@ export interface Report {
   currency: string; shownCurrency: string; currencies: string[];
   period: { from: string; to: string }; comparedPeriod: { from: string; to: string };
   totals: Metrics; previousTotals: Metrics; series: ReportPoint[]; previousSeries: ReportPoint[];
+  stores: { id: string; name: string; totals: Metrics; previousTotals: Metrics }[];
 }
+
+interface Money { currency: string; shownCurrency: string; currencies: string[] }
+interface Period { from: string; to: string }
+
+export type Dimension = 'product' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
+export interface BreakdownRow {
+  key: string; name: string; amount: number; quantity: number; previousAmount: number; share: number; sales?: number;
+  children?: BreakdownRow[];
+}
+export interface Breakdown extends Money {
+  by: Dimension; period: Period; comparedPeriod: Period; rows: BreakdownRow[]; unallocatedRefunds: number;
+}
+export interface Heatmap extends Money { period: Period; cells: { orders: number; sales: number }[][] }
+
+interface Figures { netSales: number; orders: number; daily: number }
+export interface Occasion {
+  id?: string; key: string; year?: number; name: string; lunar: boolean; corrected: boolean;
+  from: string; to: string; days: number; elapsed: number; running: boolean;
+  current: Figures | null; lastYear: (Figures & Period) | null; before: Figures | null;
+}
+export interface Occasions extends Money { occasions: Occasion[] }
