@@ -1,5 +1,5 @@
-import { useCallback, useState, Fragment } from 'react';
-import { Link } from 'react-router';
+import { useCallback, useLayoutEffect, useRef, useState, Fragment } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
 import { ExportBar } from '../Export';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
@@ -16,6 +16,14 @@ const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: s
 };
 type Sort = 'amount' | 'quantity' | 'items' | 'change' | `group:${number}`;
 const PAGE = 50;
+
+/** «مشکی» rather than «کیف - مشکی» under the product's own heading; names across stores end with the store's. */
+function variationName(name: string, product: string) {
+  const store = product.match(/ — [^—]*$/)?.[0] ?? '';
+  const end = store && name.endsWith(store) ? store.length : 0;
+  const start = `${product.slice(0, product.length - end)} - `;
+  return name.startsWith(start) ? name.slice(start.length, name.length - end) : name;
+}
 
 function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const hide = workspace.hideAmounts;
@@ -50,6 +58,31 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const wanted = plain(search);
   const found = (shown?.rows ?? []).filter((r) => !wanted || [r, ...(r.children ?? [])].some((x) => plain(x.name).includes(wanted)));
   const toggle = (key: string) => setOpen(open.includes(key) ? open.filter((k) => k !== key) : [...open, key]);
+
+  // One product on its own. It is part of the address, so the phone's back button returns to the list.
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const focus = by === 'product' ? params.get('product') : null;
+  const product = shown?.rows.find((r) => r.key === focus);
+  const variations = product?.children?.map((c) => ({
+    ...c,
+    name: variationName(c.name, product.name),
+    share: product[now] > 0 ? Math.round((c[now] / product[now]) * 1000) / 10 : 0,
+  }));
+  const listed = focus ? variations ?? [] : found;
+  const openable = (r: BreakdownRow) => by === 'product' && !focus && !!r.children;
+  const openProduct = (r: BreakdownRow) => (openable(r) ? () => {
+    listScroll.current = window.scrollY;
+    setParams({ product: r.key }, { state: 'from-list' });
+  } : undefined);
+  const back = () => (location.state === 'from-list' ? navigate(-1) : setParams({}, { replace: true }));
+  // The product starts at the top; returning lands where the list was left.
+  const listScroll = useRef(0);
+  useLayoutEffect(() => {
+    if (focus) window.scrollTo(0, 0);
+    else requestAnimationFrame(() => window.scrollTo(0, listScroll.current));
+  }, [focus]);
   const unit = by === 'product' || by === 'category' ? 'عدد' : 'سفارش';
   const sorts: [Sort, string][] = [
     ...(hide ? [] : [['amount', names.amount] as [Sort, string]]),
@@ -59,12 +92,15 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     ['change', 'تغییر'],
   ];
   /** A row as a phone shows it: the main figure beside the name, the rest under it. */
-  const item = (r: BreakdownRow, child?: boolean) => (
+  const label = (r: BreakdownRow) => {
+    if (openable(r)) return <button type="button" className="sort">{r.name} <span className="muted count">{number(r.children!.length)} متغیر ‹</span></button>;
+    if (!r.children || by === 'product') return <span>{r.name}</span>;
+    return <button type="button" className="sort" aria-expanded={open.includes(r.key)} onClick={() => toggle(r.key)}>{open.includes(r.key) ? '▾' : '◂'} {r.name}</button>;
+  };
+  const item = (r: BreakdownRow) => (
     <>
       <div className="top">
-        {r.children && !child
-          ? <button type="button" className="sort" aria-expanded={open.includes(r.key)} onClick={() => toggle(r.key)}>{open.includes(r.key) ? '▾' : '◂'} {r.name}</button>
-          : <span>{r.name}</span>}
+        {label(r)}
         <b>{hide ? `${number(r.quantity)} ${unit}` : amount(r.amount)}</b>
       </div>
       {!hide && <div className="bar" style={{ '--share': `${Math.max(0, Math.min(100, r.share))}%` } as React.CSSProperties} />}
@@ -106,7 +142,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       )} />
       <div className="pills" role="group" aria-label="تفکیک بر اساس">
         {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
-          <button type="button" key={d} aria-pressed={by === d} onClick={() => { setBy(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{DIMENSIONS[d].label}</button>
+          <button type="button" key={d} aria-pressed={by === d} onClick={() => { if (focus) setParams({}, { replace: true }); setBy(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{DIMENSIONS[d].label}</button>
         ))}
       </div>
       <Status error={error} loading={ready && !shown} />
@@ -114,9 +150,16 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
         <>
           <h2 className="print-only">فروش به تفکیک {names.label}</h2>
           <p className="muted">{range(shown.period)} · مقایسه با {range(shown.comparedPeriod)}</p>
-          {(shown.rows.length > 8 || search || (narrow && shown.rows.length > 1)) && (
+          {focus && (
+            <>
+              <button type="button" className="back-to-list no-print" onClick={back}>→ همهٔ محصولات</button>
+              {product && <div className="card focused"><ul className="rows"><li>{item({ ...product, children: undefined })}</li></ul></div>}
+              {variations && <p className="muted">متغیرهای این محصول{!hide && '؛ سهم هر متغیر از فروش همین محصول است'}</p>}
+            </>
+          )}
+          {(focus ? narrow && listed.length > 1 : shown.rows.length > 8 || search || (narrow && shown.rows.length > 1)) && (
             <div className="finder no-print">
-              {(shown.rows.length > 8 || search) && (
+              {!focus && (shown.rows.length > 8 || search) && (
                 <input type="search" aria-label={`جست‌وجوی ${names.label}`} placeholder={`جست‌وجوی ${names.label}…`} value={search}
                   onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }} />
               )}
@@ -128,13 +171,13 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             </div>
           )}
           <div className="card scroll">
-            {found.length === 0 ? <p className="muted">{wanted ? 'چیزی با این نام پیدا نشد.' : 'در این بازه داده‌ای نیست.'}</p> : narrow ? (
+            {listed.length === 0 ? <p className="muted">{focus ? (product ? 'این محصول متغیری ندارد.' : 'این محصول در این بازه فروشی ندارد.') : wanted ? 'چیزی با این نام پیدا نشد.' : 'در این بازه داده‌ای نیست.'}</p> : narrow ? (
               <ul className="rows">
-                {ordered(found).slice(0, limit).map((row) => (
-                  <li key={row.key}>
+                {ordered(listed).slice(0, limit).map((row) => (
+                  <li key={row.key} className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
                     {item(row)}
-                    {open.includes(row.key) && row.children && (
-                      <ul className="rows">{ordered(row.children).map((c) => <li key={c.key}>{item(c, true)}</li>)}</ul>
+                    {by !== 'product' && open.includes(row.key) && row.children && (
+                      <ul className="rows">{ordered(row.children).map((c) => <li key={c.key}>{item(c)}</li>)}</ul>
                     )}
                   </li>
                 ))}
@@ -143,7 +186,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
               <table>
                 <thead>
                   <tr>
-                    <th>{names.label}</th>
+                    <th>{focus ? 'متغیر' : names.label}</th>
                     {!hide && heading('amount', `${names.amount} (${money})`)}
                     {heading('quantity', groups.length ? 'تعداد کل' : names.quantity)}
                     {by === 'payment' && heading('items', 'تعداد کالا')}
@@ -154,35 +197,25 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {ordered(found).slice(0, limit).map((row) => {
-                    const expanded = open.includes(row.key);
-                    return (
-                      <Fragment key={row.key}>
-                        <tr>
-                          <th scope="row">
-                            {row.children ? (
-                              <button type="button" className="sort" aria-expanded={expanded}
-                                onClick={() => toggle(row.key)}>
-                                {expanded ? '▾' : '◂'} {row.name}
-                              </button>
-                            ) : row.name}
-                          </th>
-                          {cells(row)}
-                        </tr>
-                        {expanded && ordered(row.children!).map((child) => (
-                          <tr className="child" key={child.key}><th scope="row">{child.name}</th>{cells(child)}</tr>
-                        ))}
-                      </Fragment>
-                    );
-                  })}
+                  {ordered(listed).slice(0, limit).map((row) => (
+                    <Fragment key={row.key}>
+                      <tr className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
+                        <th scope="row">{label(row)}</th>
+                        {cells(row)}
+                      </tr>
+                      {by !== 'product' && open.includes(row.key) && row.children && ordered(row.children).map((child) => (
+                        <tr className="child" key={child.key}><th scope="row">{child.name}</th>{cells(child)}</tr>
+                      ))}
+                    </Fragment>
+                  ))}
                 </tbody>
               </table>
             )}
-            {found.length > limit && (
-              <button type="button" className="link" onClick={() => setLimit(limit + PAGE)}>نمایش بیشتر ({number(found.length - limit)} مورد دیگر)</button>
+            {listed.length > limit && (
+              <button type="button" className="link" onClick={() => setLimit(limit + PAGE)}>نمایش بیشتر ({number(listed.length - limit)} مورد دیگر)</button>
             )}
           </div>
-          {!hide && narrow && found.length > 0 && <p className="muted">مبلغ‌ها: {names.amount} ({money})</p>}
+          {!hide && narrow && listed.length > 0 && <p className="muted">مبلغ‌ها: {names.amount} ({money})</p>}
           {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است.</p>}
           {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
           {!hide && shown.unallocatedRefunds > 0 && (

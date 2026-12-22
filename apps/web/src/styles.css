@@ -347,3 +347,12 @@ dialog.card { width: min(100% - 2rem, 24rem); color: var(--text); margin: auto; 
 dialog.card::backdrop { background: rgba(0, 0, 0, .45); }
 dialog.card ol { padding-inline-start: 1.25rem; }
 dialog.card .primary { width: 100%; }
+
+/* A product that opens on its own */
+tr.open, .rows li.open { cursor: pointer; }
+.card.scroll tr.open:hover > * { background: var(--hover); }
+.count { font-size: .75rem; font-weight: 400; white-space: nowrap; }
+.back-to-list { margin-bottom: .75rem; }
+.card.focused { border-color: var(--primary); }
+.focused .rows li { padding: 0; }
+.focused .rows .top > :first-child { font-size: 1.1rem; }
