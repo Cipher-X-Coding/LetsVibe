@@ -16,6 +16,10 @@ https://{$SERVER_IP} {
 		header Referrer-Policy no-referrer
 		header Strict-Transport-Security max-age=31536000
 		header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# The installed app must notice updates to these.
+		@app path /sw.js /manifest.webmanifest
+		header @app Cache-Control no-cache
+		header /manifest.webmanifest Content-Type application/manifest+json
 		try_files {path} /index.html
 		file_server
 	}

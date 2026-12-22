@@ -84,6 +84,10 @@ jobs:
           curl -ksf https://127.0.0.1/api/health
           curl -ksf https://127.0.0.1/stores | grep -q 'id="root"'
           curl -ksf -o /tmp/plugin.zip https://127.0.0.1/ravand-plugin.zip
+          # What a browser needs to install the app.
+          curl -ksfI https://127.0.0.1/manifest.webmanifest | grep -qi '^content-type: application/manifest+json'
+          curl -ksfI https://127.0.0.1/sw.js | grep -qi '^content-type: .*javascript'
+          curl -ksfI https://127.0.0.1/icon-512.png | grep -qi '^content-type: image/png'
           unzip -t /tmp/plugin.zip
           post() { curl -ks -o /tmp/out -w '%{http_code}' -b /tmp/jar -c /tmp/jar -H 'x-ravand: 1' -H 'content-type: application/json' -d "$2" "https://127.0.0.1/api/$1"; }
           test "$(post auth/register '{"name":"مالک","email":"a@example.com","password":"password123"}')" -lt 300 || { cat /tmp/out; exit 1; }
