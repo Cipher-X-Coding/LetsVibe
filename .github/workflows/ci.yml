@@ -58,4 +58,11 @@ jobs:
           npm run dev:db &
           for i in $(seq 60); do (echo > /dev/tcp/127.0.0.1/5433) 2>/dev/null && break; sleep 1; done
           sleep 3
-          node e2e/wordpress.mjs
+          # The tail of a failed run is also published as an annotation, readable through the API.
+          if ! node e2e/wordpress.mjs > /tmp/e2e.log 2>&1; then
+            cat /tmp/e2e.log
+            summary=$(grep -v 'Nest\]' /tmp/e2e.log | tail -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=End-to-end failed::$summary"
+            exit 1
+          fi
+          cat /tmp/e2e.log
