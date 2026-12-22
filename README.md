@@ -20,4 +20,6 @@ The WordPress plugin lives in `plugin/ravand`; `npm run plugin:zip` packs it. `e
 
 After changing `apps/api/src/db/schema.ts`, run `npm run db:generate -w apps/api`.
 
-Installing on a server: [docs/DEPLOY.md](docs/DEPLOY.md).
+Installing on a server, updates, backups, restore and password reset: [docs/DEPLOY.md](docs/DEPLOY.md).
+
+In production only the first account can sign up freely; everyone else needs an invite link (`OPEN_SIGNUP=true` changes this).
