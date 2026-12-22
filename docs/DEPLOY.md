@@ -48,11 +48,16 @@ sudo sh deploy/setup.sh IP_SERVER
 ## ۴. پشتیبان و به‌روزرسانی
 
 ```sh
+cd LetsVibe
 # پشتیبان پایگاه داده
-sudo docker compose -f deploy/compose.yml exec -T db pg_dump -U ravand ravand | gzip > ravand-backup.sql.gz
-# به‌روزرسانی
+sudo docker exec ravand-db-1 pg_dump -U ravand -f /tmp/ravand-backup.sql ravand
+sudo docker cp ravand-db-1:/tmp/ravand-backup.sql ravand-backup.sql
+ls -lh ravand-backup.sql
+# به‌روزرسانی (فقط اگر حجم پشتیبان صفر نبود)
 git pull && sudo sh deploy/setup.sh
 ```
+
+پشتیبان روی همان سرور کافی نیست؛ یک نسخه از آن را روی رایانهٔ خودتان هم نگه دارید.
 
 اگر نسخهٔ افزونه تغییر کرده باشد (اکنون ۰٫۳٫۰)، فایل تازه را از صفحهٔ «فروشگاه‌ها» دانلود کنید و در وردپرس از «افزونه‌ها ← افزودن ← بارگذاری» نصب کنید و «جایگزینی نسخهٔ فعلی» را بزنید. اتصال و تنظیمات می‌ماند.
 
