@@ -238,6 +238,36 @@ describe('hardening', () => {
   });
 });
 
+describe('account security', () => {
+  const signIn = async (email: string, password: string) => {
+    const c = client();
+    return { c, status: (await c('POST', 'auth/login', { email, password })).status };
+  };
+
+  it('changes the password with the current one and signs other devices out', async () => {
+    const email = 'change@example.com';
+    const { c } = await signup(email);
+    const other = await signIn(email, 'password123');
+    assert.equal((await c('POST', 'me/password', { current: 'wrong-password', password: 'new-password' })).status, 400);
+    assert.equal((await other.c('GET', 'auth/me')).status, 200);
+    assert.equal((await c('POST', 'me/password', { current: 'password123', password: 'new-password' })).status, 200);
+    assert.equal((await c('GET', 'auth/me')).status, 200);
+    assert.equal((await other.c('GET', 'auth/me')).status, 401);
+    assert.equal((await signIn(email, 'password123')).status, 401);
+    assert.equal((await signIn(email, 'new-password')).status, 200);
+  });
+
+  it('can sign every other device out, and only its own account', async () => {
+    const { c } = await signup('devices@example.com');
+    const other = await signIn('devices@example.com', 'password123');
+    const stranger = await signup('bystander@example.com');
+    assert.equal((await c('POST', 'me/sessions/end-others')).status, 200);
+    assert.equal((await c('GET', 'auth/me')).status, 200);
+    assert.equal((await other.c('GET', 'auth/me')).status, 401);
+    assert.equal((await stranger.c('GET', 'auth/me')).status, 200);
+  });
+});
+
 describe('mobile code over SMS.ir', () => {
   const sent: { key: string | undefined; mobile: string; templateId: number; parameters: { name: string; value: string }[] }[] = [];
   let refuse = false;
