@@ -11,7 +11,8 @@ import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
 import { BreakdownService, DIMENSIONS } from './breakdown.service.js';
-import { ExportService, toCsv, toXlsx } from './export.service.js';
+import { ExportService } from './export.service.js';
+import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactHeatmap, redactOccasions, redactReport } from './redact.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
@@ -100,9 +101,11 @@ export class ReportsController {
     const { kind, format } = parse(z.object({ kind: z.enum(['report', 'orders']), format: z.enum(['xlsx', 'csv']) }), query);
     const period = parse(reportQuery, query);
     const clock = new Date();
-    const tables = await this.exports[kind](list, period, viewer, clock, unit);
     // A CSV file holds one table: the orders themselves.
-    const body = format === 'xlsx' ? await toXlsx(tables) : toCsv(kind === 'orders' ? tables.slice(0, 1) : tables);
+    const write = (tables: Table[]) => (format === 'xlsx' ? toXlsx(tables) : toCsv(kind === 'orders' ? tables.slice(0, 1) : tables));
+    const body = kind === 'report'
+      ? await write(await this.exports.report(list, period, viewer, clock, unit))
+      : await this.exports.orders(list, period, viewer, clock, unit, write);
     return new StreamableFile(body, {
       type: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8',
       disposition: `attachment; filename="ravand-${kind}-${await this.exports.today(list, period, clock)}.${format}"`,

@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { stores } from '../src/db/schema.js';
-import { toCsv } from '../src/reports/export.service.js';
+import { toCsv, toXlsx } from '../src/reports/files.js';
 import { syncBody } from '../src/sync/payload.js';
 import { SyncService } from '../src/sync/sync.service.js';
 import { testDb } from './helpers.js';
@@ -130,7 +130,14 @@ describe('hidden amounts and exports', () => {
     assert.equal((await owner('GET', `${s}/export?kind=report&format=xlsx`)).status, 200);
   });
 
-  it('quotes CSV cells', () => {
-    assert.equal(toCsv([{ name: 't', rows: [['a,b', 'c"d', -5, '-5', null]] }]).toString('utf8'), `\uFEFF"a,b","c""d",-5,'-5,\r\n`);
+  it('writes long sheets whole and drops characters a workbook cannot hold', async () => {
+    const rows = [['a', 'b'], ...Array.from({ length: 2500 }, (_, i) => [`<&"${i}\u0001`, i])];
+    const xml = contents(await toXlsx([{ name: 'سفارش‌ها', rows }]));
+    assert.equal(xml.match(/<row /g)!.length, 2501);
+    assert.ok(xml.includes('&lt;&amp;&quot;2499</t>') && xml.includes('<v>2499</v>') && !xml.includes('\u0001'));
+  });
+
+  it('quotes CSV cells', async () => {
+    assert.equal((await toCsv([{ name: 't', rows: [['a,b', 'c"d', -5, '-5', null]] }])).toString('utf8'), `\uFEFF"a,b","c""d",-5,'-5,\r\n`);
   });
 });
