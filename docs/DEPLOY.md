@@ -1,6 +1,6 @@
 # نصب روند روی سرور (Ubuntu، داخل ایران، بدون دامنه)
 
-وضعیت آزمون: این مراحل در GitHub Actions (خارج از ایران، با گواهی آزمایشی) اجرا شده است. دسترسی آینه‌ها و دریافت گواهی Let's Encrypt از سرور ایران هنوز آزموده نشده است.
+وضعیت آزمون: این مراحل در GitHub Actions (خارج از ایران، با گواهی آزمایشی) اجرا شده است. روی سرور مالک (Ubuntu 26.04، ۲ گیگابایت حافظه) آینه‌ها، npm، GitHub و Let's Encrypt در دسترس بودند؛ خود نصب هنوز تأیید نشده است.
 
 ## ۱. بررسی سرور
 این دستور چیزی را تغییر نمی‌دهد. خروجی‌اش را بفرستید.
@@ -17,12 +17,18 @@ done
 ## ۲. نصب Docker (سرور خالی Ubuntu)
 
 ```sh
-sudo apt update && sudo apt install -y docker.io docker-compose-v2 git curl
+sudo apt update && sudo apt install -y docker.io docker-compose-v2 docker-buildx git curl
 echo '{ "registry-mirrors": ["https://docker.arvancloud.ir", "https://docker.iranserver.com"] }' | sudo tee /etc/docker/daemon.json
 sudo systemctl restart docker
 ```
 
 دستور دوم فایل تنظیمات Docker را بازنویسی می‌کند؛ فقط روی سرور خالی اجرایش کنید. برای Debian دستورها فرق دارند.
+
+اگر سرور ۲ گیگابایت حافظه یا کمتر دارد و swap ندارد، برای ساخت برنامه ۲ گیگابایت swap اضافه کنید:
+
+```sh
+sudo sh -c "fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab"
+```
 
 ## ۳. نصب روند
 پورت‌های ۸۰ و ۴۴۳ باید از اینترنت باز باشند.
