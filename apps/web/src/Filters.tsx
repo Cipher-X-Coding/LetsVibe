@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, type Store, type Workspace } from './api';
 import { DatePicker, jalaliText } from './DatePicker';
-import { Icon } from './icons';
-import { Popover, Status, useLoad } from './ui';
+import { Option, Popover, Select, Status, useLoad } from './ui';
 
 const PRESETS = {
   today: 'امروز', yesterday: 'دیروز', '7d': '۷ روز', '30d': '۳۰ روز',
@@ -61,21 +60,12 @@ export function usePeriod() {
 export function CurrencySelect({ data, onChange }: { data?: { currency: string; currencies: string[] }; onChange: (v: string) => void }) {
   if (!data || data.currencies.length < 2) return null;
   return (
-    <select aria-label="ارز" value={data.currency} onChange={(e) => onChange(e.target.value)}>
-      {data.currencies.map((c) => <option key={c} value={c}>{c === 'IR' ? 'سفارش‌های تومان/ریال' : `سفارش‌های ${c}`}</option>)}
-    </select>
+    <Select label="ارز" value={data.currency} onChange={onChange}
+      options={data.currencies.map((c) => [c, c === 'IR' ? 'سفارش‌های تومان/ریال' : `سفارش‌های ${c}`] as const)} />
   );
 }
 
 const COMPARE = { previous: 'دورهٔ قبل', year: 'سال قبل' };
-
-function Option({ chosen, onClick, children }: { chosen: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" className="option" aria-pressed={chosen} onClick={onClick}>
-      {children}{chosen && <Icon name="check" size={16} />}
-    </button>
-  );
-}
 
 /** The period, what it is compared with, and the page's actions, in one row. */
 export function PeriodControls({ period, data, noCompare, actions }: {
@@ -86,7 +76,7 @@ export function PeriodControls({ period, data, noCompare, actions }: {
   return (
     <>
       <div className="toolbar">
-        <Popover icon="calendar" label={chosenRange} title="بازهٔ زمانی">
+        <Popover icon="calendar" label={chosenRange} title="بازهٔ زمانی" className="periods">
           {(close) => (
             <>
               <div className="options">
@@ -138,10 +128,8 @@ export function StorePage({ workspace, title, children }: {
       <div className="row head">
         <h1>{title}</h1>
         {data && data.length > 1 && (
-          <select className="narrow" aria-label="فروشگاه" value={id} onChange={(e) => { chosen.store = e.target.value; setSelected(e.target.value); }}>
-            <option value="all">همهٔ فروشگاه‌ها</option>
-            {data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          <Select label="فروشگاه" icon="stores" value={id ?? ''} onChange={(v) => { chosen.store = v; setSelected(v); }}
+            options={[['all', 'همهٔ فروشگاه‌ها'] as const, ...data.map((x) => [x.id, x.name] as const)]} />
         )}
       </div>
       <p className="print-only">{all ? 'همهٔ فروشگاه‌ها' : store?.name}</p>

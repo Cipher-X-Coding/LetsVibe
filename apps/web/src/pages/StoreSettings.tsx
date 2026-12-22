@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Workspace } from '../api';
-import { Form, Section, Status, useLoad } from '../ui';
+import { Form, Section, Select, Status, useLoad } from '../ui';
 
 const STATUSES: Record<string, string> = {
   pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
@@ -10,6 +10,8 @@ interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
   paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;
 }
+
+const MONEY = [['IRT', 'تومان'], ['IRR', 'ریال']] as const;
 
 export function StoreSettings({ path }: { path: string }) {
   const load = useCallback(() => api<Settings>(`${path}/settings`), [path]);
@@ -82,10 +84,8 @@ export function StoreSettings({ path }: { path: string }) {
 
         {['IRT', 'IRR'].includes(value.currency) && (
           <Section title="واحد پول" hint="واحدی که گزارش‌ها برای همهٔ کاربران نشان داده می‌شوند.">
-            <select className="narrow" aria-label="واحد پول گزارش‌ها" value={value.displayUnit ?? value.currency} onChange={(e) => change({ displayUnit: e.target.value as 'IRT' | 'IRR' })}>
-              <option value="IRT">تومان</option>
-              <option value="IRR">ریال</option>
-            </select>
+            <Select label="واحد پول گزارش‌ها" value={value.displayUnit ?? value.currency} options={MONEY}
+              onChange={(v) => change({ displayUnit: v as 'IRT' | 'IRR' })} />
           </Section>
         )}
         {saved && <p className="notice" role="status">ذخیره شد.</p>}
@@ -108,18 +108,15 @@ export function CombinedSettings({ workspace }: { workspace: Workspace }) {
       </span>
       <Status error={error || failed} loading={false} />
       {data && (
-        <select className="narrow" aria-label="واحد پول جمع فروشگاه‌ها" value={data.displayUnit} onChange={async (e) => {
+        <Select label="واحد پول جمع فروشگاه‌ها" value={data.displayUnit} options={MONEY} onChange={async (displayUnit) => {
           try {
-            await api(path, 'PATCH', { displayUnit: e.target.value });
+            await api(path, 'PATCH', { displayUnit });
             setFailed('');
             await reload();
           } catch (err) {
             setFailed((err as Error).message);
           }
-        }}>
-          <option value="IRT">تومان</option>
-          <option value="IRR">ریال</option>
-        </select>
+        }} />
       )}
     </div>
   );

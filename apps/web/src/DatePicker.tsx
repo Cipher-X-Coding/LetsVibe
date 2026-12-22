@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './icons';
 import {
   dayNumber, findMonth, isoDay, MONTHS, monthLength, monthStart, nextMonth, previousMonth, toJalali, weekday,
 } from '../../api/src/reports/jalali';
@@ -14,6 +15,7 @@ export function DatePicker({ label, value, onChange, future }: {
 }) {
   const today = dayNumber(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10));
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [shown, setShown] = useState(() => monthStart(value ? dayNumber(value) : today));
   const root = useRef<HTMLSpanElement>(null);
   const month = toJalali(shown);
@@ -36,16 +38,25 @@ export function DatePicker({ label, value, onChange, future }: {
         <div className="calendar" role="dialog" aria-label={label}>
           <div className="row">
             <button type="button" aria-label="ماه قبل" onClick={() => setShown(previousMonth(shown))}>‹</button>
-            <select aria-label="ماه" value={month.month} onChange={(e) => setShown(findMonth(month.year, Number(e.target.value)))}>
-              {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-            </select>
-            <select aria-label="سال" value={month.year} onChange={(e) => setShown(findMonth(Number(e.target.value), month.month))}>
-              {Array.from({ length: toJalali(last).year - 1389 }, (_, i) => toJalali(last).year - i)
-                .map((y) => <option key={y} value={y}>{fa(y)}</option>)}
-            </select>
+            <button type="button" className="month-title" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+              {MONTHS[month.month - 1]} {fa(month.year)}<Icon name="chevron" size={14} />
+            </button>
             <button type="button" aria-label="ماه بعد" disabled={nextMonth(shown) > last} onClick={() => setShown(nextMonth(shown))}>›</button>
           </div>
-          <div className="days">
+          {picking ? (
+            <div className="months" key="months">
+              <div className="row">
+                <button type="button" aria-label="سال قبل" disabled={month.year <= 1390} onClick={() => setShown(findMonth(month.year - 1, month.month))}>‹</button>
+                <b>{fa(month.year)}</b>
+                <button type="button" aria-label="سال بعد" disabled={month.year >= toJalali(last).year} onClick={() => setShown(findMonth(month.year + 1, month.month))}>›</button>
+              </div>
+              {MONTHS.map((name, i) => (
+                <button type="button" key={name} aria-pressed={i + 1 === month.month}
+                  onClick={() => { setShown(findMonth(month.year, i + 1)); setPicking(false); }}>{name}</button>
+              ))}
+            </div>
+          ) : (
+          <div className="days" key={shown}>
             {['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].map((d) => <span key={d} className="muted">{d}</span>)}
             {Array.from({ length: weekday(shown) }, (_, i) => <span key={`blank${i}`} />)}
             {Array.from({ length: monthLength(shown) }, (_, i) => shown + i).map((day) => (
@@ -53,6 +64,7 @@ export function DatePicker({ label, value, onChange, future }: {
                 onClick={() => { onChange(isoDay(day)); setOpen(false); }}>{fa(day - shown + 1)}</button>
             ))}
           </div>
+          )}
         </div>
       )}
     </span>

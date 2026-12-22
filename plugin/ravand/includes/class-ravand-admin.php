@@ -24,8 +24,12 @@ final class Ravand_Admin
     public static function assets(): void
     {
         $version = get_file_data(RAVAND_FILE, array('version' => 'Version'))['version'];
-        wp_enqueue_style('ravand-jalali', plugins_url('assets/jalali-picker.css', RAVAND_FILE), array(), $version);
-        wp_enqueue_script('ravand-jalali', plugins_url('assets/jalali-picker.js', RAVAND_FILE), array(), $version, true);
+        foreach (array('admin', 'jalali-picker') as $name) {
+            wp_enqueue_style('ravand-' . $name, plugins_url("assets/$name.css", RAVAND_FILE), array(), $version);
+        }
+        foreach (array('jalali-picker', 'admin') as $name) {
+            wp_enqueue_script('ravand-' . $name, plugins_url("assets/$name.js", RAVAND_FILE), array(), $version, true);
+        }
     }
 
     private static function handle(string $action): void
@@ -126,18 +130,25 @@ final class Ravand_Admin
         $notice = get_transient($key);
         delete_transient($key);
         $connection = Ravand_Sync::connection();
-        echo '<div class="wrap" dir="rtl"><h1>روند — گزارش و تحلیل فروش</h1>';
+        echo '<div class="wrap ravand" dir="rtl"><div class="rv-head">'
+            . '<svg class="rv-logo" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4f46e5"/>'
+            . '<path d="M7 22l6-7 5 4 7-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            . '<h1>روند — گزارش و تحلیل فروش</h1>';
+        printf('<span class="rv-badge%s">%s</span></div>', $connection ? ' on' : '', $connection ? '● متصل' : '○ قطع');
         if ($notice) {
-            printf('<div class="notice notice-%s"><p>%s</p></div>', esc_attr($notice[0]), esc_html($notice[1]));
+            // Not WordPress's own "notice" class, whose script would move it out of the page.
+            printf('<div class="rv-alert %s" role="status">%s</div>', esc_attr($notice[0]), esc_html($notice[1]));
         }
         if (!$connection) {
             self::form_open('connect');
-            echo '<p>در داشبورد روند، «اتصال فروشگاه» را بزنید و نشانی و کد را اینجا وارد کنید.</p>';
-            echo '<p><label>نشانی سرور<br><input type="url" name="server" class="regular-text" dir="ltr" required></label></p>';
-            echo '<p><label>کد اتصال<br><input type="text" name="code" class="regular-text" dir="ltr" required autocomplete="off"></label></p>';
+            echo '<div class="rv-card"><h2>اتصال فروشگاه</h2><ol class="rv-steps">'
+                . '<li>در داشبورد روند، «اتصال فروشگاه» را بزنید.</li><li>نشانی و کد را اینجا وارد کنید.</li></ol>';
+            echo '<label class="rv-field"><span>نشانی سرور</span><input type="url" name="server" dir="ltr" required></label>';
+            echo '<label class="rv-field"><span>کد اتصال</span><input type="text" name="code" dir="ltr" required autocomplete="off"></label>';
             self::range_fields();
             self::pii_field();
-            submit_button('اتصال و ارسال سفارش‌ها');
+            echo '</div>';
+            self::button('اتصال و ارسال سفارش‌ها', 'rv-primary');
             echo '</form></div>';
             return;
         }
@@ -151,49 +162,60 @@ final class Ravand_Admin
             'آخرین ارسال موفق' => empty($state['last_success']) ? '—' : wp_date('Y/m/d H:i', $state['last_success']),
             'آخرین خطا' => ($state['last_error'] ?? '') ?: '—',
         );
-        echo '<table class="widefat striped" style="max-width:40rem">';
+        echo '<div class="rv-card"><h2>وضعیت</h2><dl class="rv-facts">';
         foreach ($rows as $label => $value) {
-            printf('<tr><th>%s</th><td><bdi>%s</bdi></td></tr>', esc_html($label), esc_html($value));
+            printf('<div><dt>%s</dt><dd><bdi>%s</bdi></dd></div>', esc_html($label), esc_html($value));
         }
-        echo '</table>';
+        echo '</dl>';
         self::form_open('retry');
-        submit_button('ارسال همین حالا', 'secondary');
-        echo '</form><hr>';
+        self::button('ارسال همین حالا', 'rv-primary');
+        echo '</form></div>';
+
+        echo '<div class="rv-card"><h2>مشخصات مشتریان</h2>';
         self::form_open('settings');
         self::pii_field();
-        submit_button('ذخیره');
-        echo '</form><hr><h2>ارسال دوبارهٔ سفارش‌های قبلی</h2>';
+        self::button('ذخیره');
+        echo '</form></div>';
+
+        echo '<div class="rv-card"><h2>ارسال دوبارهٔ سفارش‌های قبلی</h2>';
         self::form_open('import');
         self::range_fields();
-        submit_button('ارسال دوباره', 'secondary');
-        echo '</form><hr>';
-        self::form_open('disconnect');
-        echo '<p>با قطع اتصال، داده‌های ارسال‌شده در داشبورد باقی می‌ماند.</p>';
-        submit_button('قطع اتصال', 'delete');
+        self::button('ارسال دوباره');
         echo '</form></div>';
+
+        echo '<div class="rv-card"><h2>قطع اتصال</h2><p class="rv-muted">داده‌های ارسال‌شده در داشبورد باقی می‌ماند.</p>';
+        self::form_open('disconnect', ' data-confirm="اتصال این فروشگاه قطع شود؟" data-yes="قطع اتصال"');
+        self::button('قطع اتصال', 'rv-danger');
+        echo '</form></div></div>';
     }
 
-    private static function form_open(string $action): void
+    /** `$attributes` is fixed markup written in this file, never input. */
+    private static function form_open(string $action, string $attributes = ''): void
     {
-        printf('<form method="post" action="%s">', esc_url(admin_url('admin-post.php')));
+        printf('<form method="post" action="%s"%s>', esc_url(admin_url('admin-post.php')), $attributes);
         printf('<input type="hidden" name="action" value="ravand_%s">', esc_attr($action));
         wp_nonce_field('ravand_' . $action);
     }
 
+    private static function button(string $text, string $style = ''): void
+    {
+        printf('<button type="submit" class="rv-button %s">%s</button>', esc_attr($style), esc_html($text));
+    }
+
     private static function range_fields(): void
     {
-        echo '<p><label>سفارش‌های قبلی<br><select name="range">'
+        echo '<div class="rv-row rv-field"><div><span>سفارش‌های قبلی</span><select name="range" aria-label="سفارش‌های قبلی">'
             . '<option value="all">همهٔ سفارش‌ها</option><option value="2">دو سال اخیر</option>'
-            . '<option value="1">یک سال اخیر</option><option value="custom">از تاریخ دلخواه</option></select></label> '
-            . '<span class="ravand-date">تاریخ دلخواه<br><input type="hidden" name="from">'
-            . '<button type="button" class="button" aria-haspopup="dialog" aria-expanded="false">انتخاب تاریخ</button></span></p>';
+            . '<option value="1">یک سال اخیر</option><option value="custom">از تاریخ دلخواه</option></select></div>'
+            . '<span class="ravand-date"><input type="hidden" name="from">'
+            . '<button type="button" class="rv-trigger" aria-haspopup="dialog" aria-expanded="false">انتخاب تاریخ</button></span></div>';
     }
 
     private static function pii_field(): void
     {
         printf(
-            '<p><label><input type="checkbox" name="pii" value="1" %s> ارسال نام، موبایل، ایمیل و نشانی مشتریان</label><br>'
-            . '<span class="description">خاموش‌کردن، مشخصاتِ قبلاً ارسال‌شده را هم از سرور پاک می‌کند. استان و شهر همیشه ارسال می‌شود.</span></p>',
+            '<label class="rv-toggle"><span>ارسال نام، موبایل، ایمیل و نشانی مشتریان</span><input type="checkbox" role="switch" name="pii" value="1" %s></label>'
+            . '<p class="rv-muted">خاموش‌کردن، مشخصاتِ قبلاً ارسال‌شده را هم از سرور پاک می‌کند. استان و شهر همیشه ارسال می‌شود.</p>',
             checked(Ravand_Sync::pii_enabled(), true, false)
         );
     }

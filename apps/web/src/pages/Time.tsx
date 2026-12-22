@@ -1,9 +1,10 @@
 import { useCallback, useState, type CSSProperties } from 'react';
 import { api, currencyName, type Heatmap, type Occasion, type Occasions, type Workspace } from '../api';
+import { ask } from '../ask';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { ExportBar } from '../Export';
 import { amountIn, Change, CurrencySelect, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Field, Form, Status, useNarrow } from '../ui';
+import { Glide, Field, Form, Status, useNarrow } from '../ui';
 
 const DAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -35,10 +36,10 @@ function HeatmapView({ path, workspace }: { path: string; workspace: Workspace }
           <div className="row">
             <h2>روز و ساعت پرفروش</h2>
             {!hide && (
-              <div className="pills no-print" role="group" aria-label="معیار">
+              <Glide className="pills no-print" role="group" aria-label="معیار">
                 <button type="button" aria-pressed={key === 'orders'} onClick={() => setKey('orders')}>تعداد سفارش</button>
                 <button type="button" aria-pressed={key === 'sales'} onClick={() => setKey('sales')}>مبلغ فروش</button>
-              </div>
+              </Glide>
             )}
           </div>
           <p className="muted">{range(data.period)}</p>
@@ -195,7 +196,7 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
                     )}
                     {owner && o.id && (
                       <button type="button" className="link danger" onClick={() => {
-                        if (confirm(`«${o.name}» حذف شود؟`)) void run(() => api(`${base}/${o.id}`, 'DELETE'));
+                        void ask({ title: `«${o.name}» حذف شود؟`, yes: 'حذف', danger: true }).then((yes) => (yes === null ? undefined : run(() => api(`${base}/${o.id}`, 'DELETE'))));
                       }}>حذف</button>
                     )}
                   </div>
@@ -228,10 +229,10 @@ export function TimePage({ workspace }: { workspace: Workspace }) {
     <StorePage workspace={workspace} title="تحلیل زمانی">
       {(path) => (
         <>
-          <div className="pills" role="group" aria-label="نوع تحلیل">
+          <Glide className="pills" role="group" aria-label="نوع تحلیل">
             <button type="button" aria-pressed={tab === 'heatmap'} onClick={() => setTab('heatmap')}>روز و ساعت</button>
             <button type="button" aria-pressed={tab === 'occasions'} onClick={() => setTab('occasions')}>مناسبت‌ها</button>
-          </div>
+          </Glide>
           {tab === 'heatmap' ? <HeatmapView path={path} workspace={workspace} /> : <OccasionsView path={path} workspace={workspace} />}
         </>
       )}

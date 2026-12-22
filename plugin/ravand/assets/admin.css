@@ -1,0 +1,89 @@
+/* The dashboard's look (apps/web/src/styles.css), scoped so the rest of WordPress is untouched. */
+@font-face { font-family: 'Ravand Vazirmatn'; font-weight: 100 900; font-display: swap; src: url(fonts/vazirmatn-arabic-wght-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: 'Ravand Vazirmatn'; font-weight: 100 900; font-display: swap; src: url(fonts/vazirmatn-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122; }
+
+.ravand { --surface: #fff; --bg: #f6f6f7; --text: #1a1c23; --muted: #646a78; --border: #e4e5e9; --primary: #4f46e5; --accent: #4338ca; --soft: #f0f0fb; --hover: #f1f2f4; --danger: #c0262d; --ok: #137a3a; --ease: cubic-bezier(.2, .8, .2, 1); --lift: 0 12px 32px rgba(20, 22, 30, .14);
+  max-width: 46rem; color: var(--text); font: 14px/1.8 'Ravand Vazirmatn', sans-serif; }
+.ravand *, .ravand *::before, .ravand *::after { box-sizing: border-box; }
+.ravand h1, .ravand h2, .ravand button, .ravand input, .ravand select { font-family: inherit; }
+.ravand p { font-size: inherit; margin: 0 0 .75rem; }
+.rv-head { display: flex; align-items: center; gap: .65rem; padding: .5rem 0 1rem; }
+.rv-head h1 { flex: 1; margin: 0; padding: 0; font-size: 1.35rem; font-weight: 800; color: var(--text); }
+.rv-logo { display: block; flex: none; }
+.rv-badge { border-radius: 99px; padding: 0 .8rem; font-size: .8rem; border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
+.rv-badge.on { background: var(--soft); border-color: transparent; color: var(--accent); }
+.rv-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px rgba(20, 22, 30, .06); padding: 1.25rem; margin-bottom: 1rem; }
+.ravand .rv-card h2 { margin: 0 0 .5rem; font-size: 1rem; font-weight: 700; color: var(--text); }
+.rv-muted { color: var(--muted); font-size: .85rem; }
+.rv-alert { border-radius: 10px; padding: .6rem .9rem; margin-bottom: 1rem; background: var(--soft); color: var(--accent); font-weight: 600; }
+.rv-alert.error { background: #fdecec; color: var(--danger); }
+
+.rv-facts { margin: 0; }
+.rv-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem .6rem; border-top: 1px solid var(--border); transition: background-color .18s; }
+.rv-facts > div:first-child { border-top: 0; }
+.rv-facts > div:hover { background: var(--hover); }
+.rv-facts dt { color: var(--muted); }
+.rv-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.rv-steps { list-style: none; margin: 0 0 1rem; padding: 0; counter-reset: step; }
+.ravand .rv-steps li { counter-increment: step; display: flex; gap: .7rem; align-items: baseline; margin-bottom: .5rem; }
+.rv-steps li::before { content: counter(step, persian); flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700; font-size: .8rem; }
+
+.rv-field { display: block; margin-bottom: .9rem; }
+.rv-field > span:first-child, .rv-field > div > span:first-child { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .2rem; }
+.ravand .rv-field input { width: 100%; max-width: 26rem; min-height: 2.5rem; margin: 0; padding: .4rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: .9rem; }
+.ravand .rv-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--soft); outline: none; }
+.rv-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+
+.ravand .rv-button, .ravand .rv-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.4rem; padding: .35rem .95rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: .875rem; font-weight: 500; cursor: pointer; transition: background-color .18s, border-color .18s, box-shadow .2s var(--ease), translate .2s var(--ease), scale .12s var(--ease), filter .18s; }
+.ravand .rv-button:hover, .ravand .rv-trigger:hover { background: var(--hover); }
+.ravand .rv-button:active, .ravand .rv-trigger:active { scale: .96; }
+.ravand button:focus-visible, .ravand input[type=checkbox]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; box-shadow: none; }
+.ravand .rv-button.rv-primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.ravand .rv-button.rv-primary:hover { filter: brightness(1.08); translate: 0 -1px; box-shadow: 0 4px 14px rgba(79, 70, 229, .35); }
+.ravand .rv-button.rv-danger { color: var(--danger); }
+.ravand .rv-button.rv-destructive { background: var(--danger); border-color: var(--danger); color: #fff; }
+.ravand .rv-button.rv-busy { opacity: .6; pointer-events: none; }
+
+/* Switch */
+.rv-toggle { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .25rem; cursor: pointer; }
+.ravand .rv-toggle input[type=checkbox] { appearance: none; flex: none; position: relative; width: 2.4rem; min-width: 2.4rem; height: 1.4rem; margin: 0; border: 0; border-radius: 99px; background: var(--border); box-shadow: none; transition: background .2s; }
+.ravand .rv-toggle input[type=checkbox]::before { content: ''; position: absolute; top: .15rem; right: .15rem; width: 1.1rem; height: 1.1rem; margin: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: right .2s var(--ease); }
+.ravand .rv-toggle input[type=checkbox]:checked { background: var(--primary); }
+.ravand .rv-toggle input[type=checkbox]:checked::before { right: 1.15rem; }
+
+/* Dropdown: the same panel, rows and tick as the dashboard. */
+.rv-select { position: relative; display: inline-block; }
+.ravand .rv-select select { display: none; }
+.ravand .rv-select > .rv-trigger { min-width: 13rem; }
+.rv-chevron { width: .45rem; height: .45rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .2s var(--ease), translate .2s var(--ease); }
+.ravand [aria-expanded=true] .rv-chevron { rotate: 225deg; translate: 0 2px; }
+.ravand .rv-trigger[aria-expanded=true] { border-color: var(--primary); box-shadow: 0 0 0 3px var(--soft); }
+.rv-panel { position: absolute; z-index: 100; top: calc(100% + 6px); right: 0; min-width: 100%; padding: .4rem; display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--lift); transform-origin: top right; animation: rv-drop .18s var(--ease) backwards; }
+.rv-panel[hidden] { display: none; }
+.ravand .rv-option { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.25rem; padding: .35rem .65rem; border: 0; border-radius: 9px; background: none; color: var(--text); font-size: .875rem; text-align: right; white-space: nowrap; cursor: pointer; transition: background-color .18s, scale .12s var(--ease); }
+.ravand .rv-option:hover, .ravand .rv-option:focus-visible { background: var(--hover); outline: none; }
+.ravand .rv-option:active { scale: .98; }
+.ravand .rv-option[aria-selected=true] { background: var(--soft); color: var(--accent); font-weight: 700; }
+.rv-option[aria-selected=true]::after { content: '✓'; }
+
+.rv-dialog { width: min(100% - 2rem, 24rem); padding: 1.25rem; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--lift); color: var(--text); }
+.rv-dialog[open] { animation: rv-enter .22s var(--ease) backwards; }
+.rv-dialog::backdrop { background: rgba(10, 12, 20, .45); animation: rv-fade .2s; }
+
+.ravand > .rv-alert, .ravand > .rv-card, .ravand > form { animation: rv-enter .35s var(--ease) backwards; }
+.ravand > :nth-child(3) { animation-delay: .05s; }
+.ravand > :nth-child(4) { animation-delay: .1s; }
+.ravand > :nth-child(n+5) { animation-delay: .15s; }
+.ravand .ravand-date:not([hidden]) { animation: rv-enter .25s var(--ease) backwards; }
+@keyframes rv-enter { from { opacity: 0; translate: 0 10px; } }
+@keyframes rv-fade { from { opacity: 0; } }
+@keyframes rv-drop { from { opacity: 0; translate: 0 -6px; scale: .96; } }
+
+@media (max-width: 600px) {
+  .rv-row, .rv-select, .ravand .rv-select > .rv-trigger { display: flex; width: 100%; }
+  .rv-row { flex-direction: column; align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ravand *, .ravand *::before, .ravand *::after, .rv-dialog, .rv-dialog::backdrop { animation: none !important; transition: none !important; }
+}

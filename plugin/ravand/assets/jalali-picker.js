@@ -63,16 +63,14 @@
       toggle.setAttribute('aria-expanded', 'false');
     }
 
-    function select(className, name, options, value, onChange) {
-      var node = element('select', className);
+    // Picking a month takes the place of the days: a year to step through and its twelve months.
+    var picking = false;
+
+    function arrow(name, sign, disabled, go) {
+      var node = element('button', 'rv-button', sign);
       node.setAttribute('aria-label', name);
-      options.forEach(function (o) {
-        var option = element('option', '', o[1]);
-        option.value = o[0];
-        node.appendChild(option);
-      });
-      node.value = value;
-      node.addEventListener('change', function () { onChange(Number(node.value)); });
+      node.disabled = disabled;
+      node.addEventListener('click', function () { shown = go(); draw(); });
       return node;
     }
 
@@ -82,26 +80,30 @@
       popup.textContent = '';
 
       var head = element('div', 'ravand-head');
-      var previous = element('button', 'button ravand-previous', '‹');
-      previous.setAttribute('aria-label', 'ماه قبل');
-      previous.addEventListener('click', function () { shown = previousMonth(shown); draw(); });
-      var next = element('button', 'button ravand-next', '›');
-      next.setAttribute('aria-label', 'ماه بعد');
-      next.disabled = nextMonth(shown) > today;
-      next.addEventListener('click', function () { shown = nextMonth(shown); draw(); });
-      var years = [];
-      for (var y = thisYear; y >= Math.min(1390, current.year); y--) years.push([y, digits(y)]);
-      head.appendChild(previous);
-      head.appendChild(select('ravand-month', 'ماه', MONTHS.map(function (m, i) { return [i + 1, m]; }), current.month, function (month) {
-        shown = findMonth(current.year, month, shown);
-        draw();
-      }));
-      head.appendChild(select('ravand-year', 'سال', years, current.year, function (year) {
-        shown = findMonth(year, current.month, shown);
-        draw();
-      }));
-      head.appendChild(next);
+      var title = element('button', 'rv-button ravand-title', picking ? digits(current.year) : MONTHS[current.month - 1] + ' ' + digits(current.year));
+      title.setAttribute('aria-expanded', String(picking));
+      title.addEventListener('click', function () { picking = !picking; draw(); });
+      var year = function (y) { return function () { return findMonth(y, current.month, shown); }; };
+      head.appendChild(picking
+        ? arrow('سال قبل', '‹', current.year <= 1390, year(current.year - 1))
+        : arrow('ماه قبل', '‹', false, function () { return previousMonth(shown); }));
+      head.appendChild(title);
+      head.appendChild(picking
+        ? arrow('سال بعد', '›', current.year >= thisYear, year(current.year + 1))
+        : arrow('ماه بعد', '›', nextMonth(shown) > today, function () { return nextMonth(shown); }));
       popup.appendChild(head);
+
+      if (picking) {
+        var months = element('div', 'ravand-months');
+        MONTHS.forEach(function (name, i) {
+          var month = element('button', 'ravand-month', name);
+          month.setAttribute('aria-pressed', String(i + 1 === current.month));
+          month.addEventListener('click', function () { shown = findMonth(current.year, i + 1, shown); picking = false; draw(); });
+          months.appendChild(month);
+        });
+        popup.appendChild(months);
+        return;
+      }
 
       var grid = element('div', 'ravand-grid');
       ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].forEach(function (name) { grid.appendChild(element('span', '', name)); });
@@ -129,6 +131,7 @@
 
     toggle.addEventListener('click', function () {
       if (!popup.hidden) return close();
+      picking = false;
       draw();
       popup.hidden = false;
       toggle.setAttribute('aria-expanded', 'true');
