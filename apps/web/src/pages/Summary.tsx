@@ -40,14 +40,11 @@ function View({ workspace, path, all }: { workspace: Workspace; path: string; al
 
   return (
     <>
-      <PeriodControls period={period} data={data?.report} />
+      <Link className="back no-print" to="/">→ داشبورد</Link>
+      <PeriodControls period={period} data={data?.report} actions={ready && data && <PrintButton label="چاپ / ذخیرهٔ PDF" />} />
       <Status error={error} loading={ready && !data} />
       {ready && data && (
         <>
-          <div className="exports no-print">
-            <PrintButton label="چاپ / ذخیرهٔ PDF" />
-            <Link to="/">بازگشت به داشبورد</Link>
-          </div>
           <Indicators data={data.report} hide={hide} />
           {all && <Stores data={data.report} hide={hide} />}
           {data.products && <Top title="۱۰ محصول برتر" data={data.products} hide={hide} />}

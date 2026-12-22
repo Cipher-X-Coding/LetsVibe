@@ -3,7 +3,7 @@ import { api, currencyName, type Heatmap, type Occasion, type Occasions, type Wo
 import { DatePicker, jalaliText } from '../DatePicker';
 import { ExportBar } from '../Export';
 import { amountIn, Change, CurrencySelect, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Field, Form, Status } from '../ui';
+import { Field, Form, Status, useNarrow } from '../ui';
 
 const DAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -15,6 +15,7 @@ function HeatmapView({ path, workspace }: { path: string; workspace: Workspace }
   const period = usePeriod();
   const [key, setKey] = useState<'orders' | 'sales'>('orders');
   const [picked, setPicked] = useState<[number, number]>();
+  const narrow = useNarrow();
   const { ready, query } = period;
   const load = useCallback(async () => (ready ? api<Heatmap>(`${path}/heatmap?${query}`) : undefined), [path, ready, query]);
   const { data, error } = useLive(load);
@@ -40,30 +41,43 @@ function HeatmapView({ path, workspace }: { path: string; workspace: Workspace }
               </div>
             )}
           </div>
-          <p className="muted">
-            {range(data.period)}
-            {max > 0 && ` · پرفروش‌ترین روز: ${DAYS[top(data.cells.map((row) => sum(row, key)))]} · پرفروش‌ترین ساعت: ${number(top(HOURS.map((h) => sum(data.cells.map((row) => row[h]!), key))))}`}
-          </p>
+          <p className="muted">{range(data.period)}</p>
+          {max > 0 && (
+            <dl className="peaks">
+              <div><dt>پرفروش‌ترین روز</dt><dd>{DAYS[top(data.cells.map((row) => sum(row, key)))]}</dd></div>
+              <div><dt>پرفروش‌ترین ساعت</dt><dd>{number(top(HOURS.map((h) => sum(data.cells.map((row) => row[h]!), key))))} تا {number(top(HOURS.map((h) => sum(data.cells.map((row) => row[h]!), key))) + 1)}</dd></div>
+            </dl>
+          )}
+          {/* On a phone the hours run downwards, so that the whole week fits the screen. */}
           <div className="scroll">
-            <table className="heatmap">
-              <thead><tr><th />{HOURS.map((h) => <th key={h} scope="col">{number(h)}</th>)}</tr></thead>
+            <table className={narrow ? 'heatmap tall' : 'heatmap'}>
+              <thead>
+                <tr><th />{narrow
+                  ? DAYS.map((d) => <th key={d} scope="col" title={d}>{d === 'پنجشنبه' ? 'پنج' : d.replace('شنبه', '').replace('\u200c', '') || 'شنبه'}</th>)
+                  : HOURS.map((h) => <th key={h} scope="col">{number(h)}</th>)}</tr>
+              </thead>
               <tbody>
-                {data.cells.map((row, day) => (
-                  <tr key={DAYS[day]}>
-                    <th scope="row">{DAYS[day]}</th>
-                    {row.map((cell, hour) => (
-                      <td key={hour}>
-                        <button type="button" title={describe(day, hour)} aria-label={describe(day, hour)}
-                          style={{ '--heat': `${max && cell[key] > 0 ? Math.round(12 + (cell[key] / max) * 88) : 0}%` } as CSSProperties}
-                          onClick={() => setPicked([day, hour])} />
-                      </td>
-                    ))}
+                {(narrow ? HOURS : DAYS.map((_, i) => i)).map((line) => (
+                  <tr key={line}>
+                    <th scope="row">{narrow ? number(line) : DAYS[line]}</th>
+                    {(narrow ? DAYS.map((_, i) => i) : HOURS).map((column) => {
+                      const [day, hour] = narrow ? [column, line] : [line, column];
+                      const cell = data.cells[day]![hour]!;
+                      return (
+                        <td key={column}>
+                          <button type="button" title={describe(day, hour)} aria-label={describe(day, hour)}
+                            aria-pressed={picked?.[0] === day && picked[1] === hour}
+                            style={{ '--heat': `${max && cell[key] > 0 ? Math.round(12 + (cell[key] / max) * 88) : 0}%` } as CSSProperties}
+                            onClick={() => setPicked([day, hour])} />
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="muted" role="status">{picked ? describe(...picked) : max > 0 ? `پررنگ‌ترین خانه: ${text(max)}. برای دیدن عدد، روی خانه بزنید.` : 'در این بازه سفارشی نیست.'}</p>
+          <p className={picked ? 'picked' : 'muted'} role="status">{picked ? describe(...picked) : max > 0 ? `پررنگ‌ترین خانه: ${text(max)}. برای دیدن عدد، روی خانه بزنید.` : 'در این بازه سفارشی نیست.'}</p>
         </div>
       )}
     </>
@@ -95,6 +109,7 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
   const [currency, setCurrency] = useState('');
   const [editing, setEditing] = useState('');
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
   const load = useCallback(() => api<Occasions>(`${path}/occasions${currency ? `?currency=${currency}` : ''}`), [path, currency]);
   const { data, error: loadError, reload } = useLive(load);
   const amount = amountIn(data?.currency);
@@ -124,41 +139,67 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
 
   return (
     <>
-      <div className="controls"><CurrencySelect data={data} onChange={setCurrency} /></div>
+      <div className="toolbar">
+        <CurrencySelect data={data} onChange={setCurrency} />
+        {owner && data && (
+          <button type="button" className={adding ? '' : 'primary'} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            {adding ? 'بستن' : '+ مناسبت یا کمپین'}
+          </button>
+        )}
+        <div className="actions">{data && <ExportBar workspace={workspace} path={path} query={currency ? `currency=${currency}` : ''} />}</div>
+      </div>
       <Status error={loadError || error} loading={!data} />
-      {data && <ExportBar workspace={workspace} path={path} query={currency ? `currency=${currency}` : ''} />}
+      {owner && data && adding && (
+        <div className="card no-print">
+          <h2>افزودن مناسبت یا کمپین</h2>
+          <p className="muted">برای همهٔ کاربران این فضای کاری دیده می‌شود.</p>
+          <DatesForm submit="افزودن" name onSave={async (value) => {
+            await api(base, 'POST', value);
+            setAdding(false);
+            await reload();
+          }} />
+        </div>
+      )}
       {data && (
-        <div className="card">
-          <h2>فروش مناسبت‌ها</h2>
+        <>
+          <h2 className="print-only">فروش مناسبت‌ها</h2>
           <p className="muted">آخرین نوبت هر مناسبت. تغییرها بر پایهٔ میانگین روزانهٔ {hide ? 'تعداد سفارش' : 'فروش خالص'} است؛ مناسبتِ در جریان فقط تا همین لحظه مقایسه می‌شود.</p>
+          <div className="occasions">
           {data.occasions.map((o) => {
             const id = o.id ?? o.key;
             return (
-              <section className="occasion" key={id}>
+              <section className="card occasion" key={id}>
                 <div className="row">
-                  <span>
-                    <b>{o.name}</b> <span className="muted">{range(o)}</span>{' '}
-                    {o.running && <span className="badge on">در جریان: روز {number(o.elapsed)} از {number(o.days)}</span>}
-                    {o.lunar && <span className="badge">{o.corrected ? 'تاریخ اصلاح‌شده' : 'تاریخ قمری محاسبه‌شده'}</span>}
-                  </span>
-                  {owner && o.lunar && (
-                    <button type="button" className="ghost" aria-expanded={editing === id} onClick={() => setEditing(editing === id ? '' : id)}>اصلاح تاریخ</button>
-                  )}
-                  {owner && o.id && (
-                    <button type="button" className="ghost danger" onClick={() => {
-                      if (confirm(`«${o.name}» حذف شود؟`)) void run(() => api(`${base}/${o.id}`, 'DELETE'));
-                    }}>حذف</button>
-                  )}
+                  <h2>{o.name}</h2>
+                  {o.running && <span className="badge on">در جریان: روز {number(o.elapsed)} از {number(o.days)}</span>}
                 </div>
+                <span className="muted">{range(o)}</span>
                 {o.current ? (
-                  <dl>
-                    {hide
-                      ? <div><dt>سفارش</dt><dd><b>{number(o.current.orders)}</b></dd></div>
-                      : <div><dt>فروش خالص</dt><dd><b>{amount(o.current.netSales)}</b> {money}<span className="muted before">{number(o.current.orders)} سفارش</span></dd></div>}
-                    <div><dt>نسبت به پارسال{o.lastYear && ` (${jalaliText(o.lastYear.from)})`}</dt><dd>{against(o, o.lastYear)}</dd></div>
-                    <div><dt>نسبت به روزهای قبلش</dt><dd>{against(o, o.before)}</dd></div>
-                  </dl>
-                ) : <p className="muted">هنوز شروع نشده است.</p>}
+                  <>
+                    <p className="figure">
+                      {hide
+                        ? <><b>{number(o.current.orders)}</b> سفارش</>
+                        : <><b>{amount(o.current.netSales)}</b> {money} <span className="muted">· {number(o.current.orders)} سفارش</span></>}
+                    </p>
+                    <dl>
+                      <div><dt>نسبت به پارسال{o.lastYear && ` (${jalaliText(o.lastYear.from)})`}</dt><dd>{against(o, o.lastYear)}</dd></div>
+                      <div><dt>نسبت به روزهای قبلش</dt><dd>{against(o, o.before)}</dd></div>
+                    </dl>
+                  </>
+                ) : <p className="muted figure">هنوز شروع نشده است.</p>}
+                {(o.lunar || (owner && o.id)) && (
+                  <div className="row foot">
+                    <span className="muted">{o.lunar && (o.corrected ? 'تاریخ اصلاح‌شده' : 'تاریخ قمری محاسبه‌شده')}</span>
+                    {owner && o.lunar && (
+                      <button type="button" className="link" aria-expanded={editing === id} onClick={() => setEditing(editing === id ? '' : id)}>اصلاح تاریخ</button>
+                    )}
+                    {owner && o.id && (
+                      <button type="button" className="link danger" onClick={() => {
+                        if (confirm(`«${o.name}» حذف شود؟`)) void run(() => api(`${base}/${o.id}`, 'DELETE'));
+                      }}>حذف</button>
+                    )}
+                  </div>
+                )}
                 {editing === id && (
                   <>
                     <DatesForm submit="ذخیرهٔ تاریخ" from={o.from} to={o.to} onSave={async ({ from, to }) => {
@@ -174,17 +215,8 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
               </section>
             );
           })}
-        </div>
-      )}
-      {owner && data && (
-        <div className="card no-print">
-          <h2>افزودن مناسبت یا کمپین</h2>
-          <p className="muted">برای همهٔ کاربران این فضای کاری دیده می‌شود.</p>
-          <DatesForm key={data.occasions.length} submit="افزودن" name onSave={async (value) => {
-            await api(base, 'POST', value);
-            await reload();
-          }} />
-        </div>
+          </div>
+        </>
       )}
     </>
   );

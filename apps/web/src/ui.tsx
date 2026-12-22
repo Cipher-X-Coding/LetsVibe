@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon, type IconName } from './icons';
 
 export function Field(props: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -107,3 +107,11 @@ export function Popover({ icon, label, title, className, children }: {
     </div>
   );
 }
+
+const narrow = matchMedia('(max-width: 720px)');
+const watch = (changed: () => void) => {
+  narrow.addEventListener('change', changed);
+  return () => narrow.removeEventListener('change', changed);
+};
+/** A phone-sized screen, where wide tables are laid out differently. */
+export const useNarrow = () => useSyncExternalStore(watch, () => narrow.matches);
