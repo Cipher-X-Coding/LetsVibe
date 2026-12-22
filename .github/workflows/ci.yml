@@ -51,6 +51,8 @@ jobs:
           wp option update woocommerce_currency IRT --path="$WP_PATH"
           if [ "${{ matrix.hpos }}" = yes ]; then wp wc hpos enable --path="$WP_PATH";
           else wp wc hpos disable --path="$WP_PATH"; fi
+          probe=$( { set +e; wp plugin activate hello --path="$WP_PATH"; echo "exit $?"; wp plugin is-active hello --path="$WP_PATH"; echo "active-check $?"; } 2>&1 | awk '{printf "%s%%0A", $0}')
+          echo "::notice title=Probe::$probe"
           cp -r plugin/ravand "$WP_PATH/wp-content/plugins/"
           # `wp plugin activate` exits silently here, so activate through the WordPress API and verify.
           wp eval 'require_once ABSPATH."wp-admin/includes/plugin.php"; $r = activate_plugin("ravand/ravand.php"); if (is_wp_error($r)) { echo $r->get_error_message(); exit(1); }' --path="$WP_PATH"

@@ -69,8 +69,8 @@ try {
     "connected" => (bool) Ravand_Sync::connection(), "state" => Ravand_Sync::state(), "init" => did_action("action_scheduler_init"),
     "actions" => array_values(array_map(fn($a) => [$a->get_hook(), $a->get_group()], as_get_scheduled_actions(["per_page" => 20, "search" => "ravand"]))),
     "store" => get_class(ActionScheduler::store()), "queue" => Ravand_Queue::counts()]);`));
-  wp('action-scheduler', 'run', '--group=ravand');
-  wp('action-scheduler', 'run', '--group=ravand');
+  wp('action-scheduler', 'run', '--hooks=ravand_import,ravand_flush');
+  wp('action-scheduler', 'run', '--hooks=ravand_import,ravand_flush');
   let row = await order(first);
   assert.ok(row, 'history was imported');
   assert.equal(Number(row.total), 305000);
