@@ -86,6 +86,14 @@ describe('hidden amounts and exports', () => {
     const s = `${w}/stores/${store!.id}`;
     const screens = [`${s}/report`, `${w}/stores/all/report`, `${s}/heatmap`, `${s}/occasions`,
       ...['product', 'category', 'province', 'city', 'payment', 'shipping', 'coupon'].map((by) => `${s}/breakdown?by=${by}`)];
+    // The dashboard's gateway groups go through the same redaction.
+    const grouping = { saleStatuses: ['completed'], displayUnit: null, paymentGroups: [{ name: 'آنلاین', gateways: ['=cmd|calc'] }] };
+    assert.equal((await owner('PATCH', `${s}/settings`, grouping)).status, 200);
+    assert.deepEqual((await clerk('GET', `${s}/report`)).body.paymentGroups,
+      [{ key: 'group:آنلاین', name: 'آنلاین', quantity: 1, previousQuantity: 0, items: 3 }]);
+    // Seeing the dashboard is enough: no access to the breakdown section is needed.
+    assert.equal((await viewer('GET', `${s}/report`)).body.paymentGroups[0].amount, PRICE + 1111 - 3333);
+
     for (const path of screens) {
       const res = await clerk('GET', path);
       assert.equal(res.status, 200, path);
@@ -106,6 +114,9 @@ describe('hidden amounts and exports', () => {
         assert.ok(!text.includes('تومان') && !text.includes('سارا') && !text.includes('09120000000'), `${kind}.${format}`);
       }
     }
+
+    await owner('PATCH', `${s}/settings`, { ...grouping, groupsOnDashboard: false });
+    assert.equal((await owner('GET', `${s}/report`)).body.paymentGroups, undefined);
 
     const mine = await owner('GET', `${s}/export?kind=orders&format=csv`);
     assert.match(mine.headers.get('content-disposition')!, /attachment; filename="ravand-orders-\d{4}-\d{2}-\d{2}\.csv"/);

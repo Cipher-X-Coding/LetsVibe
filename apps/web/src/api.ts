@@ -52,6 +52,8 @@ export interface Report {
   period: { from: string; to: string }; comparedPeriod: { from: string; to: string };
   totals: Metrics; previousTotals: Metrics; series: ReportPoint[]; previousSeries: ReportPoint[];
   stores: { id: string; name: string; totals: Metrics; previousTotals: Metrics }[];
+  /** Present when the owner shows gateway groups on the dashboard. */
+  paymentGroups?: { key: string; name: string; quantity: number; previousQuantity: number; items: number; amount?: number; previousAmount?: number; share?: number }[];
 }
 
 interface Money { currency: string; shownCurrency: string; currencies: string[] }

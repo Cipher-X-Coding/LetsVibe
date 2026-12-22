@@ -10,7 +10,7 @@ import { occasions, stores, workspaces } from '../db/schema.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
-import { BreakdownService, DIMENSIONS, matching, normalize } from './breakdown.service.js';
+import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from './breakdown.service.js';
 import { ExportService } from './export.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactHeatmap, redactOccasions, redactReport } from './redact.js';
@@ -48,6 +48,7 @@ const settings = z.object({
       return new Set(all).size === all.length;
     }, 'هر درگاه فقط در یک دسته می‌تواند باشد')
     .optional(),
+  groupsOnDashboard: z.boolean().optional(),
 });
 
 const dates = {
@@ -77,8 +78,14 @@ export class ReportsController {
   @Get('stores/:sid/report')
   async report(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
-    const data = await this.reports.report(list, parse(reportQuery, query), new Date(), unit);
-    return viewer.hideAmounts ? redactReport(data) : data;
+    const asked = parse(reportQuery, query);
+    const clock = new Date();
+    const data = await this.reports.report(list, asked, clock, unit);
+    const shown = viewer.hideAmounts ? redactReport(data) : data;
+    // The owner's choice, so it needs no access to the breakdown section.
+    if (!list.some((s) => s.groupsOnDashboard && s.paymentGroups.length)) return shown;
+    const payments = await this.breakdowns.breakdown(list, 'payment', asked, clock, unit);
+    return { ...shown, paymentGroups: groupTotals((viewer.hideAmounts ? redactBreakdown(payments) : payments).rows as typeof payments.rows) };
   }
 
   @Get('stores/:sid/breakdown')
@@ -184,6 +191,7 @@ export class ReportsController {
       saleStatuses: store.saleStatuses, displayUnit: store.displayUnit, currency: store.currency,
       seenStatuses: rows.map((r) => r.status),
       paymentGroups: store.paymentGroups,
+      groupsOnDashboard: store.groupsOnDashboard,
       seenGateways: [...new Map(gateways.rows.map((r) => {
         const name = normalize(r.name) || 'نامشخص';
         return [matching(name), name];

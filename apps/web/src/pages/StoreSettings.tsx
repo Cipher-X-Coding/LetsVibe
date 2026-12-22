@@ -9,6 +9,7 @@ const STATUSES: Record<string, string> = {
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
   paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[];
+  groupsOnDashboard: boolean;
 }
 
 export function StoreSettings({ path }: { path: string }) {
@@ -34,6 +35,7 @@ export function StoreSettings({ path }: { path: string }) {
     <Form submit="ذخیرهٔ تنظیمات" onSubmit={async () => {
       await api(`${path}/settings`, 'PATCH', {
         saleStatuses: value.saleStatuses, displayUnit: value.displayUnit, paymentGroups: value.paymentGroups,
+        groupsOnDashboard: value.groupsOnDashboard,
       });
       setSaved(true);
     }}>
@@ -61,6 +63,10 @@ export function StoreSettings({ path }: { path: string }) {
       <fieldset>
         <legend>دسته‌بندی درگاه‌های پرداخت</legend>
         <p className="muted">چند درگاه را زیر یک نام جمع کنید، مثلاً «آنلاین» یا «حضوری». در گزارش «همهٔ فروشگاه‌ها» دسته‌های هم‌نام با هم جمع می‌شوند.</p>
+        <label className="check">
+          <input type="checkbox" checked={value.groupsOnDashboard} onChange={(e) => change({ groupsOnDashboard: e.target.checked })} />
+          نمایش فروش هر دسته در داشبورد
+        </label>
         {groups.map((group, i) => (
           <div className="group" key={i}>
             <label className="field">

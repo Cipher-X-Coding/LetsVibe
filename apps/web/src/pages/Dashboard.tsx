@@ -81,6 +81,25 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
             </button>
           ))}
         </div>
+        {data.paymentGroups && data.paymentGroups.length > 0 && (
+          <div className="groups">
+            <h2>{hide ? 'سفارش‌ها' : 'کل مبلغ دریافتی'} به تفکیک دستهٔ درگاه</h2>
+            <ul>
+              {data.paymentGroups.map((g) => (
+                <li key={g.key}>
+                  <span className="muted">{g.name}</span>
+                  <b>{hide ? number(g.quantity) : <>{amount(g.amount!)} <small>{money}</small></>}</b>
+                  <span className="versus">
+                    <Change now={hide ? g.quantity : g.amount!} before={hide ? g.previousQuantity : g.previousAmount!} />
+                    <span className="muted">
+                      {!hide && `${number(g.share!, 1)}٪ از کل · ${number(g.quantity)} سفارش · `}{number(g.items)} کالا
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="row">
           <h2>روند {[...MAIN, ...MORE].find(([k]) => k === metric)![1]}</h2>
           {controls}
