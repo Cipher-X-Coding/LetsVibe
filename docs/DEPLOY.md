@@ -34,7 +34,7 @@ sudo sh -c "fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile
 پورت‌های ۸۰ و ۴۴۳ باید از اینترنت باز باشند.
 
 ```sh
-git clone -b arena/67566814-letsvibe https://github.com/Cipher-X-Coding/LetsVibe.git
+git clone https://github.com/Cipher-X-Coding/LetsVibe.git
 cd LetsVibe
 sudo sh deploy/setup.sh IP_SERVER
 ```
@@ -51,6 +51,8 @@ sudo sh deploy/setup.sh IP_SERVER
 cd LetsVibe
 git pull && sudo sh deploy/setup.sh
 ```
+
+اگر سرور از شاخهٔ قدیمی `arena/67566814-letsvibe` نصب شده است، فقط یک بار پیش از آن `git fetch && git checkout main` را بزنید.
 
 `setup.sh` پیش از هر به‌روزرسانی خودش پشتیبان می‌گیرد و اگر پشتیبان ساخته نشود، ادامه نمی‌دهد.
 
