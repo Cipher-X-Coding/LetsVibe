@@ -1,5 +1,6 @@
 // End-to-end: a real WordPress + WooCommerce store syncing into the real API.
 // Needs: WP_PATH (WooCommerce and the plugin active), wp-cli, and `npm run dev:db` running.
+// Scheduled actions are run by hand here; WP-Cron triggering them is not covered.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -65,10 +66,6 @@ try {
   const workspace = (await call('GET', 'auth/me')).workspaces[0].id;
   const { code } = await call('POST', `workspaces/${workspace}/connect-codes`);
   php(`update_option("ravand_settings", ["pii" => true]); Ravand_Sync::connect("${base}", "${code}", "");`);
-  console.log('diag', php(`echo wp_json_encode([
-    "connected" => (bool) Ravand_Sync::connection(), "state" => Ravand_Sync::state(), "init" => did_action("action_scheduler_init"),
-    "actions" => array_values(array_map(fn($a) => [$a->get_hook(), $a->get_group()], as_get_scheduled_actions(["per_page" => 20, "search" => "ravand"]))),
-    "store" => get_class(ActionScheduler::store()), "queue" => Ravand_Queue::counts()]);`));
   wp('action-scheduler', 'run', '--hooks=ravand_import,ravand_flush');
   wp('action-scheduler', 'run', '--hooks=ravand_import,ravand_flush');
   let row = await order(first);
