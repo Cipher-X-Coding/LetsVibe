@@ -71,6 +71,30 @@ const services = () => {
 const at = (day: number, hour = 10) => `2026-12-${day}T${String(hour).padStart(2, '0')}:00:00+03:30`;
 
 describe('breakdowns', () => {
+  it('adds gateways up under the owner\'s groups, with pieces of goods', async () => {
+    const groups = [{ name: 'آنلاین', gateways: ['زرین پال', 'سامان'] }];
+    const store = await newStore('groups', { paymentGroups: groups });
+    const other = await newStore('groups-other');
+    const mug = (quantity: number): Line => ({ product: 2, name: 'ماگ', total: 10 * quantity, quantity });
+    await load(store, [
+      // The half-space does not make another gateway.
+      { id: 1, paid: at(23), lines: [mug(2)], payment: 'زرین\u200cپال' },
+      { id: 2, paid: at(23), lines: [mug(3)], payment: 'سامان',
+        refunds: [{ at: at(24), net: 10, lines: [{ product: 2, total: 10, quantity: 1 }] }] },
+      { id: 3, paid: at(23), lines: [mug(1)], payment: 'نقدی' },
+    ]);
+    await load(other, [{ id: 1, paid: at(23), lines: [mug(5)], payment: 'سامان' }]);
+    const table = async (list: (typeof store)[]) => (await services().breakdown.breakdown(list, 'payment', query(), NOW))
+      .rows.map((r) => [r.name, r.amount, r.quantity, r.items, r.children?.map((c) => [c.name, c.items])]);
+    assert.deepEqual(await table([store]), [
+      ['آنلاین', 40, 2, 4, [['زرین\u200cپال', 2], ['سامان', 2]]],
+      ['نقدی', 10, 1, 1, undefined],
+    ]);
+    // A store without groups keeps its gateway on its own.
+    assert.deepEqual((await table([store, other])).map((r) => r.slice(0, 4)),
+      [['سامان', 50, 1, 5], ['آنلاین', 40, 2, 4], ['نقدی', 10, 1, 1]]);
+  });
+
   it('matches a hand calculation in every dimension', async () => {
     const store = await newStore('hand');
     const red: Line = { product: 1, variation: 11, name: 'تیشرت - قرمز', parent: 'تیشرت', total: 100, quantity: 1, categories: ['پوشاک', 'تابستانه'] };

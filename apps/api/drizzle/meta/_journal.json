@@ -43,6 +43,13 @@
       "when": 1797967496748,
       "tag": "0005_password_resets",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797971097492,
+      "tag": "0006_deep_gamma_corps",
+      "breakpoints": true
     }
   ]
 }

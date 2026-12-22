@@ -225,3 +225,5 @@ button.sort { border: 0; background: none; padding: 0; text-align: start; }
   .heatmap button { background: color-mix(in srgb, var(--primary) var(--heat), #eee); }
   .occasion dl { grid-template-columns: repeat(3, 1fr); }
 }
+
+.group { border: 1px solid var(--border); border-radius: 10px; padding: .6rem .8rem; margin-bottom: .6rem; }

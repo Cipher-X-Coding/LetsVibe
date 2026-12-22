@@ -74,18 +74,24 @@ export class ExportService {
         const amounts = !viewer.hideAmounts;
         const quantity = by === 'product' || by === 'category' ? 'تعداد' : 'سفارش';
         const amount = by === 'payment' || by === 'shipping' ? 'مبلغ دریافتی' : by === 'coupon' ? 'مبلغ تخفیف' : 'فروش خالص';
+        const pieces = by === 'payment';
+        // Rows with rows under them take a second name column, so a column is never added up twice by mistake.
+        const nested = by === 'product' || shown.rows.some((r) => r.children);
+        const names = by === 'product' ? ['محصول', 'تنوع'] : nested ? ['دسته یا درگاه', 'درگاه'] : [NAMES[by]];
         const row = (r: (typeof shown.rows)[number], parent: string): Value[] => [
-          ...(by === 'product' ? [parent || r.name, parent ? r.name : ''] : [r.name]),
+          ...(nested ? [parent || r.name, parent ? r.name : ''] : [r.name]),
           ...(amounts ? [r.amount] : []), r.quantity, r.previousQuantity,
           ...(amounts ? [r.previousAmount, r.share] : []),
+          ...(pieces ? [r.items!] : []),
         ];
         tables.push({ name: NAMES[by], rows: [
           [
-            ...(by === 'product' ? ['محصول', 'تنوع'] : [NAMES[by]]),
+            ...names,
             ...(amounts ? [`${amount} (${money})`] : []), quantity, `${quantity} در دورهٔ مقایسه`,
             ...(amounts ? [`${amount} در دورهٔ مقایسه`, 'سهم (٪)'] : []),
+            ...(pieces ? ['تعداد کالا'] : []),
           ],
-          // A product with variations gets its own total row, followed by one row per variation.
+          // A product or a gateway group gets its own total row, followed by the rows under it.
           ...shown.rows.flatMap((r) => [row(r, ''), ...(r.children ?? []).map((c) => row(c, r.name))]),
         ] });
       }

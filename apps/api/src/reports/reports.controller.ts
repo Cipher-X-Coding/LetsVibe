@@ -10,7 +10,7 @@ import { occasions, stores, workspaces } from '../db/schema.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
-import { BreakdownService, DIMENSIONS } from './breakdown.service.js';
+import { BreakdownService, DIMENSIONS, matching, normalize } from './breakdown.service.js';
 import { ExportService } from './export.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactHeatmap, redactOccasions, redactReport } from './redact.js';
@@ -38,6 +38,16 @@ const reportQuery = z.object({
 const settings = z.object({
   saleStatuses: z.array(z.string().regex(/^[a-z0-9_-]{1,60}$/)).min(1, 'حداقل یک وضعیت را انتخاب کنید').max(30),
   displayUnit: z.enum(['IRT', 'IRR']).nullable(),
+  paymentGroups: z.array(z.object({
+    name: z.string().trim().min(1, 'برای هر دسته نام بنویسید').max(40, 'نام دسته حداکثر ۴۰ حرف است'),
+    gateways: z.array(z.string().min(1).max(200)).min(1, 'برای هر دسته حداقل یک درگاه انتخاب کنید').max(50),
+  })).max(20)
+    .refine((g) => new Set(g.map((x) => matching(normalize(x.name)))).size === g.length, 'نام دو دسته یکی است')
+    .refine((g) => {
+      const all = g.flatMap((x) => x.gateways.map(matching));
+      return new Set(all).size === all.length;
+    }, 'هر درگاه فقط در یک دسته می‌تواند باشد')
+    .optional(),
 });
 
 const dates = {
@@ -167,9 +177,17 @@ export class ReportsController {
     const { rows } = await this.db.$client.query<{ status: string }>(
       'select distinct status from orders where store_id = $1 and not deleted', [store.id],
     );
+    const gateways = await this.db.$client.query<{ name: string }>(
+      'select distinct payment_method as name from orders where store_id = $1 and not deleted', [store.id],
+    );
     return {
       saleStatuses: store.saleStatuses, displayUnit: store.displayUnit, currency: store.currency,
       seenStatuses: rows.map((r) => r.status),
+      paymentGroups: store.paymentGroups,
+      seenGateways: [...new Map(gateways.rows.map((r) => {
+        const name = normalize(r.name) || 'نامشخص';
+        return [matching(name), name];
+      })).values()].sort((a, b) => a.localeCompare(b, 'fa')),
     };
   }
 

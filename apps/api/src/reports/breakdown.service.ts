@@ -13,15 +13,17 @@ interface Figures {
   amount: number;
   /** Items for products and categories, otherwise orders. */
   quantity: number;
+  /** Payment gateways only: pieces of goods, refunded ones taken off. */
+  items: number;
   /** Coupons only: product sales of the orders that used the coupon. */
   sales: number;
 }
 interface Row extends Figures { key: string; parent?: { key: string; name: string }; name: string; seen: number }
 
 /** Persian keyboards and Arabic ones type the same city differently. */
-const normalize = (text: string) => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+export const normalize = (text: string) => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
 /** Rows are matched with and without the half-space, but shown as written. */
-const matching = (name: string) => name.replace(/[\s\u200c]+/g, ' ');
+export const matching = (name: string) => name.replace(/[\s\u200c]+/g, ' ');
 const variationParent = (name: string) => name.replace(/ - [^-]*$/, '');
 
 @Injectable()
@@ -53,6 +55,7 @@ export class BreakdownService {
         else {
           found.amount += row.amount;
           found.quantity += row.quantity;
+          found.items += row.items;
           found.sales += row.sales;
           // The latest sale carries the current name.
           if (row.seen > found.seen) Object.assign(found, { name: row.name, parent: row.parent, seen: row.seen });
@@ -62,7 +65,7 @@ export class BreakdownService {
     };
     const now = merge(current.rows);
     const then = merge(before.rows);
-    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, sales: 0 });
+    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, items: 0, sales: 0 });
 
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
     // Categories overlap, so their share is taken of all product sales rather than of their own sum.
@@ -70,6 +73,7 @@ export class BreakdownService {
     const output = (row: Row & { previous: number; previousQuantity: number }) => ({
       key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
       share: whole > 0 ? Math.round((row.amount / whole) * 1000) / 10 : 0,
+      items: by === 'payment' ? row.items : undefined,
       sales: by === 'coupon' ? money(row.sales) : undefined,
     });
     const all = [...now.values()].map((r) => ({
@@ -78,17 +82,21 @@ export class BreakdownService {
     const byAmount = (a: { amount: number }, b: { amount: number }) => b.amount - a.amount;
 
     let rows: (ReturnType<typeof output> & { children?: ReturnType<typeof output>[] })[];
-    if (by === 'product') {
+    // Variations are listed under their product, and grouped gateways under their group.
+    if (by === 'product' || by === 'payment') {
       const parents = new Map<string, typeof all>();
-      for (const row of all) parents.set(row.parent!.key, [...(parents.get(row.parent!.key) ?? []), row]);
+      for (const row of all) {
+        const key = row.parent?.key ?? row.key;
+        parents.set(key, [...(parents.get(key) ?? []), row]);
+      }
       rows = [...parents].map(([key, children]) => {
         const latest = children.reduce((a, b) => (b.seen > a.seen ? b : a));
         const total = children.reduce((t, c) => ({
           ...t, amount: t.amount + c.amount, quantity: t.quantity + c.quantity, previous: t.previous + c.previous,
-          previousQuantity: t.previousQuantity + c.previousQuantity,
-        }), { ...latest, key, name: latest.parent!.name, amount: 0, quantity: 0, previous: 0, previousQuantity: 0 });
-        const variations = children.length > 1 || children[0]!.key !== key;
-        return { ...output(total), children: variations ? children.sort(byAmount).map(output) : undefined };
+          previousQuantity: t.previousQuantity + c.previousQuantity, items: t.items + c.items,
+        }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0 });
+        const nested = children.length > 1 || children[0]!.key !== key;
+        return { ...output(total), children: nested ? children.sort(byAmount).map(output) : undefined };
       });
     } else {
       rows = all.map(output);
@@ -120,7 +128,7 @@ export class BreakdownService {
     let unallocated = 0;
     let base = 0;
     const push = (r: Partial<Row> & { key: string; name: string }) =>
-      rows.push({ amount: 0, quantity: 0, sales: 0, seen: 0, ...r });
+      rows.push({ amount: 0, quantity: 0, items: 0, sales: 0, seen: 0, ...r });
     // Products belong to one store; the same id in another store is another product.
     const prefix = several ? `${store.id}:` : '';
     const suffix = several ? ` — ${store.name}` : '';
@@ -200,27 +208,41 @@ export class BreakdownService {
       }[by];
       // Gateways and shipping methods are about money received; places about product sales.
       const money = by === 'payment' || by === 'shipping';
-      const [sales, returns] = await Promise.all([
+      const pieces = by === 'payment';
+      const [sales, returns, units, returned] = await Promise.all([
         this.query(sql`select ${column} as name, count(*) as quantity, sum(${money ? sql`o.total` : sql`
               (select coalesce(sum(i.total), 0) from order_items i where i.store_id = o.store_id and i.order_id = o.order_id)`} * ${rial}) as amount
           from orders o where ${sold} group by 1`),
         this.query(sql`select ${column} as name, sum(${money ? sql`r.total` : sql`(r.total - r.tax - r.shipping)`} * ${rial}) as amount
           from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
           where ${refunded} group by 1`),
+        pieces ? this.query(sql`select ${column} as name, sum(i.quantity) as items
+          from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+          where ${sold} group by 1`) : [],
+        pieces ? this.query(sql`select ${column} as name,
+            sum((select coalesce(sum((x->>'quantity')::numeric), 0) from jsonb_array_elements(r.items) x)) as items
+          from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
+          where ${refunded} group by 1`) : [],
       ]);
       const label = (raw: string) => {
         if (by !== 'city') return normalize(raw) || 'نامشخص';
         const [province, city] = raw.split('|').map((part) => normalize(part));
         return `${city || 'نامشخص'}${province ? ` (${province})` : ''}`;
       };
-      for (const r of sales) {
-        const name = label(String(r.name));
-        push({ key: matching(name), name, amount: Number(r.amount), quantity: Number(r.quantity) });
-      }
-      for (const r of returns) {
-        const name = label(String(r.name));
-        push({ key: matching(name), name, amount: -Number(r.amount) });
-      }
+      const groups = new Map(((by === 'payment' && store.paymentGroups) || [])
+        .flatMap((g) => g.gateways.map((gateway) => [matching(gateway), g.name] as const)));
+      const row = (raw: string, figures: Partial<Row>) => {
+        const name = label(raw);
+        const group = groups.get(matching(name));
+        if (group === undefined) return push({ key: matching(name), name, ...figures });
+        // Kept apart from the same gateway of a store that does not group it.
+        const parent = { key: `group:${matching(group)}`, name: group };
+        push({ key: `${parent.key}/${matching(name)}`, name, parent, ...figures });
+      };
+      for (const r of sales) row(String(r.name), { amount: Number(r.amount), quantity: Number(r.quantity) });
+      for (const r of returns) row(String(r.name), { amount: -Number(r.amount) });
+      for (const r of units) row(String(r.name), { items: Number(r.items) });
+      for (const r of returned) row(String(r.name), { items: -Number(r.items) });
     }
     return { rows, unallocated, base };
   }

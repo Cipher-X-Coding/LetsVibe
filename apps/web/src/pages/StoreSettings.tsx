@@ -6,7 +6,10 @@ const STATUSES: Record<string, string> = {
   pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
   completed: 'تکمیل‌شده', cancelled: 'لغوشده', failed: 'ناموفق',
 };
-interface Settings { saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[] }
+interface Settings {
+  saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
+  paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[];
+}
 
 export function StoreSettings({ path }: { path: string }) {
   const load = useCallback(() => api<Settings>(`${path}/settings`), [path]);
@@ -21,9 +24,17 @@ export function StoreSettings({ path }: { path: string }) {
     .filter((s) => s !== 'refunded');
   const change = (next: Partial<Settings>) => { setValue({ ...value, ...next }); setSaved(false); };
 
+  // A gateway saved in a group stays listed even if no order carries it any more.
+  const gateways = [...new Set([...value.seenGateways, ...value.paymentGroups.flatMap((g) => g.gateways)])];
+  const groups = value.paymentGroups;
+  const changeGroup = (index: number, next: Partial<Settings['paymentGroups'][number]>) =>
+    change({ paymentGroups: groups.map((g, i) => (i === index ? { ...g, ...next } : g)) });
+
   return (
     <Form submit="ذخیرهٔ تنظیمات" onSubmit={async () => {
-      await api(`${path}/settings`, 'PATCH', { saleStatuses: value.saleStatuses, displayUnit: value.displayUnit });
+      await api(`${path}/settings`, 'PATCH', {
+        saleStatuses: value.saleStatuses, displayUnit: value.displayUnit, paymentGroups: value.paymentGroups,
+      });
       setSaved(true);
     }}>
       <fieldset>
@@ -47,6 +58,30 @@ export function StoreSettings({ path }: { path: string }) {
           </select>
         </label>
       )}
+      <fieldset>
+        <legend>دسته‌بندی درگاه‌های پرداخت</legend>
+        <p className="muted">چند درگاه را زیر یک نام جمع کنید، مثلاً «آنلاین» یا «حضوری». در گزارش «همهٔ فروشگاه‌ها» دسته‌های هم‌نام با هم جمع می‌شوند.</p>
+        {groups.map((group, i) => (
+          <div className="group" key={i}>
+            <label className="field">
+              <span>نام دسته</span>
+              <input value={group.name} maxLength={40} required onChange={(e) => changeGroup(i, { name: e.target.value })} />
+            </label>
+            {gateways.filter((g) => group.gateways.includes(g) || !groups.some((other) => other.gateways.includes(g))).map((g) => (
+              <label className="check" key={g}>
+                <input type="checkbox" checked={group.gateways.includes(g)} onChange={(e) => changeGroup(i, {
+                  gateways: e.target.checked ? [...group.gateways, g] : group.gateways.filter((x) => x !== g),
+                })} />
+                {g}
+              </label>
+            ))}
+            <button type="button" className="ghost danger" onClick={() => change({ paymentGroups: groups.filter((_, j) => j !== i) })}>حذف دسته</button>
+          </div>
+        ))}
+        {gateways.length === 0
+          ? <p className="muted">هنوز سفارشی نرسیده است تا درگاه‌ها شناخته شوند.</p>
+          : <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [] }] })}>دستهٔ تازه</button>}
+      </fieldset>
       {saved && <p className="notice" role="status">ذخیره شد.</p>}
     </Form>
   );
