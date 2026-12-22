@@ -15,7 +15,8 @@ import { ServerPage } from './pages/Server';
 import { Stores } from './pages/Stores';
 import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
-import { Logo, ThemeToggle } from './ui';
+import { Icon, type IconName } from './icons';
+import { Logo, Popover, ThemeToggle } from './ui';
 
 let saved: string | null = null;
 try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked in an iframe */ }
@@ -53,36 +54,63 @@ function App() {
   const can = (section: Section) => workspace.role === 'owner' || workspace.sections.includes(section);
   const dashboard = can('overview');
   const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : '/stores';
+  // The first group is what people open every day; on a phone it is the bottom bar.
+  const reports = [
+    dashboard && ['/', 'داشبورد', 'dashboard'],
+    can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
+    can('time') && ['/time', 'تحلیل زمانی', 'time'],
+    ['/stores', 'فروشگاه‌ها', 'stores'],
+  ].filter(Boolean) as [string, string, IconName][];
+  const manage = [
+    workspace.role === 'owner' && ['/members', 'کاربران و دسترسی‌ها', 'members'],
+    me.isAdmin && ['/server', 'پشتیبان‌ها', 'server'],
+    !me.authDisabled && ['/account', 'حساب من', 'account'],
+  ].filter(Boolean) as [string, string, IconName][];
+  const links = (items: [string, string, IconName][], onClick?: () => void) => items.map(([to, label, icon]) => (
+    <NavLink key={to} to={to} end={to === '/'} onClick={onClick}><Icon name={icon} /><span>{label}</span></NavLink>
+  ));
+  const chooser = me.workspaces.length > 1 && (
+    <select aria-label="فضای کاری" value={workspace.id} onChange={(e) => setSelected(e.target.value)}>
+      {me.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+    </select>
+  );
+  const session = (
+    <>
+      <ThemeToggle />
+      {!me.authDisabled && (
+        <button type="button" className="ghost" onClick={async () => {
+          await api('auth/logout', 'POST');
+          setSelected('');
+          setMe(null);
+        }}><Icon name="logout" />خروج از حساب</button>
+      )}
+    </>
+  );
   return (
     <div className="shell">
       <aside>
         <Logo />
-        <label className="field">
-          <span>فضای کاری</span>
-          <select value={workspace.id} onChange={(e) => setSelected(e.target.value)}>
-            {me.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
-        </label>
-        <nav>
-          {dashboard && <NavLink to="/" end>داشبورد</NavLink>}
-          {can('breakdown') && <NavLink to="/breakdown">تفکیک فروش</NavLink>}
-          {can('time') && <NavLink to="/time">تحلیل زمانی</NavLink>}
-          <NavLink to="/stores">فروشگاه‌ها</NavLink>
-          {workspace.role === 'owner' && <NavLink to="/members">کاربران و دسترسی‌ها</NavLink>}
-          {me.isAdmin && <NavLink to="/server">پشتیبان‌ها</NavLink>}
-          {!me.authDisabled && <NavLink to="/account">حساب من</NavLink>}
+        {chooser}
+        <nav aria-label="بخش‌ها">
+          {links(reports)}
+          {manage.length > 0 && <span className="heading">مدیریت</span>}
+          {links(manage)}
         </nav>
         <div className="bottom">
-          <ThemeToggle />
-          {!me.authDisabled && (
-            <button type="button" className="ghost" onClick={async () => {
-              await api('auth/logout', 'POST');
-              setSelected('');
-              setMe(null);
-            }}>خروج</button>
-          )}
+          <span className="who"><b>{me.user.name}</b><span className="muted">{workspace.name}</span></span>
+          {session}
         </div>
       </aside>
+      <header className="topbar">
+        <Logo />
+        {chooser}
+      </header>
+      <nav className="tabbar" aria-label="بخش‌ها">
+        {links(reports)}
+        <Popover key={location.pathname} icon="more" label="بیشتر" title="بیشتر" className="end">
+          {(close) => <div className="options">{links(manage, close)}{session}</div>}
+        </Popover>
+      </nav>
       <main key={workspace.id}>
         <Routes>
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}

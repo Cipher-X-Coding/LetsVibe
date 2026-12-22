@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import type { Workspace } from './api';
-import { Status } from './ui';
+import { Popover } from './ui';
 
 export const canExport = (w: Workspace) => w.role === 'owner' || w.sections.includes('export');
 
@@ -34,7 +34,7 @@ export function ExportBar({ workspace, path, query, files, prepare }: {
   const [error, setError] = useState('');
   if (!canExport(workspace)) return null;
   const get = (kind: 'report' | 'orders', format: 'xlsx' | 'csv', text: string) => (
-    <button type="button" disabled={busy} onClick={async () => {
+    <button type="button" className="option" disabled={busy} onClick={async () => {
       setBusy(true);
       setError('');
       try {
@@ -49,16 +49,27 @@ export function ExportBar({ workspace, path, query, files, prepare }: {
   const overview = workspace.role === 'owner' || workspace.sections.includes('overview');
   return (
     <div className="exports no-print">
-      {files && (
-        <>
-          <span className="muted">گزارش:</span>{get('report', 'xlsx', 'Excel')}{get('report', 'csv', 'CSV')}
-          <span className="muted">سفارش‌ها:</span>{get('orders', 'xlsx', 'Excel')}{get('orders', 'csv', 'CSV')}
-        </>
-      )}
-      <span className="muted">PDF:</span>
-      <PrintButton label="همین صفحه" prepare={prepare} />
-      {overview && <Link to="/summary">خلاصهٔ مدیریتی</Link>}
-      <Status error={error} loading={false} />
+      <Popover icon="download" label={busy ? 'در حال ساخت فایل…' : 'خروجی'} title="خروجی" className="end">
+        {(close) => (
+          <div className="options">
+            {files && (
+              <>
+                <span className="heading">گزارش</span>
+                {get('report', 'xlsx', 'فایل Excel')}{get('report', 'csv', 'فایل CSV')}
+                <span className="heading">فهرست سفارش‌ها</span>
+                {get('orders', 'xlsx', 'فایل Excel')}{get('orders', 'csv', 'فایل CSV')}
+              </>
+            )}
+            <span className="heading">چاپ یا PDF</span>
+            <button type="button" className="option" onClick={() => {
+              flushSync(() => { close(); prepare?.(); });
+              window.print();
+            }}>همین صفحه</button>
+            {overview && <Link className="option" to="/summary">خلاصهٔ مدیریتی</Link>}
+          </div>
+        )}
+      </Popover>
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }

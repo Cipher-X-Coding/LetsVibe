@@ -60,21 +60,27 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
   const money = currencyName(data.shownCurrency);
   const amount = amountIn(data.currency);
   const show = (key: Key, v: number) => (COUNTS.includes(key) ? number(v) : `${amount(v)} ${money}`);
-  const card = ([key, title]: [Key, string], big: boolean) => (
-    <button type="button" key={key} className={big ? 'kpi main' : 'kpi'} aria-pressed={metric === key} onClick={() => setMetric(key)}>
-      <span className="muted">{title}</span>
-      <b>{amount(data.totals[key])}{!COUNTS.includes(key) && <small> {money}</small>}</b>
-      <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={key === 'refunds' || key === 'discount'} />
-      <span className="muted before">قبلی: {amount(data.previousTotals[key])}</span>
-    </button>
+  const lower = (key: Key) => key === 'refunds' || key === 'discount';
+  const value = (key: Key) => (
+    <>{amount(data.totals[key])}{!COUNTS.includes(key) && <small> {money}</small>}</>
   );
 
   return (
     <>
-      <p className="muted">{range(data.period)} · مقایسه با {range(data.comparedPeriod)}</p>
-      <div className="kpis main">{main.map((m) => card(m, true))}</div>
-      {more.length > 0 && <div className="kpis">{more.map((m) => card(m, false))}</div>}
-      <div className="card">
+      <p className="muted period">{range(data.period)}<span> در برابر {range(data.comparedPeriod)}</span></p>
+      <div className="card trend">
+        <div className="metrics" role="group" aria-label="شاخص نمودار">
+          {main.map(([key, title]) => (
+            <button type="button" key={key} className="kpi" aria-pressed={metric === key} onClick={() => setMetric(key)}>
+              <span className="muted">{title}</span>
+              <b>{value(key)}</b>
+              <span className="versus">
+                <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
+                <span className="muted">قبلی {amount(data.previousTotals[key])}</span>
+              </span>
+            </button>
+          ))}
+        </div>
         <div className="row">
           <h2>روند {[...MAIN, ...MORE].find(([k]) => k === metric)![1]}</h2>
           {controls}
@@ -87,6 +93,20 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
           };
         })} />
       </div>
+      {more.length > 0 && (
+        <div className="card details">
+          <h2>جزئیات فروش</h2>
+          <div className="list" role="group" aria-label="جزئیات فروش">
+            {more.map(([key, title]) => (
+              <button type="button" key={key} className="line" aria-pressed={metric === key} onClick={() => setMetric(key)}>
+                <span>{title}</span>
+                <b>{value(key)}</b>
+                <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -107,11 +127,12 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
 
   return (
     <>
-      <PeriodControls period={period} data={data} />
+      <PeriodControls period={period} data={data} actions={ready && data && (
+        <ExportBar workspace={workspace} path={path} query={`${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
+      )} />
       <Status error={error} loading={ready && !data} />
       {ready && data && (
         <>
-          <ExportBar workspace={workspace} path={path} query={`${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
           <Indicators data={data} hide={workspace.hideAmounts} controls={data.period.from !== data.period.to && (
             <select className="narrow no-print" aria-label="واحد زمان" value={chosenUnit} onChange={(e) => {
               setUnit(e.target.value as keyof typeof UNITS);
