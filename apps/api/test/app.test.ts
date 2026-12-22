@@ -210,6 +210,26 @@ describe('invites and access', () => {
   });
 });
 
+describe('sign-in disabled', () => {
+  it('serves one shared demo user without a cookie, but never in production', async () => {
+    const open = await createApp(loadConfig({ AUTH_DISABLED: 'true' }), db, { rateLimit: false, log: false });
+    await open.listen(0, '127.0.0.1');
+    try {
+      const url = `${await open.getUrl()}/api/auth/me`;
+      const [a, b] = await Promise.all([fetch(url), fetch(url)]);
+      const [first, second] = [await a.json() as any, await b.json() as any];
+      assert.equal(first.authDisabled, true);
+      assert.equal(first.user.id, second.user.id);
+      assert.equal(first.workspaces.length, 1);
+    } finally {
+      await open.close();
+    }
+    assert.equal((await fetch(`${base}/api/auth/me`)).status, 401);
+    const prod = { NODE_ENV: 'production', DATABASE_URL: 'x', APP_SECRET: 'x'.repeat(32) };
+    assert.throws(() => loadConfig({ ...prod, AUTH_DISABLED: 'true' }), /AUTH_DISABLED/);
+  });
+});
+
 describe('hardening', () => {
   it('rate limits repeated logins', async () => {
     limited = await createApp(loadConfig({}), db, { rateLimit: true, log: false });

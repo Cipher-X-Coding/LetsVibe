@@ -56,22 +56,24 @@ function App() {
         <nav>
           <NavLink to="/stores">فروشگاه‌ها</NavLink>
           {workspace.role === 'owner' && <NavLink to="/members">کاربران و دسترسی‌ها</NavLink>}
-          <NavLink to="/account">حساب من</NavLink>
+          {!me.authDisabled && <NavLink to="/account">حساب من</NavLink>}
         </nav>
         <div className="bottom">
           <ThemeToggle />
-          <button type="button" className="ghost" onClick={async () => {
-            await api('auth/logout', 'POST');
-            setSelected('');
-            setMe(null);
-          }}>خروج</button>
+          {!me.authDisabled && (
+            <button type="button" className="ghost" onClick={async () => {
+              await api('auth/logout', 'POST');
+              setSelected('');
+              setMe(null);
+            }}>خروج</button>
+          )}
         </div>
       </aside>
       <main key={workspace.id}>
         <Routes>
           <Route path="/stores" element={<Stores workspace={workspace} />} />
-          {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} />} />}
-          <Route path="/account" element={<Account me={me} reload={reload} />} />
+          {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} />} />}
+          {!me.authDisabled && <Route path="/account" element={<Account me={me} reload={reload} />} />}
           <Route path="*" element={<Navigate to="/stores" replace />} />
         </Routes>
       </main>

@@ -73,7 +73,7 @@ function MemberCard({ member, stores, path, reload }: {
   );
 }
 
-export function Members({ workspace }: { workspace: Workspace }) {
+export function Members({ workspace, authDisabled }: { workspace: Workspace; authDisabled: boolean }) {
   const path = `workspaces/${workspace.id}`;
   const load = useCallback(async () => {
     const [members, invites, stores] = await Promise.all([
@@ -90,6 +90,7 @@ export function Members({ workspace }: { workspace: Workspace }) {
   return (
     <>
       <h1>کاربران و دسترسی‌ها</h1>
+      {authDisabled && <p className="notice">ورود موقتاً خاموش است؛ لینک دعوت تا روشن‌شدن دوبارهٔ ورود قابل پذیرفتن نیست.</p>}
       <Status error={error} loading={!data} />
       {data && (
         <>

@@ -6,6 +6,7 @@ import type { CookieOptions, Request, Response } from 'express';
 import type { Config } from '../config.js';
 import { CONFIG, DB, type Db } from '../db/db.js';
 import { sessions, users } from '../db/schema.js';
+import { AuthService } from './auth.service.js';
 import { newToken, sha256 } from './crypto.js';
 
 export type User = typeof users.$inferSelect;
@@ -51,11 +52,15 @@ export class SessionService {
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(@Inject(SessionService) private readonly sessions: SessionService) {}
+  constructor(
+    @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthedRequest>();
-    const user = await this.sessions.user(req);
+    const user = this.config.authDisabled ? await this.auth.demo() : await this.sessions.user(req);
     if (!user) throw new UnauthorizedException('ابتدا وارد شوید');
     req.user = user;
     return true;

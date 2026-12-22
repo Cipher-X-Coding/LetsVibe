@@ -7,6 +7,8 @@ export interface Config {
   crossSiteCookie: boolean;
   /** Development only: return the OTP code in the API response instead of sending SMS. */
   otpDevEcho: boolean;
+  /** Development only: skip sign-in and treat every request as one shared demo user. */
+  authDisabled: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -14,9 +16,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL ?? (production ? '' : 'postgres://ravand:ravand@127.0.0.1:5433/ravand');
   const appSecret = env.APP_SECRET ?? (production ? '' : 'development-only-secret-do-not-use-in-prod');
   const otpDevEcho = env.OTP_DEV_ECHO === 'true';
+  const authDisabled = env.AUTH_DISABLED === 'true';
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
   if (appSecret.length < 32) throw new Error('APP_SECRET must be at least 32 characters');
   if (production && otpDevEcho) throw new Error('OTP_DEV_ECHO is not allowed in production');
+  if (production && authDisabled) throw new Error('AUTH_DISABLED is not allowed in production');
   return {
     production,
     port: Number(env.PORT ?? 3001),
@@ -24,5 +28,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appSecret,
     crossSiteCookie: env.COOKIE_CROSS_SITE === 'true',
     otpDevEcho,
+    authDisabled,
   };
 }

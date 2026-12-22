@@ -3,7 +3,8 @@ import { Throttle } from '@nestjs/throttler';
 import { eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { DB, type Db } from '../db/db.js';
+import type { Config } from '../config.js';
+import { CONFIG, DB, type Db } from '../db/db.js';
 import { members, workspaces } from '../db/schema.js';
 import * as v from '../validation.js';
 import { SECTIONS } from '../workspaces/sections.js';
@@ -21,6 +22,7 @@ export class AuthController {
     @Inject(OtpService) private readonly otp: OtpService,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   @Get('health')
@@ -77,6 +79,7 @@ export class AuthController {
       .innerJoin(workspaces, eq(workspaces.id, members.workspaceId))
       .where(eq(members.userId, user.id)).orderBy(members.createdAt);
     return {
+      authDisabled: this.config.authDisabled,
       user: { id: user.id, name: user.name, email: user.email, mobile: user.mobile },
       workspaces: [
         ...owned.map((w) => ({ id: w.id, name: w.name, role: 'owner', sections: [...SECTIONS] })),

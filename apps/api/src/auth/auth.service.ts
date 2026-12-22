@@ -32,6 +32,21 @@ export class AuthService {
     }
   }
 
+  /** The shared user for AUTH_DISABLED. It has no password, so it cannot be signed into. */
+  async demo(): Promise<User> {
+    const email = 'demo@ravand.invalid';
+    const find = async () => (await this.db.select().from(users).where(eq(users.email, email)))[0];
+    const existing = await find();
+    if (existing) return existing;
+    try {
+      return await this.create({ name: 'کاربر آزمایشی', email });
+    } catch (e) {
+      // Parallel first requests: another one created it.
+      if (e instanceof ConflictException) return (await find())!;
+      throw e;
+    }
+  }
+
   async byPassword(email: string, password: string): Promise<User> {
     const [user] = await this.db.select().from(users).where(eq(users.email, email));
     const ok = await verify(user?.passwordHash ?? await this.dummyHash, password);
