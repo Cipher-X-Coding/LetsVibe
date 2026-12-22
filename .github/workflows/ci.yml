@@ -68,3 +68,38 @@ jobs:
             exit 1
           fi
           cat /tmp/e2e.log
+
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { TLS_MODE: internal }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with Docker and use it over HTTPS
+        run: |
+          cat > /tmp/smoke.sh <<'EOF'
+          set -ex
+          sh deploy/setup.sh 127.0.0.1
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
+          curl -ksf https://127.0.0.1/api/health
+          curl -ksf https://127.0.0.1/stores | grep -q 'id="root"'
+          curl -ksf -o /tmp/plugin.zip https://127.0.0.1/ravand-plugin.zip
+          unzip -t /tmp/plugin.zip
+          post() { curl -ks -o /tmp/out -w '%{http_code}' -c /tmp/jar -H 'x-ravand: 1' -H 'content-type: application/json' -d "$2" "https://127.0.0.1/api/$1"; }
+          test "$(post auth/register '{"name":"a","email":"a@example.com","password":"password123"}')" -lt 300 || { cat /tmp/out; exit 1; }
+          grep -i ravand /tmp/jar
+          curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          # Without a session the server must refuse: sign-in is on.
+          test "$(curl -ks -o /dev/null -w '%{http_code}' https://127.0.0.1/api/auth/me)" = 401
+          # Data survives an update.
+          sh deploy/setup.sh
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
+          curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          EOF
+          if ! bash /tmp/smoke.sh > /tmp/smoke.log 2>&1; then
+            docker compose -f deploy/compose.yml logs --tail=30 >> /tmp/smoke.log 2>&1 || true
+            cat /tmp/smoke.log
+            echo "::error title=End-to-end failed::$(tail -c 3000 /tmp/smoke.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
+          cat /tmp/smoke.log
