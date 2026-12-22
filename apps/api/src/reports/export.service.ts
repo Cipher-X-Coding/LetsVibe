@@ -14,7 +14,7 @@ const METRICS = {
   items: 'تعداد اقلام', discount: 'تخفیف', refunds: 'مرجوعی', tax: 'مالیات', shipping: 'هزینهٔ ارسال',
 } as const;
 const NAMES: Record<Dimension, string> = {
-  product: 'محصول', category: 'دسته', province: 'استان', city: 'شهر', payment: 'درگاه پرداخت', shipping: 'روش ارسال', coupon: 'کوپن',
+  product: 'محصول', attribute: 'رنگ و سایز', category: 'دسته', province: 'استان', city: 'شهر', payment: 'درگاه پرداخت', shipping: 'روش ارسال', coupon: 'کوپن',
 };
 const STATUSES: Record<string, string> = {
   pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
@@ -72,12 +72,12 @@ export class ExportService {
         const data = await this.breakdowns.breakdown(list, by, query, clock, unitOfAll);
         const shown = (viewer.hideAmounts ? redactBreakdown(data) : data) as typeof data;
         const amounts = !viewer.hideAmounts;
-        const quantity = by === 'product' || by === 'category' ? 'تعداد' : 'سفارش';
+        const quantity = by === 'product' || by === 'attribute' || by === 'category' ? 'تعداد' : 'سفارش';
         const amount = by === 'payment' || by === 'shipping' ? 'مبلغ دریافتی' : by === 'coupon' ? 'مبلغ تخفیف' : 'فروش خالص';
         const pieces = by === 'payment';
         // Rows with rows under them take a second name column, so a column is never added up twice by mistake.
         const nested = by === 'product' || shown.rows.some((r) => r.children);
-        const names = by === 'product' ? ['محصول', 'تنوع'] : nested ? ['دسته یا درگاه', 'درگاه'] : [NAMES[by]];
+        const names = by === 'product' ? ['محصول', 'تنوع'] : by === 'attribute' ? ['ویژگی', 'مقدار'] : nested ? ['دسته یا درگاه', 'درگاه'] : [NAMES[by]];
         const row = (r: (typeof shown.rows)[number], parent: string): Value[] => [
           ...(nested ? [parent || r.name, parent ? r.name : ''] : [r.name]),
           ...(amounts ? [r.amount] : []), r.quantity, r.previousQuantity,

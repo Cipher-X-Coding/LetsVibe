@@ -77,7 +77,46 @@ final class Ravand_Serializer
             'total' => (float) $item->get_total(),
             'tax' => (float) $item->get_total_tax(),
             'categories' => $categories,
+            'attributes' => self::attributes($item),
         );
+    }
+
+    /** The options that make this a variation, such as its colour and size, as the shopper sees them. */
+    private static function attributes(WC_Order_Item_Product $item): array
+    {
+        if (!$item->get_variation_id()) {
+            return array();
+        }
+        $product = wc_get_product($item->get_product_id());
+        // The order line keeps each chosen option under the attribute's key.
+        $keys = array();
+        if ($product) {
+            foreach ($product->get_attributes() as $key => $attribute) {
+                if ($attribute instanceof WC_Product_Attribute && $attribute->get_variation()) {
+                    $keys[$key] = $attribute->get_name();
+                }
+            }
+        } else {
+            // The product is gone: only the shop-wide attributes can still be told apart from other line data.
+            foreach ($item->get_meta_data() as $meta) {
+                if (str_starts_with((string) $meta->key, 'pa_')) {
+                    $keys[$meta->key] = $meta->key;
+                }
+            }
+        }
+        $attributes = array();
+        foreach (array_slice($keys, 0, 20, true) as $key => $name) {
+            $value = $item->get_meta((string) $key);
+            if (!is_scalar($value) || '' === (string) $value) {
+                continue;
+            }
+            $term = taxonomy_exists((string) $key) ? get_term_by('slug', (string) $value, (string) $key) : false;
+            $attributes[] = array(
+                'name' => self::text(html_entity_decode(wc_attribute_label($name, $product ?: null))),
+                'value' => self::text(html_entity_decode($term ? $term->name : (string) $value)),
+            );
+        }
+        return $attributes;
     }
 
     private static function refund(WC_Order_Refund $refund): array

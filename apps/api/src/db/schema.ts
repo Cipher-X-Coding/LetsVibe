@@ -129,6 +129,8 @@ export const orderItems = pgTable('order_items', {
   total: money('total'),
   tax: money('tax'),
   categories: jsonb('categories').$type<{ id: number; name: string }[]>().notNull(),
+  /** A variation's options, e.g. colour and size; empty for data sent by plugins before 0.5.0. */
+  attributes: jsonb('attributes').$type<{ name: string; value: string }[]>().notNull().default([]),
 }, (t) => [
   primaryKey({ columns: [t.storeId, t.orderId, t.itemId] }),
   foreignKey({ columns: [t.storeId, t.orderId], foreignColumns: [orders.storeId, orders.orderId] }).onDelete('cascade'),

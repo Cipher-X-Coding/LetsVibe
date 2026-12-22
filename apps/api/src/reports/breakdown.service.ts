@@ -5,7 +5,7 @@ import { isoDay } from './jalali.js';
 import type { Range } from './periods.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
 
-export const DIMENSIONS = ['product', 'category', 'province', 'city', 'payment', 'shipping', 'coupon'] as const;
+export const DIMENSIONS = ['product', 'attribute', 'category', 'province', 'city', 'payment', 'shipping', 'coupon'] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
 interface Figures {
@@ -126,8 +126,8 @@ export class BreakdownService {
     const byAmount = (a: { amount: number }, b: { amount: number }) => b.amount - a.amount;
 
     let rows: (ReturnType<typeof output> & { children?: ReturnType<typeof output>[] })[];
-    // Variations are listed under their product, and grouped gateways under their group.
-    if (by === 'product' || by === 'payment') {
+    // Variations are listed under their product, grouped gateways under their group, and values under their attribute.
+    if (by === 'product' || by === 'payment' || by === 'attribute') {
       const parents = new Map<string, typeof all>();
       for (const row of all) {
         const key = row.parent?.key ?? row.key;
@@ -141,7 +141,10 @@ export class BreakdownService {
           groups: add(t.groups, c.groups),
         }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0, groups: {} });
         const nested = children.length > 1 || children[0]!.key !== key;
-        return { ...output(total), children: nested ? children.sort(byAmount).map(output) : undefined };
+        const sorted = nested ? children.sort(byAmount).map((child) => (by !== 'attribute' ? output(child)
+          // A value's share is of its own attribute: an item with a colour and a size is counted under both.
+          : { ...output(child), share: total.amount > 0 ? Math.round((child.amount / total.amount) * 1000) / 10 : 0 })) : undefined;
+        return { ...output(total), ...(by === 'attribute' ? { share: 100 } : {}), children: sorted };
       });
     } else {
       rows = all.map(output);
@@ -251,6 +254,30 @@ export class BreakdownService {
       }
       unallocated = Number(totals[0]!.refunds) - attributed;
       base = Number(totals[0]!.sales) - Number(totals[0]!.refunds);
+    } else if (by === 'attribute') {
+      const [items, returns] = await Promise.all([
+        this.query(sql`select a->>'name' as attribute, a->>'value' as value, sum(i.total * ${rial}) as amount,
+            sum(i.quantity) as quantity, ${seen} as seen
+          from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+          cross join lateral jsonb_array_elements(i.attributes) a where ${sold} group by 1, 2`),
+        this.query(sql`select a->>'name' as attribute, a->>'value' as value, sum(x.total * ${rial}) as amount, sum(x.quantity) as quantity
+          from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
+          cross join lateral (select (e->>'productId')::bigint as product, (e->>'variationId')::bigint as variation,
+            sum((e->>'total')::numeric) as total, sum((e->>'quantity')::numeric) as quantity
+            from jsonb_array_elements(r.items) e group by 1, 2) x
+          cross join lateral (select * from order_items i where i.store_id = r.store_id and i.order_id = r.order_id
+            and i.product_id = x.product and i.variation_id = x.variation limit 1) i
+          cross join lateral jsonb_array_elements(i.attributes) a
+          where ${refunded} group by 1, 2`),
+      ]);
+      const option = (i: Record<string, unknown>, figures: Partial<Row>) => {
+        const attribute = normalize(String(i.attribute));
+        const name = normalize(String(i.value));
+        const parent = { key: matching(attribute), name: attribute };
+        push({ key: `${parent.key}/${matching(name)}`, name, parent, ...figures });
+      };
+      for (const i of items) option(i, { amount: Number(i.amount), quantity: Number(i.quantity), seen: Number(i.seen) });
+      for (const i of returns) option(i, { amount: -Number(i.amount), quantity: -Number(i.quantity) });
     } else if (by === 'coupon') {
       const used = await this.query(sql`select lower(c->>'code') as code, sum((c->>'discount')::numeric * ${rial}) as amount,
           count(*) as quantity,
