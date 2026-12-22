@@ -19,3 +19,5 @@ The WordPress plugin lives in `plugin/ravand`; `npm run plugin:zip` packs it. `e
 `npm test` runs the API tests against a temporary PostgreSQL. `npm run build` builds both apps.
 
 After changing `apps/api/src/db/schema.ts`, run `npm run db:generate -w apps/api`.
+
+Installing on a server: [docs/DEPLOY.md](docs/DEPLOY.md).
