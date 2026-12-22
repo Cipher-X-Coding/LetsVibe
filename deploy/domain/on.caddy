@@ -1,0 +1,4 @@
+https://{$DOMAIN} {
+	import /etc/caddy/domain/tls-{$TLS_MODE:ip}.caddy
+	import ravand
+}

@@ -25,4 +25,5 @@ CMD ["node", "apps/api/dist/src/main.js"]
 FROM caddy:2 AS web
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/tls /etc/caddy/tls
+COPY deploy/domain /etc/caddy/domain
 COPY --from=build /app/apps/web/dist /srv

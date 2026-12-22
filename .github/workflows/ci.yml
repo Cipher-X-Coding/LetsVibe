@@ -103,6 +103,15 @@ jobs:
           sh deploy/sms.sh off
           for i in $(seq 60); do curl -ksf https://127.0.0.1/api/config | grep -q '"sms":false' && break; sleep 2; done
           curl -ksf https://127.0.0.1/api/config | grep -q '"sms":false'
+          # A domain is refused until it leads here, then served next to the IP address.
+          ! sh deploy/domain.sh ravand.test
+          echo '127.0.0.1 ravand.test' | sudo tee -a /etc/hosts
+          sh deploy/domain.sh ravand.test
+          for i in $(seq 60); do curl -ksf https://ravand.test/api/health && break; sleep 2; done
+          curl -ksf https://ravand.test/api/health
+          curl -ksf https://ravand.test/stores | grep -q 'id="root"'
+          curl -ksfI https://ravand.test/ | grep -qi '^content-security-policy'
+          curl -ksf https://127.0.0.1/api/health
           # Data survives an update.
           sh deploy/setup.sh
           for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
