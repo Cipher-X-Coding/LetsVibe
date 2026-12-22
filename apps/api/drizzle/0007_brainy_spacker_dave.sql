@@ -1,0 +1,1 @@
+ALTER TABLE "stores" ADD COLUMN "groups_on_dashboard" boolean DEFAULT true NOT NULL;

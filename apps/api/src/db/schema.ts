@@ -64,6 +64,8 @@ export const stores = pgTable('stores', {
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
   /** The owner's names for sets of payment gateways, such as online and in person. */
   paymentGroups: jsonb('payment_groups').$type<{ name: string; gateways: string[] }[]>().notNull().default([]),
+  /** Whether the dashboard shows the sales of each gateway group. */
+  groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),

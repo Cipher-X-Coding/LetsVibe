@@ -35,6 +35,33 @@ export const normalize = (text: string) => text.replace(/ي/g, 'ی').replace(/ك
 export const matching = (name: string) => name.replace(/[\s\u200c]+/g, ' ');
 const variationParent = (name: string) => name.replace(/ - [^-]*$/, '');
 
+interface PaymentRow {
+  key: string; quantity: number; previousQuantity: number; items?: number;
+  amount?: number; previousAmount?: number; share?: number;
+}
+
+/**
+ * The payment breakdown as one figure per gateway group, with every ungrouped gateway together at the end.
+ * A redacted row has no money, and then neither has the summary.
+ */
+export function groupTotals(rows: (PaymentRow & { name: string })[]) {
+  const totals = new Map<string, PaymentRow & { name: string }>();
+  for (const row of rows) {
+    const grouped = row.key.startsWith('group:');
+    const key = grouped ? row.key : '';
+    const found = totals.get(key);
+    if (!found) totals.set(key, { ...row, key, name: grouped ? row.name : 'بدون دسته' });
+    else {
+      for (const field of ['quantity', 'previousQuantity', 'items', 'amount', 'previousAmount', 'share'] as const) {
+        if (row[field] !== undefined) found[field] = Math.round((found[field]! + row[field]) * 100) / 100;
+      }
+    }
+  }
+  return [...totals.values()].sort((a, b) => Number(!a.key) - Number(!b.key))
+    .map(({ key, name, quantity, previousQuantity, items, amount, previousAmount, share }) =>
+      ({ key, name, quantity, previousQuantity, items: items!, amount, previousAmount, share }));
+}
+
 @Injectable()
 export class BreakdownService {
   constructor(@Inject(DB) private readonly db: Db, @Inject(ReportService) private readonly reports: ReportService) {}
