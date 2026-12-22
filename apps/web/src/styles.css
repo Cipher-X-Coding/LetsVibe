@@ -60,3 +60,45 @@ nav a.active { background: var(--soft); color: var(--accent); font-weight: 700; 
 .badge { border-radius: 99px; padding: 0 .7rem; font-size: .8rem; border: 1px solid var(--border); color: var(--muted); }
 .badge.on { background: var(--soft); color: var(--accent); border-color: transparent; }
 progress { width: 100%; accent-color: var(--primary); }
+
+/* Dashboard */
+.shell > main:has(.kpis) { max-width: 72rem; }
+select.narrow, .controls select { width: auto; }
+.controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .75rem; }
+.pills { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.controls .pills { margin: 0; }
+.pills button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: .75rem; margin-bottom: .75rem; }
+.kpis.main { grid-template-columns: repeat(4, 1fr); }
+.kpi { display: flex; flex-direction: column; align-items: flex-start; text-align: start; border-radius: 14px; padding: .7rem .9rem; min-width: 0; overflow-wrap: anywhere; }
+.kpi b { font-size: 1.05rem; }
+.kpi.main b { font-size: 1.45rem; }
+.kpi small { font-size: .75rem; font-weight: 400; }
+.kpi[aria-pressed=true] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.kpi .before { font-size: .78rem; }
+.change { font-size: .85rem; }
+.up { color: #15803d; }
+.down { color: var(--danger); }
+:root[data-theme='dark'] .up { color: #4ade80; }
+@media (max-width: 960px) { .kpis, .kpis.main { grid-template-columns: repeat(2, 1fr); } }
+.chart { margin: 0; }
+.chart svg { display: block; width: 100%; height: 16rem; touch-action: pan-y; }
+.chart polyline { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.chart polyline.current { stroke: var(--primary); }
+.chart polyline.previous { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .grid, .chart .cursor { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.chart .cursor { stroke: var(--muted); }
+.chart .dot { fill: var(--primary); }
+.legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .82rem; }
+.legend .max { margin-inline-start: auto; }
+.legend i { display: inline-block; width: 1.2rem; vertical-align: middle; margin-inline-end: .35rem; border-top: 3px solid var(--primary); }
+.legend i.previous { border-top: 2px dashed var(--muted); }
+.axis { font-size: .8rem; }
+
+.date { position: relative; }
+.calendar { position: absolute; z-index: 10; top: 100%; inset-inline-start: 0; width: 19rem; margin-top: 4px; padding: .6rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); }
+.calendar select { width: auto; padding: .2rem .4rem; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; margin-top: .5rem; }
+.days button { border: 0; padding: .2rem 0; border-radius: 8px; }
+.days button[aria-pressed=true] { background: var(--primary); color: var(--primary-text); }
+.days button:disabled { opacity: .3; cursor: default; }

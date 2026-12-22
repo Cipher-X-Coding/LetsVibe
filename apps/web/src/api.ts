@@ -37,3 +37,16 @@ export interface Store {
   id: string; name: string; url: string; currency: string; connected: boolean; piiEnabled: boolean;
   pending: number; importTotal: number; importDone: number; lastSyncAt: string | null; orderCount: number;
 }
+
+export const currencyName = (code: string) => ({ IRT: 'تومان', IRR: 'ریال' })[code] ?? code;
+export interface Metrics {
+  netSales: number; total: number; orders: number; averageOrder: number; items: number;
+  discount: number; refunds: number; tax: number; shipping: number;
+}
+export type ReportPoint = Metrics & { day: string; hour?: number };
+export interface Report {
+  unit: 'hour' | 'day' | 'week' | 'month' | 'year';
+  currency: string; shownCurrency: string; currencies: string[];
+  period: { from: string; to: string }; comparedPeriod: { from: string; to: string };
+  totals: Metrics; previousTotals: Metrics; series: ReportPoint[]; previousSeries: ReportPoint[];
+}

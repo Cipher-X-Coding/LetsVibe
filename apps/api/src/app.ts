@@ -12,6 +12,8 @@ import { OtpService } from './auth/otp.service.js';
 import { AuthGuard, SessionService } from './auth/session.js';
 import type { Config } from './config.js';
 import { CONFIG, DB, type Db } from './db/db.js';
+import { ReportsController } from './reports/reports.controller.js';
+import { ReportService } from './reports/report.service.js';
 import { StoresController } from './stores/stores.controller.js';
 import { PluginController } from './sync/plugin.controller.js';
 import { SyncService } from './sync/sync.service.js';
@@ -28,12 +30,12 @@ class AppModule {
         skipIf: () => !rateLimit,
         errorMessage: 'تعداد درخواست‌ها زیاد است؛ کمی صبر کنید',
       })],
-      controllers: [AuthController, WorkspacesController, StoresController, PluginController],
+      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService,
+        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService,
       ],
     };
   }

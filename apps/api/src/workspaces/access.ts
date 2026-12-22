@@ -1,6 +1,7 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
+import { SECTIONS } from './sections.js';
 import { members, memberStores, stores, workspaces } from '../db/schema.js';
 
 @Injectable()
@@ -10,6 +11,11 @@ export class AccessService {
   async requireOwner(workspaceId: string, userId: string): Promise<void> {
     const access = await this.access(workspaceId, userId);
     if (!access.owner) throw new ForbiddenException('فقط مالک به این بخش دسترسی دارد');
+  }
+
+  async sections(workspaceId: string, userId: string): Promise<readonly string[]> {
+    const access = await this.access(workspaceId, userId);
+    return access.owner ? SECTIONS : access.sections;
   }
 
   /** The single source of truth for which stores a user may see. Reports must go through this. */
@@ -34,11 +40,11 @@ export class AccessService {
 
   private async access(workspaceId: string, userId: string) {
     const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-    if (workspace?.ownerId === userId) return { owner: true, allStores: true };
+    if (workspace?.ownerId === userId) return { owner: true, allStores: true, sections: [] as string[] };
     const [member] = await this.db.select().from(members)
       .where(and(eq(members.workspaceId, workspaceId), eq(members.userId, userId)));
     // 404 rather than 403, so outsiders cannot probe which workspaces exist.
     if (!member) throw new NotFoundException('پیدا نشد');
-    return { owner: false, allStores: member.allStores };
+    return { owner: false, allStores: member.allStores, sections: member.sections };
   }
 }

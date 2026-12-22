@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Store, type Workspace } from '../api';
 import { Status, useLoad } from '../ui';
+import { StoreSettings } from './StoreSettings';
 
 const number = (n: number) => n.toLocaleString('fa-IR');
 const dateTime = (v: string) => new Date(v).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -40,6 +41,7 @@ function ConnectCard({ workspace }: { workspace: Workspace }) {
 function StoreCard({ store, workspace, reload }: { store: Store; workspace: Workspace; reload: () => Promise<void> }) {
   const path = `workspaces/${workspace.id}/stores/${store.id}`;
   const [error, setError] = useState('');
+  const [settings, setSettings] = useState(false);
   async function run(action: () => Promise<unknown>) {
     try {
       await action();
@@ -71,6 +73,7 @@ function StoreCard({ store, workspace, reload }: { store: Store; workspace: Work
       {error && <p className="error" role="alert">{error}</p>}
       {workspace.role === 'owner' && (
         <div>
+          <button type="button" className="ghost" aria-expanded={settings} onClick={() => setSettings(!settings)}>تنظیمات گزارش</button>
           {store.connected && (
             <button type="button" className="ghost" onClick={() => {
               if (confirm('اتصال قطع شود؟ داده‌های دریافت‌شده باقی می‌ماند.')) {
@@ -82,6 +85,7 @@ function StoreCard({ store, workspace, reload }: { store: Store; workspace: Work
             const confirmName = prompt(`همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود. برای تأیید، نام آن را بنویسید:\n${store.name}`);
             if (confirmName !== null) void run(() => api(path, 'DELETE', { confirmName }));
           }}>حذف فروشگاه و داده‌ها</button>
+          {settings && <StoreSettings path={path} />}
         </div>
       )}
     </div>

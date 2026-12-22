@@ -6,6 +6,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNaviga
 import { api, ApiError, type Me } from './api';
 import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
+import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
 import { Stores } from './pages/Stores';
@@ -43,6 +44,7 @@ function App() {
   if (!me) return <Auth onDone={reload} />;
 
   const workspace = me.workspaces.find((w) => w.id === selected) ?? me.workspaces[0]!;
+  const dashboard = workspace.sections.includes('overview') || workspace.role === 'owner';
   return (
     <div className="shell">
       <aside>
@@ -54,6 +56,7 @@ function App() {
           </select>
         </label>
         <nav>
+          {dashboard && <NavLink to="/" end>داشبورد</NavLink>}
           <NavLink to="/stores">فروشگاه‌ها</NavLink>
           {workspace.role === 'owner' && <NavLink to="/members">کاربران و دسترسی‌ها</NavLink>}
           {!me.authDisabled && <NavLink to="/account">حساب من</NavLink>}
@@ -71,10 +74,11 @@ function App() {
       </aside>
       <main key={workspace.id}>
         <Routes>
+          {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} />} />}
           {!me.authDisabled && <Route path="/account" element={<Account me={me} reload={reload} />} />}
-          <Route path="*" element={<Navigate to="/stores" replace />} />
+          <Route path="*" element={<Navigate to={dashboard ? '/' : '/stores'} replace />} />
         </Routes>
       </main>
     </div>

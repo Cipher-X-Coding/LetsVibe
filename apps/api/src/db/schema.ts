@@ -50,6 +50,9 @@ export const stores = pgTable('stores', {
   currency: text('currency').notNull().default('IRT'),
   timezone: text('timezone').notNull().default('UTC'),
   piiEnabled: boolean('pii_enabled').notNull().default(false),
+  /** Order statuses that count as a sale, and the Iranian unit to show; null follows the store. */
+  saleStatuses: text('sale_statuses').array().notNull().default(['processing', 'completed']),
+  displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),
