@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import { useNarrow } from './ui';
 
-export interface Point { label: string; value: number; previousLabel?: string; previous?: number }
-
-const W = 800;
-const H = 260;
+export interface Point {
+  label: string;
+  /** What fits under one column. */
+  short: string;
+  value: number; previousLabel?: string; previous?: number;
+}
 
 const compact = (v: number) => v.toLocaleString('fa-IR', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -17,49 +20,52 @@ function ticks(min: number, max: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 
-/** Two lines over time. Time runs from right to left, like the rest of the page. */
+/** A column for every step of time, the compared one behind it. Time runs from right to left, like the rest of the page. */
 export function Chart({ points, format }: { points: Point[]; format: (v: number) => string }) {
   const [active, setActive] = useState<number>();
+  const narrow = useNarrow();
   const values = points.flatMap((p) => [p.value, p.previous ?? 0]);
   const scale = ticks(Math.min(0, ...values), Math.max(0, ...values));
   const min = scale[0]!;
   const max = scale.at(-1)!;
-  // Distance from the right edge and from the top, as fractions of the plot.
-  const across = (i: number) => (points.length === 1 ? 0.5 : i / (points.length - 1));
+  /** Distance from the top, as a fraction of the plot. */
   const down = (v: number) => (max - v) / (max - min);
-  const x = (i: number) => W * (1 - across(i));
-  const y = (v: number) => H * down(v);
-  const line = (pick: (p: Point) => number | undefined) =>
-    points.map((p, i) => (pick(p) === undefined ? '' : `${x(i)},${y(pick(p)!)}`)).filter(Boolean).join(' ');
-  const current = line((p) => p.value);
+  // A column grows from the zero line; a loss hangs below it.
+  const column = (v: number) => ({ top: `${down(Math.max(v, 0)) * 100}%`, height: `${(Math.abs(v) / (max - min)) * 100}%` });
   const point = active === undefined ? undefined : points[active];
-  const labels = Math.min(points.length, 5);
+  // Every column is named when there is room, otherwise every second, third …
+  const long = points.filter((p) => p.short.length > 3).length > points.length / 2;
+  const every = Math.ceil(points.length / (narrow ? (long ? 5 : 10) : 31));
+  const valued = points.length <= (narrow ? 7 : 14);
+  const across = active === undefined ? 0 : (active + 0.5) / points.length;
 
-  function move(e: React.PointerEvent<SVGSVGElement>) {
+  function move(e: React.PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const fromRight = (box.right - e.clientX) / box.width;
-    setActive(Math.min(points.length - 1, Math.max(0, Math.round(fromRight * (points.length - 1)))));
+    setActive(Math.min(points.length - 1, Math.max(0, Math.floor(fromRight * points.length))));
   }
 
   return (
-    <figure className="chart">
+    <figure className={points.length > 45 ? 'chart dense' : 'chart'}>
       <div className="y-axis" aria-hidden="true">
         {scale.map((v) => <span key={v} style={{ top: `${down(v) * 100}%` }}>{compact(v)}</span>)}
       </div>
       <div className="plot">
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="نمودار روند"
-          onPointerMove={move} onPointerDown={move} onPointerLeave={() => setActive(undefined)}>
-          {scale.map((v) => <line key={v} className="grid" x1="0" x2={W} y1={y(v)} y2={y(v)} />)}
-          {points.length > 1 && <polygon className="area" points={`${W},${y(0)} ${current} 0,${y(0)}`} />}
-          <polyline className="previous" points={line((p) => p.previous)} />
-          <polyline className="current" points={current} />
-          {point && <line className="cursor" x1={x(active!)} x2={x(active!)} y1="0" y2={H} />}
-        </svg>
-        {(point || points.length === 1) && (
-          <i className="dot" style={{ right: `${across(active ?? 0) * 100}%`, top: `${down((point ?? points[0]!).value) * 100}%` }} />
-        )}
+        {scale.map((v) => <i key={v} className="grid" style={{ top: `${down(v) * 100}%` }} />)}
+        <div className={point ? 'bars picking' : 'bars'} role="img" aria-label="نمودار ستونی روند"
+          onPointerMove={move} onPointerDown={move} onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(undefined)}>
+          {points.map((p, i) => (
+            <div className={i === active ? 'slot on' : 'slot'} key={i}>
+              {p.previous !== undefined && <i className="bar previous" style={column(p.previous)} />}
+              <i className={p.value < 0 ? 'bar current loss' : 'bar current'} style={column(p.value)}>
+                {valued && p.value !== 0 && <span>{narrow ? compact(p.value).split(/\s/)[0] : compact(p.value)}</span>}
+              </i>
+            </div>
+          ))}
+        </div>
+        {values.every((v) => v === 0) && <p className="nothing muted">در این بازه فروشی ثبت نشده است.</p>}
         {point && (
-          <div className={`tooltip ${across(active!) > 0.5 ? 'flip' : ''}`} style={{ right: `${across(active!) * 100}%` }} aria-live="polite">
+          <div className={`tooltip ${across > 0.5 ? 'flip' : ''}`} style={{ right: `${across * 100}%` }} aria-live="polite">
             <span><i className="key" />{point.label}</span>
             <b>{format(point.value)}</b>
             {point.previous !== undefined && (
@@ -71,11 +77,8 @@ export function Chart({ points, format }: { points: Point[]; format: (v: number)
           </div>
         )}
       </div>
-      <div className="x-axis">
-        {Array.from({ length: labels }, (_, i) => {
-          const at = labels === 1 ? 0 : Math.round((i * (points.length - 1)) / (labels - 1));
-          return <span key={at}>{points[at]?.label}</span>;
-        })}
+      <div className="x-axis" aria-hidden="true">
+        {points.map((p, i) => <span key={i} className={i === active ? 'on' : undefined}>{i % every === 0 && <b>{p.short}</b>}</span>)}
       </div>
       <figcaption className="legend muted">
         <span><i className="key" />دورهٔ انتخابی</span>

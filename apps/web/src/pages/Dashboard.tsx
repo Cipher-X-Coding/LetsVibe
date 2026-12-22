@@ -24,6 +24,14 @@ function label(point: { day: string; hour?: number }, unit: Report['unit']) {
   return unit === 'week' ? `هفتهٔ ${day}` : day;
 }
 
+/** The column's own name: the day number, with the month where a new one starts. */
+function short(point: { day: string; hour?: number }, unit: Report['unit']) {
+  if (unit === 'hour') return number(point.hour!);
+  const d = toJalali(dayNumber(point.day));
+  if (unit === 'year') return d.year.toLocaleString('fa-IR', { useGrouping: false });
+  return unit === 'month' || d.day === 1 ? MONTHS[d.month - 1]! : number(d.day);
+}
+
 /** Each store's part of the combined numbers: by product sales, or by orders when amounts are hidden. */
 export function Stores({ data, hide }: { data: Report; hide: boolean }) {
   const amount = amountIn(data.currency);
@@ -107,7 +115,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
         <Chart format={(v) => show(metric, v)} points={data.series.map((p, i) => {
           const before = data.previousSeries[i];
           return {
-            label: label(p, data.unit), value: p[metric],
+            label: label(p, data.unit), short: short(p, data.unit), value: p[metric],
             previous: before?.[metric], previousLabel: before && label(before, data.unit),
           };
         })} />
