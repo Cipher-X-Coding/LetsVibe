@@ -86,7 +86,7 @@ jobs:
           curl -ksf -o /tmp/plugin.zip https://127.0.0.1/ravand-plugin.zip
           unzip -t /tmp/plugin.zip
           post() { curl -ks -o /tmp/out -w '%{http_code}' -c /tmp/jar -H 'x-ravand: 1' -H 'content-type: application/json' -d "$2" "https://127.0.0.1/api/$1"; }
-          test "$(post auth/register '{"name":"a","email":"a@example.com","password":"password123"}')" -lt 300 || { cat /tmp/out; exit 1; }
+          test "$(post auth/register '{"name":"مالک","email":"a@example.com","password":"password123"}')" -lt 300 || { cat /tmp/out; exit 1; }
           grep -i ravand /tmp/jar
           curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
           # Without a session the server must refuse: sign-in is on.
