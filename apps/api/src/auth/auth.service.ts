@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
@@ -79,6 +79,18 @@ export class AuthService {
       if (!reset) throw new NotFoundException('لینک بازیابی معتبر نیست یا منقضی شده است');
       await tx.update(users).set({ passwordHash }).where(eq(users.id, reset.userId));
       await tx.delete(sessions).where(eq(sessions.userId, reset.userId));
+    });
+  }
+
+  /** Needs the current password, so an unlocked device alone cannot take the account over. */
+  async changePassword(user: User, current: string, password: string): Promise<void> {
+    // 400 rather than 401: the session is fine, only the typed password is wrong.
+    if (!user.passwordHash || !(await verify(user.passwordHash, current))) throw new BadRequestException('رمز فعلی نادرست است');
+    const passwordHash = await hash(password);
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      // A reset link made earlier must not undo this.
+      await tx.delete(passwordResets).where(eq(passwordResets.userId, user.id));
     });
   }
 

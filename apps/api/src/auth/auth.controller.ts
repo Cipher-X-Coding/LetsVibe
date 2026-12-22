@@ -125,6 +125,20 @@ export class AuthController {
     };
   }
 
+  @Strict() @UseGuards(AuthGuard) @Post('me/password') @HttpCode(200)
+  async changePassword(@CurrentUser() user: User, @Body() body: unknown, @Req() req: Request) {
+    const input = v.parse(z.object({ current: z.string().min(1).max(128), password: v.password }), body);
+    await this.auth.changePassword(user, input.current, input.password);
+    await this.sessions.endOthers(req, user.id);
+    return { ok: true };
+  }
+
+  @Strict() @UseGuards(AuthGuard) @Post('me/sessions/end-others') @HttpCode(200)
+  async endOtherSessions(@CurrentUser() user: User, @Req() req: Request) {
+    await this.sessions.endOthers(req, user.id);
+    return { ok: true };
+  }
+
   @Strict() @UseGuards(AuthGuard) @Post('me/email') @HttpCode(200)
   async addEmail(@CurrentUser() user: User, @Body() body: unknown) {
     const input = v.parse(z.object({ email: v.email, password: v.password }), body);
