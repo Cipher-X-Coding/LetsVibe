@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "npm run plugin:zip && npm run build -w apps/api && npm run build -w apps/web",
-    "test": "npm run test -w apps/api",
+    "test": "npm run test -w apps/api && node --test plugin/tests/*.test.mjs",
     "dev:db": "node scripts/dev-db.mjs",
     "dev:api": "npm run dev -w apps/api",
     "dev:web": "npm run plugin:zip && npm run dev -w apps/web",

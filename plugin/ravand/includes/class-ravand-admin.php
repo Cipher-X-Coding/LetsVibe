@@ -9,11 +9,23 @@ final class Ravand_Admin
     public static function register(): void
     {
         add_action('admin_menu', static function () {
-            add_submenu_page('woocommerce', 'روند', 'روند', 'manage_woocommerce', self::PAGE, array(self::class, 'render'));
+            $hook = add_submenu_page('woocommerce', 'روند', 'روند', 'manage_woocommerce', self::PAGE, array(self::class, 'render'));
+            if ($hook) {
+                add_action('load-' . $hook, static function () {
+                    add_action('admin_enqueue_scripts', array(self::class, 'assets'));
+                });
+            }
         });
         foreach (array('connect', 'disconnect', 'settings', 'import', 'retry') as $action) {
             add_action('admin_post_ravand_' . $action, static fn() => self::handle($action));
         }
+    }
+
+    public static function assets(): void
+    {
+        $version = get_file_data(RAVAND_FILE, array('version' => 'Version'))['version'];
+        wp_enqueue_style('ravand-jalali', plugins_url('assets/jalali-picker.css', RAVAND_FILE), array(), $version);
+        wp_enqueue_script('ravand-jalali', plugins_url('assets/jalali-picker.js', RAVAND_FILE), array(), $version, true);
     }
 
     private static function handle(string $action): void
@@ -173,7 +185,8 @@ final class Ravand_Admin
         echo '<p><label>سفارش‌های قبلی<br><select name="range">'
             . '<option value="all">همهٔ سفارش‌ها</option><option value="2">دو سال اخیر</option>'
             . '<option value="1">یک سال اخیر</option><option value="custom">از تاریخ دلخواه</option></select></label> '
-            . '<label>تاریخ دلخواه (میلادی)<br><input type="date" name="from"></label></p>';
+            . '<span class="ravand-date">تاریخ دلخواه<br><input type="hidden" name="from">'
+            . '<button type="button" class="button" aria-haspopup="dialog" aria-expanded="false">انتخاب تاریخ</button></span></p>';
     }
 
     private static function pii_field(): void
