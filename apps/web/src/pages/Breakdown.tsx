@@ -14,7 +14,7 @@ const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: s
   shipping: { label: 'روش ارسال', amount: 'مبلغ دریافتی', quantity: 'سفارش' },
   coupon: { label: 'کوپن', amount: 'مبلغ تخفیف', quantity: 'سفارش' },
 };
-type Sort = 'amount' | 'quantity' | 'items' | 'change';
+type Sort = 'amount' | 'quantity' | 'items' | 'change' | `group:${number}`;
 const PAGE = 50;
 
 function View({ workspace, path }: { workspace: Workspace; path: string }) {
@@ -36,7 +36,12 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   // Without amounts the change and the share are those of the quantity.
   const [now, before] = hide ? ['quantity', 'previousQuantity'] as const : ['amount', 'previousAmount'] as const;
   const change = (r: BreakdownRow) => (r[before] ? (r[now] - r[before]) / Math.abs(r[before]) : -Infinity);
-  const value = sort === 'change' ? change : (r: BreakdownRow) => r[sort] ?? 0;
+  const groups = shown?.groups ?? [];
+  const value = (r: BreakdownRow) => {
+    if (sort === 'change') return change(r);
+    if (sort.startsWith('group:')) return r.groups?.[Number(sort.slice(6))] ?? 0;
+    return r[sort as 'amount' | 'quantity' | 'items'] ?? 0;
+  };
   const ordered = (rows: BreakdownRow[]) => [...rows].sort((a, b) => value(b) - value(a) || b[now] - a[now]);
   const heading = (key: Sort, text: string) => (
     <th aria-sort={sort === key ? 'descending' : undefined}>
@@ -48,6 +53,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       {!hide && <td>{amount(r.amount)}</td>}
       <td>{number(r.quantity)}</td>
       {by === 'payment' && <td>{number(r.items!)}</td>}
+      {groups.map((g, i) => <td key={g}>{number(r.groups![i]!)}</td>)}
       {!hide && by === 'coupon' && <td>{amount(r.sales!)}</td>}
       {!hide && <td><span className="share" style={{ '--share': `${Math.max(0, Math.min(100, r.share))}%` } as React.CSSProperties}>{number(r.share, 1)}٪</span></td>}
       <td><Change now={r[now]} before={r[before]} /></td>
@@ -61,7 +67,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       )} />
       <div className="pills" role="group" aria-label="تفکیک بر اساس">
         {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
-          <button type="button" key={d} aria-pressed={by === d} onClick={() => { setBy(d); setLimit(PAGE); setOpen([]); if (sort === 'items') setSort(hide ? 'quantity' : 'amount'); }}>{DIMENSIONS[d].label}</button>
+          <button type="button" key={d} aria-pressed={by === d} onClick={() => { setBy(d); setLimit(PAGE); setOpen([]); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{DIMENSIONS[d].label}</button>
         ))}
       </div>
       <Status error={error} loading={ready && !shown} />
@@ -76,8 +82,9 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
                   <tr>
                     <th>{names.label}</th>
                     {!hide && heading('amount', `${names.amount} (${money})`)}
-                    {heading('quantity', names.quantity)}
+                    {heading('quantity', groups.length ? 'تعداد کل' : names.quantity)}
                     {by === 'payment' && heading('items', 'تعداد کالا')}
+                    {groups.map((g, i) => <Fragment key={g}>{heading(`group:${i}`, g)}</Fragment>)}
                     {!hide && by === 'coupon' && <th>فروش کالای این سفارش‌ها</th>}
                     {!hide && <th>سهم</th>}
                     {heading('change', 'تغییر')}
@@ -115,6 +122,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
           {by === 'payment' && workspace.role === 'owner' && (
             <p className="muted no-print">برای جمع‌کردن چند درگاه زیر یک نام (مثلاً «آنلاین»)، در <Link to="/stores">فروشگاه‌ها</Link> «تنظیمات گزارش» را باز کنید.</p>
           )}
+          {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است.</p>}
           {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
           {!hide && shown.unallocatedRefunds > 0 && (
             <p className="muted">{amount(shown.unallocatedRefunds)} {money} مرجوعی بدون مشخص‌کردن کالا ثبت شده و از هیچ ردیفی کم نشده است.</p>

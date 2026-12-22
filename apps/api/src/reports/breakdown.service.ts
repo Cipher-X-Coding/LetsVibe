@@ -18,7 +18,16 @@ interface Figures {
   /** Coupons only: product sales of the orders that used the coupon. */
   sales: number;
 }
-interface Row extends Figures { key: string; parent?: { key: string; name: string }; name: string; seen: number }
+interface Row extends Figures {
+  key: string; parent?: { key: string; name: string }; name: string; seen: number;
+  /** Products only: pieces per gateway group; the empty key holds gateways in no group. */
+  groups?: Record<string, number>;
+}
+function add(a: Record<string, number> = {}, b: Record<string, number> = {}) {
+  const sum = { ...a };
+  for (const [key, value] of Object.entries(b)) sum[key] = (sum[key] ?? 0) + value;
+  return sum;
+}
 
 /** Persian keyboards and Arabic ones type the same city differently. */
 export const normalize = (text: string) => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
@@ -33,6 +42,9 @@ export class BreakdownService {
   async breakdown(list: ReportStore[], by: Dimension, query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
     const scope = await this.reports.scope(list, query, clock, unitOfAll);
     const several = list.length > 1;
+    // The owner's gateway groups of the reported stores; groups of the same name are one column.
+    const columns = [...new Map((by === 'product' ? list : []).flatMap((s) => s.paymentGroups ?? [])
+      .map((g) => [matching(g.name), g.name] as const))];
     const collect = async (pick: 'range' | 'earlier') => {
       const rows: Row[] = [];
       let unallocated = 0;
@@ -56,6 +68,7 @@ export class BreakdownService {
           found.amount += row.amount;
           found.quantity += row.quantity;
           found.items += row.items;
+          found.groups = add(found.groups, row.groups);
           found.sales += row.sales;
           // The latest sale carries the current name.
           if (row.seen > found.seen) Object.assign(found, { name: row.name, parent: row.parent, seen: row.seen });
@@ -65,12 +78,16 @@ export class BreakdownService {
     };
     const now = merge(current.rows);
     const then = merge(before.rows);
-    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, items: 0, sales: 0 });
+    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, items: 0, sales: 0, groups: {} });
 
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
     // Categories overlap, so their share is taken of all product sales rather than of their own sum.
     const whole = by === 'category' ? current.base : [...now.values()].reduce((s, r) => s + r.amount, 0);
+    // Pieces in no group get their own column, only when there are any.
+    const ungrouped = columns.length > 0 && [...now.values()].some((r) => r.groups?.['']);
+    if (ungrouped) columns.push(['', 'بدون دسته']);
     const output = (row: Row & { previous: number; previousQuantity: number }) => ({
+      groups: columns.length ? columns.map(([key]) => row.groups?.[key] ?? 0) : undefined,
       key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
       share: whole > 0 ? Math.round((row.amount / whole) * 1000) / 10 : 0,
       items: by === 'payment' ? row.items : undefined,
@@ -94,7 +111,8 @@ export class BreakdownService {
         const total = children.reduce((t, c) => ({
           ...t, amount: t.amount + c.amount, quantity: t.quantity + c.quantity, previous: t.previous + c.previous,
           previousQuantity: t.previousQuantity + c.previousQuantity, items: t.items + c.items,
-        }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0 });
+          groups: add(t.groups, c.groups),
+        }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0, groups: {} });
         const nested = children.length > 1 || children[0]!.key !== key;
         return { ...output(total), children: nested ? children.sort(byAmount).map(output) : undefined };
       });
@@ -111,6 +129,8 @@ export class BreakdownService {
       currencies: scope.currencies,
       period: describe(range),
       comparedPeriod: describe(earlier),
+      /** Names of the pieces in each row's `groups`. */
+      groups: columns.map(([, name]) => name),
       rows: rows.sort(byAmount),
       /** Refunds entered as a bare amount cannot be attributed to a product or category. */
       unallocatedRefunds: money(current.unallocated),
@@ -119,6 +139,13 @@ export class BreakdownService {
 
   private async query(statement: SQL) {
     return (await this.db.execute<Record<string, string | number | null>>(statement)).rows;
+  }
+
+  /** The group a store's owner put a gateway in, matched as gateway rows are. */
+  private grouping(store?: ReportStore) {
+    const groups = new Map((store?.paymentGroups ?? [])
+      .flatMap((g) => g.gateways.map((gateway) => [matching(gateway), g.name] as const)));
+    return (method: string) => groups.get(matching(normalize(method) || 'نامشخص'));
   }
 
   private async rows(store: ReportStore, tz: SQL, range: Range, currency: string, by: Dimension, several: boolean) {
@@ -137,16 +164,17 @@ export class BreakdownService {
       const [items, returns, totals] = await Promise.all([
         this.query(by === 'product'
           ? sql`select i.product_id as product, i.variation_id as variation, i.name, max(i.product_name) as parent,
+              o.payment_method as method,
               sum(i.total * ${rial}) as amount, sum(i.quantity) as quantity, ${seen} as seen
               from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
-              where ${sold} group by 1, 2, 3`
+              where ${sold} group by i.product_id, i.variation_id, i.name, o.payment_method`
           : sql`select c->>'id' as id, c->>'name' as name, sum(i.total * ${rial}) as amount, sum(i.quantity) as quantity, ${seen} as seen
               from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
               left join lateral jsonb_array_elements(i.categories) c on true
               where ${sold} group by 1, 2`),
         // Refunded lines, matched to the sold line of the same order for its names and categories.
         this.query(sql`select i.product_id as product, i.variation_id as variation, i.name, i.product_name as parent,
-            i.categories, x.total * ${rial} as amount, x.quantity
+            i.categories, o.payment_method as method, x.total * ${rial} as amount, x.quantity
           from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
           cross join lateral (select (e->>'productId')::bigint as product, (e->>'variationId')::bigint as variation,
             sum((e->>'total')::numeric) as total, sum((e->>'quantity')::numeric) as quantity
@@ -173,19 +201,22 @@ export class BreakdownService {
           parent: { key: parentKey, name: parentName + suffix },
         };
       };
+      const groupOf = this.grouping(store);
+      const pieces = (method: unknown, quantity: number) =>
+        (by === 'product' ? { [matching(groupOf(String(method)) ?? '')]: quantity } : undefined);
       const category = (c: { id?: unknown; name?: unknown } | undefined) => {
         const name = c?.name ? normalize(String(c.name)) : 'بدون دسته';
         return { key: matching(name), name };
       };
       for (const i of items) {
         const figures = { amount: Number(i.amount), quantity: Number(i.quantity), seen: Number(i.seen) };
-        push({ ...(by === 'product' ? product(i) : category(i)), ...figures });
+        push({ ...(by === 'product' ? product(i) : category(i)), ...figures, groups: pieces(i.method, figures.quantity) });
       }
       let attributed = 0;
       for (const i of returns) {
         const figures = { amount: -Number(i.amount), quantity: -Number(i.quantity) };
         attributed += Number(i.amount);
-        if (by === 'product') push({ ...product(i), ...figures });
+        if (by === 'product') push({ ...product(i), ...figures, groups: pieces(i.method, figures.quantity) });
         else {
           const categories = (i.categories as { id: number; name: string }[] | null) ?? [];
           for (const c of categories.length ? categories : [undefined]) push({ ...category(c), ...figures });
@@ -229,11 +260,10 @@ export class BreakdownService {
         const [province, city] = raw.split('|').map((part) => normalize(part));
         return `${city || 'نامشخص'}${province ? ` (${province})` : ''}`;
       };
-      const groups = new Map(((by === 'payment' && store.paymentGroups) || [])
-        .flatMap((g) => g.gateways.map((gateway) => [matching(gateway), g.name] as const)));
+      const groupOf = this.grouping(by === 'payment' ? store : undefined);
       const row = (raw: string, figures: Partial<Row>) => {
         const name = label(raw);
-        const group = groups.get(matching(name));
+        const group = groupOf(name);
         if (group === undefined) return push({ key: matching(name), name, ...figures });
         // Kept apart from the same gateway of a store that does not group it.
         const parent = { key: `group:${matching(group)}`, name: group };

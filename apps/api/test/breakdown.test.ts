@@ -90,6 +90,15 @@ describe('breakdowns', () => {
       ['آنلاین', 40, 2, 4, [['زرین\u200cپال', 2], ['سامان', 2]]],
       ['نقدی', 10, 1, 1, undefined],
     ]);
+    // Each product's pieces per group, refunds taken off; ungrouped pieces are apart.
+    const products = async (list: (typeof store)[]) => {
+      const data = await services().breakdown.breakdown(list, 'product', query(), NOW);
+      return [data.groups, data.rows.map((r) => [r.quantity, r.groups])];
+    };
+    assert.deepEqual(await products([store]), [['آنلاین', 'بدون دسته'], [[5, [4, 1]]]]);
+    assert.deepEqual((await products([other]))[0], []);
+    assert.deepEqual((await products([store, other]))[1], [[5, [4, 1]], [5, [0, 5]]]);
+
     // A store without groups keeps its gateway on its own.
     assert.deepEqual((await table([store, other])).map((r) => r.slice(0, 4)),
       [['سامان', 50, 1, 5], ['آنلاین', 40, 2, 4], ['نقدی', 10, 1, 1]]);
