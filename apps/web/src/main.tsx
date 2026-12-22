@@ -11,6 +11,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
 import { Stores } from './pages/Stores';
+import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
 import { Logo, ThemeToggle } from './ui';
 
@@ -82,6 +83,7 @@ function App() {
         <Routes>
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
+          {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} />} />}

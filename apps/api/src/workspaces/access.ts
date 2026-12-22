@@ -13,9 +13,14 @@ export class AccessService {
     if (!access.owner) throw new ForbiddenException('فقط مالک به این بخش دسترسی دارد');
   }
 
-  async sections(workspaceId: string, userId: string): Promise<readonly string[]> {
+  /** What the user may see in reports. */
+  async rights(workspaceId: string, userId: string) {
     const access = await this.access(workspaceId, userId);
-    return access.owner ? SECTIONS : access.sections;
+    return {
+      owner: access.owner,
+      sections: (access.owner ? SECTIONS : access.sections) as readonly string[],
+      hideAmounts: access.hideAmounts,
+    };
   }
 
   /** The single source of truth for which stores a user may see. Reports must go through this. */
@@ -40,11 +45,11 @@ export class AccessService {
 
   private async access(workspaceId: string, userId: string) {
     const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-    if (workspace?.ownerId === userId) return { owner: true, allStores: true, sections: [] as string[] };
+    if (workspace?.ownerId === userId) return { owner: true, allStores: true, sections: [] as string[], hideAmounts: false };
     const [member] = await this.db.select().from(members)
       .where(and(eq(members.workspaceId, workspaceId), eq(members.userId, userId)));
     // 404 rather than 403, so outsiders cannot probe which workspaces exist.
     if (!member) throw new NotFoundException('پیدا نشد');
-    return { owner: false, allStores: member.allStores, sections: member.sections };
+    return { owner: false, allStores: member.allStores, sections: member.sections, hideAmounts: member.hideAmounts };
   }
 }

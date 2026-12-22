@@ -1,6 +1,6 @@
 import {
   Body, Controller, Delete, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put,
-  Query, UseGuards,
+  Query, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -11,6 +11,8 @@ import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
 import { BreakdownService, DIMENSIONS } from './breakdown.service.js';
+import { ExportService, toCsv, toXlsx } from './export.service.js';
+import { redactBreakdown, redactHeatmap, redactOccasions, redactReport } from './redact.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
 import { ReportService } from './report.service.js';
@@ -58,32 +60,53 @@ export class ReportsController {
     @Inject(ReportService) private readonly reports: ReportService,
     @Inject(BreakdownService) private readonly breakdowns: BreakdownService,
     @Inject(TimeService) private readonly time: TimeService,
+    @Inject(ExportService) private readonly exports: ExportService,
   ) {}
 
   @Get('stores/:sid/report')
   async report(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
-    const { list, unit } = await this.scope(wid, sid, user, 'overview');
-    return this.reports.report(list, parse(reportQuery, query), new Date(), unit);
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
+    const data = await this.reports.report(list, parse(reportQuery, query), new Date(), unit);
+    return viewer.hideAmounts ? redactReport(data) : data;
   }
 
   @Get('stores/:sid/breakdown')
   async breakdown(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
-    const { list, unit } = await this.scope(wid, sid, user, 'breakdown');
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
     const { by } = parse(z.object({ by: z.enum(DIMENSIONS).default('product') }), query);
-    return this.breakdowns.breakdown(list, by, parse(reportQuery, query), new Date(), unit);
+    const data = await this.breakdowns.breakdown(list, by, parse(reportQuery, query), new Date(), unit);
+    return viewer.hideAmounts ? redactBreakdown(data) : data;
   }
 
   @Get('stores/:sid/heatmap')
   async heatmap(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
-    const { list, unit } = await this.scope(wid, sid, user, 'time');
-    return this.time.heatmap(list, parse(reportQuery, query), new Date(), unit);
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'time');
+    const data = await this.time.heatmap(list, parse(reportQuery, query), new Date(), unit);
+    return viewer.hideAmounts ? redactHeatmap(data) : data;
   }
 
   @Get('stores/:sid/occasions')
   async occasionReport(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
-    const { list, unit } = await this.scope(wid, sid, user, 'time');
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'time');
     const { currency } = parse(z.object({ currency: z.string().max(10).optional() }), query);
-    return this.time.occasions(wid, list, currency, new Date(), unit);
+    const data = await this.time.occasions(wid, list, currency, new Date(), unit);
+    return viewer.hideAmounts ? redactOccasions(data) : data;
+  }
+
+  /** `kind=report` is what the screens show; `kind=orders` is the list of sales behind it. */
+  @Get('stores/:sid/export')
+  async export(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'export');
+    const { kind, format } = parse(z.object({ kind: z.enum(['report', 'orders']), format: z.enum(['xlsx', 'csv']) }), query);
+    const period = parse(reportQuery, query);
+    const clock = new Date();
+    const tables = await this.exports[kind](list, period, viewer, clock, unit);
+    // A CSV file holds one table: the orders themselves.
+    const body = format === 'xlsx' ? await toXlsx(tables) : toCsv(kind === 'orders' ? tables.slice(0, 1) : tables);
+    return new StreamableFile(body, {
+      type: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8',
+      disposition: `attachment; filename="ravand-${kind}-${await this.exports.today(list, period, clock)}.${format}"`,
+    });
   }
 
   @Post('occasions')
@@ -157,14 +180,14 @@ export class ReportsController {
   /** The stores a report covers, after checking the user's section and store access. */
   private async scope(wid: string, sid: string, user: User, section: Section) {
     const workspaceId = parse(uuid, wid);
-    const sections = await this.access.sections(workspaceId, user.id);
-    if (!sections.includes(section)) throw new ForbiddenException('به این بخش دسترسی ندارید');
+    const viewer = await this.access.rights(workspaceId, user.id);
+    if (!viewer.sections.includes(section)) throw new ForbiddenException('به این بخش دسترسی ندارید');
     const visible = await this.access.visibleStores(workspaceId, user.id);
     const ids = visible.map((s) => s.id).filter((id) => sid === 'all' || id === sid);
     if (!ids.length) throw new NotFoundException('پیدا نشد');
     const list = await this.db.select().from(stores).where(inArray(stores.id, ids)).orderBy(stores.createdAt);
     const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-    return { list, unit: workspace!.displayUnit };
+    return { list, unit: workspace!.displayUnit, viewer };
   }
 
   private async owned(wid: string, sid: string, user: User) {

@@ -1,6 +1,7 @@
 import { useCallback, useState, type CSSProperties } from 'react';
 import { api, currencyName, type Heatmap, type Occasion, type Occasions, type Workspace } from '../api';
 import { DatePicker, jalaliText } from '../DatePicker';
+import { ExportBar } from '../Export';
 import { amountIn, Change, CurrencySelect, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Field, Form, Status } from '../ui';
 
@@ -9,7 +10,8 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const sum = (cells: { orders: number; sales: number }[], key: 'orders' | 'sales') => cells.reduce((s, c) => s + c[key], 0);
 const top = (values: number[]) => values.indexOf(Math.max(...values));
 
-function HeatmapView({ path }: { path: string }) {
+function HeatmapView({ path, workspace }: { path: string; workspace: Workspace }) {
+  const hide = workspace.hideAmounts;
   const period = usePeriod();
   const [key, setKey] = useState<'orders' | 'sales'>('orders');
   const [picked, setPicked] = useState<[number, number]>();
@@ -21,20 +23,23 @@ function HeatmapView({ path }: { path: string }) {
   const text = (v: number) => (key === 'orders' ? `${number(v)} سفارش` : `${amount(v)} ${money}`);
   const max = Math.max(0, ...(data?.cells.flat().map((c) => c[key]) ?? []));
   const describe = (day: number, hour: number) =>
-    `${DAYS[day]}، ساعت ${number(hour)} تا ${number(hour + 1)}: ${number(data!.cells[day]![hour]!.orders)} سفارش، ${amount(data!.cells[day]![hour]!.sales)} ${money}`;
+    `${DAYS[day]}، ساعت ${number(hour)} تا ${number(hour + 1)}: ${number(data!.cells[day]![hour]!.orders)} سفارش${hide ? '' : `، ${amount(data!.cells[day]![hour]!.sales)} ${money}`}`;
 
   return (
     <>
       <PeriodControls period={period} data={data} noCompare />
       <Status error={error} loading={ready && !data} />
+      {ready && data && <ExportBar workspace={workspace} path={path} query={query} />}
       {ready && data && (
         <div className="card">
           <div className="row">
             <h2>روز و ساعت پرفروش</h2>
-            <div className="pills" role="group" aria-label="معیار">
-              <button type="button" aria-pressed={key === 'orders'} onClick={() => setKey('orders')}>تعداد سفارش</button>
-              <button type="button" aria-pressed={key === 'sales'} onClick={() => setKey('sales')}>مبلغ فروش</button>
-            </div>
+            {!hide && (
+              <div className="pills no-print" role="group" aria-label="معیار">
+                <button type="button" aria-pressed={key === 'orders'} onClick={() => setKey('orders')}>تعداد سفارش</button>
+                <button type="button" aria-pressed={key === 'sales'} onClick={() => setKey('sales')}>مبلغ فروش</button>
+              </div>
+            )}
           </div>
           <p className="muted">
             {range(data.period)}
@@ -108,11 +113,13 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
       setError((e as Error).message);
     }
   }
-  // Daily averages, so occurrences of different lengths compare fairly.
-  const against = (o: Occasion, other: { netSales: number; daily: number } | null) => (other ? (
+  // Daily averages, so occurrences of different lengths compare fairly. Without amounts, orders are compared.
+  const hide = workspace.hideAmounts;
+  const daily = (f: { orders: number; days: number; daily: number }) => (hide ? f.orders / f.days : f.daily);
+  const against = (o: Occasion, other: Occasion['before']) => (other ? (
     <>
-      <Change now={o.current!.daily} before={other.daily} />
-      <span className="muted before">{amount(other.netSales)}</span>
+      <Change now={daily(o.current!)} before={daily(other)} />
+      <span className="muted before">{hide ? `${number(other.orders)} سفارش` : amount(other.netSales)}</span>
     </>
   ) : <span className="muted">—</span>);
 
@@ -120,10 +127,11 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
     <>
       <div className="controls"><CurrencySelect data={data} onChange={setCurrency} /></div>
       <Status error={loadError || error} loading={!data} />
+      {data && <ExportBar workspace={workspace} path={path} query={currency ? `currency=${currency}` : ''} />}
       {data && (
         <div className="card">
           <h2>فروش مناسبت‌ها</h2>
-          <p className="muted">آخرین نوبت هر مناسبت. تغییرها بر پایهٔ میانگین روزانهٔ فروش خالص است؛ مناسبتِ در جریان فقط تا همین لحظه مقایسه می‌شود.</p>
+          <p className="muted">آخرین نوبت هر مناسبت. تغییرها بر پایهٔ میانگین روزانهٔ {hide ? 'تعداد سفارش' : 'فروش خالص'} است؛ مناسبتِ در جریان فقط تا همین لحظه مقایسه می‌شود.</p>
           {data.occasions.map((o) => {
             const id = o.id ?? o.key;
             return (
@@ -145,7 +153,9 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
                 </div>
                 {o.current ? (
                   <dl>
-                    <div><dt>فروش خالص</dt><dd><b>{amount(o.current.netSales)}</b> {money}<span className="muted before">{number(o.current.orders)} سفارش</span></dd></div>
+                    {hide
+                      ? <div><dt>سفارش</dt><dd><b>{number(o.current.orders)}</b></dd></div>
+                      : <div><dt>فروش خالص</dt><dd><b>{amount(o.current.netSales)}</b> {money}<span className="muted before">{number(o.current.orders)} سفارش</span></dd></div>}
                     <div><dt>نسبت به پارسال{o.lastYear && ` (${jalaliText(o.lastYear.from)})`}</dt><dd>{against(o, o.lastYear)}</dd></div>
                     <div><dt>نسبت به روزهای قبلش</dt><dd>{against(o, o.before)}</dd></div>
                   </dl>
@@ -168,7 +178,7 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
         </div>
       )}
       {owner && data && (
-        <div className="card">
+        <div className="card no-print">
           <h2>افزودن مناسبت یا کمپین</h2>
           <p className="muted">برای همهٔ کاربران این فضای کاری دیده می‌شود.</p>
           <DatesForm key={data.occasions.length} submit="افزودن" name onSave={async (value) => {
@@ -191,7 +201,7 @@ export function TimePage({ workspace }: { workspace: Workspace }) {
             <button type="button" aria-pressed={tab === 'heatmap'} onClick={() => setTab('heatmap')}>روز و ساعت</button>
             <button type="button" aria-pressed={tab === 'occasions'} onClick={() => setTab('occasions')}>مناسبت‌ها</button>
           </div>
-          {tab === 'heatmap' ? <HeatmapView path={path} /> : <OccasionsView path={path} workspace={workspace} />}
+          {tab === 'heatmap' ? <HeatmapView path={path} workspace={workspace} /> : <OccasionsView path={path} workspace={workspace} />}
         </>
       )}
     </StorePage>

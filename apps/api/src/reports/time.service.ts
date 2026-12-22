@@ -88,7 +88,7 @@ export class TimeService {
           }
         }
         const m = metrics(sums, scope.factor);
-        return { netSales: m.netSales, orders: m.orders, daily: Math.round((m.netSales / length) * 100) / 100 };
+        return { netSales: m.netSales, orders: m.orders, days: length, daily: Math.round((m.netSales / length) * 100) / 100 };
       };
       const lastDays = last ? Math.min(running ? elapsed : last.to - last.from + 1, last.to - last.from + 1) : 0;
       return {

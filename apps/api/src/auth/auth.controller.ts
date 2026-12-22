@@ -82,9 +82,9 @@ export class AuthController {
       authDisabled: this.config.authDisabled,
       user: { id: user.id, name: user.name, email: user.email, mobile: user.mobile },
       workspaces: [
-        ...owned.map((w) => ({ id: w.id, name: w.name, role: 'owner', sections: [...SECTIONS] })),
+        ...owned.map((w) => ({ id: w.id, name: w.name, role: 'owner', sections: [...SECTIONS], hideAmounts: false })),
         ...joined.map(({ workspace, member }) => ({
-          id: workspace.id, name: workspace.name, role: 'member', sections: member.sections,
+          id: workspace.id, name: workspace.name, role: 'member', sections: member.sections, hideAmounts: member.hideAmounts,
         })),
       ],
     };

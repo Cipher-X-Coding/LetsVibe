@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, SECTION_LABELS, type Section, type Store, type Workspace } from '../api';
 import { Field, Form, Status, useLoad } from '../ui';
 
-interface Grant { sections: Section[]; allStores: boolean; storeIds: string[] }
+interface Grant { sections: Section[]; allStores: boolean; storeIds: string[]; hideAmounts: boolean }
 interface Member extends Grant { userId: string; name: string; contact: string }
 interface Invite { id: string; label: string; expiresAt: string }
 
@@ -21,6 +21,11 @@ function GrantFields({ value, stores, onChange }: { value: Grant; stores: Store[
           </label>
         ))}
       </fieldset>
+      <label className="check">
+        <input type="checkbox" checked={value.hideAmounts}
+          onChange={() => onChange({ ...value, hideAmounts: !value.hideAmounts })} />
+        مبلغ‌ها پنهان باشد (فقط تعدادها را ببیند)
+      </label>
       <fieldset>
         <legend>فروشگاه‌ها</legend>
         <label className="check">
@@ -61,8 +66,8 @@ function MemberCard({ member, stores, path, reload }: {
       </div>
       {grant && (
         <Form submit="ذخیره" onSubmit={async () => {
-          const { sections, allStores, storeIds } = grant;
-          await api(`${path}/members/${member.userId}`, 'PATCH', { sections, allStores, storeIds });
+          const { sections, allStores, storeIds, hideAmounts } = grant;
+          await api(`${path}/members/${member.userId}`, 'PATCH', { sections, allStores, storeIds, hideAmounts });
           await reload();
           setGrant(undefined);
         }}>
@@ -83,7 +88,7 @@ export function Members({ workspace, authDisabled }: { workspace: Workspace; aut
   }, [path]);
   const { data, error, reload } = useLoad(load);
   const [label, setLabel] = useState('');
-  const [grant, setGrant] = useState<Grant>({ sections: ['overview'], allStores: true, storeIds: [] });
+  const [grant, setGrant] = useState<Grant>({ sections: ['overview'], allStores: true, storeIds: [], hideAmounts: false });
   const [link, setLink] = useState('');
   const [copied, setCopied] = useState(false);
 

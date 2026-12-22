@@ -67,12 +67,14 @@ export class BreakdownService {
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
     // Categories overlap, so their share is taken of all product sales rather than of their own sum.
     const whole = by === 'category' ? current.base : [...now.values()].reduce((s, r) => s + r.amount, 0);
-    const output = (row: Row & { previous: number }) => ({
-      key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous),
+    const output = (row: Row & { previous: number; previousQuantity: number }) => ({
+      key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
       share: whole > 0 ? Math.round((row.amount / whole) * 1000) / 10 : 0,
       sales: by === 'coupon' ? money(row.sales) : undefined,
     });
-    const all = [...now.values()].map((r) => ({ ...r, previous: then.get(r.key)?.amount ?? 0 }));
+    const all = [...now.values()].map((r) => ({
+      ...r, previous: then.get(r.key)?.amount ?? 0, previousQuantity: then.get(r.key)?.quantity ?? 0,
+    }));
     const byAmount = (a: { amount: number }, b: { amount: number }) => b.amount - a.amount;
 
     let rows: (ReturnType<typeof output> & { children?: ReturnType<typeof output>[] })[];
@@ -83,7 +85,8 @@ export class BreakdownService {
         const latest = children.reduce((a, b) => (b.seen > a.seen ? b : a));
         const total = children.reduce((t, c) => ({
           ...t, amount: t.amount + c.amount, quantity: t.quantity + c.quantity, previous: t.previous + c.previous,
-        }), { ...latest, key, name: latest.parent!.name, amount: 0, quantity: 0, previous: 0 });
+          previousQuantity: t.previousQuantity + c.previousQuantity,
+        }), { ...latest, key, name: latest.parent!.name, amount: 0, quantity: 0, previous: 0, previousQuantity: 0 });
         const variations = children.length > 1 || children[0]!.key !== key;
         return { ...output(total), children: variations ? children.sort(byAmount).map(output) : undefined };
       });

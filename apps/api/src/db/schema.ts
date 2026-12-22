@@ -144,6 +144,8 @@ export const members = pgTable('members', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   sections: text('sections').array().notNull(),
   allStores: boolean('all_stores').notNull(),
+  /** The member sees counts only; the API leaves every money figure out. */
+  hideAmounts: boolean('hide_amounts').notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })]);
 
@@ -168,6 +170,7 @@ export const invites = pgTable('invites', {
   sections: text('sections').array().notNull(),
   allStores: boolean('all_stores').notNull(),
   storeIds: uuid('store_ids').array().notNull(),
+  hideAmounts: boolean('hide_amounts').notNull().default(false),
   expiresAt: time('expires_at').notNull(),
   acceptedAt: time('accepted_at'),
   createdAt: createdAt(),

@@ -1,5 +1,6 @@
 import { useCallback, useState, Fragment } from 'react';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
+import { ExportBar } from '../Export';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Status } from '../ui';
 
@@ -13,13 +14,13 @@ const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: s
   coupon: { label: 'کوپن', amount: 'مبلغ تخفیف', quantity: 'سفارش' },
 };
 type Sort = 'amount' | 'quantity' | 'change';
-const change = (r: BreakdownRow) => (r.previousAmount ? (r.amount - r.previousAmount) / Math.abs(r.previousAmount) : -Infinity);
 const PAGE = 50;
 
-function View({ path }: { path: string }) {
+function View({ workspace, path }: { workspace: Workspace; path: string }) {
+  const hide = workspace.hideAmounts;
   const period = usePeriod();
   const [by, setBy] = useState<Dimension>('product');
-  const [sort, setSort] = useState<Sort>('amount');
+  const [sort, setSort] = useState<Sort>(hide ? 'quantity' : 'amount');
   const [open, setOpen] = useState<string[]>([]);
   const [limit, setLimit] = useState(PAGE);
   const { ready, query } = period;
@@ -31,8 +32,11 @@ function View({ path }: { path: string }) {
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
   const names = DIMENSIONS[by];
+  // Without amounts the change and the share are those of the quantity.
+  const [now, before] = hide ? ['quantity', 'previousQuantity'] as const : ['amount', 'previousAmount'] as const;
+  const change = (r: BreakdownRow) => (r[before] ? (r[now] - r[before]) / Math.abs(r[before]) : -Infinity);
   const value = sort === 'change' ? change : (r: BreakdownRow) => r[sort];
-  const ordered = (rows: BreakdownRow[]) => [...rows].sort((a, b) => value(b) - value(a) || b.amount - a.amount);
+  const ordered = (rows: BreakdownRow[]) => [...rows].sort((a, b) => value(b) - value(a) || b[now] - a[now]);
   const heading = (key: Sort, text: string) => (
     <th aria-sort={sort === key ? 'descending' : undefined}>
       <button type="button" className="sort" onClick={() => setSort(key)}>{text}{sort === key && ' ▾'}</button>
@@ -40,11 +44,11 @@ function View({ path }: { path: string }) {
   );
   const cells = (r: BreakdownRow) => (
     <>
-      <td>{amount(r.amount)}</td>
+      {!hide && <td>{amount(r.amount)}</td>}
       <td>{number(r.quantity)}</td>
-      {by === 'coupon' && <td>{amount(r.sales!)}</td>}
-      <td><span className="share" style={{ '--share': `${Math.max(0, Math.min(100, r.share))}%` } as React.CSSProperties}>{number(r.share, 1)}٪</span></td>
-      <td><Change now={r.amount} before={r.previousAmount} /></td>
+      {!hide && by === 'coupon' && <td>{amount(r.sales!)}</td>}
+      {!hide && <td><span className="share" style={{ '--share': `${Math.max(0, Math.min(100, r.share))}%` } as React.CSSProperties}>{number(r.share, 1)}٪</span></td>}
+      <td><Change now={r[now]} before={r[before]} /></td>
     </>
   );
 
@@ -59,6 +63,8 @@ function View({ path }: { path: string }) {
       <Status error={error} loading={ready && !shown} />
       {ready && shown && (
         <>
+          <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
+          <h2 className="print-only">فروش به تفکیک {names.label}</h2>
           <p className="muted">{range(shown.period)} · مقایسه با {range(shown.comparedPeriod)}</p>
           <div className="card scroll">
             {shown.rows.length === 0 ? <p className="muted">در این بازه داده‌ای نیست.</p> : (
@@ -66,10 +72,10 @@ function View({ path }: { path: string }) {
                 <thead>
                   <tr>
                     <th>{names.label}</th>
-                    {heading('amount', `${names.amount} (${money})`)}
+                    {!hide && heading('amount', `${names.amount} (${money})`)}
                     {heading('quantity', names.quantity)}
-                    {by === 'coupon' && <th>فروش کالای این سفارش‌ها</th>}
-                    <th>سهم</th>
+                    {!hide && by === 'coupon' && <th>فروش کالای این سفارش‌ها</th>}
+                    {!hide && <th>سهم</th>}
                     {heading('change', 'تغییر')}
                   </tr>
                 </thead>
@@ -103,7 +109,7 @@ function View({ path }: { path: string }) {
             )}
           </div>
           {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
-          {shown.unallocatedRefunds > 0 && (
+          {!hide && shown.unallocatedRefunds > 0 && (
             <p className="muted">{amount(shown.unallocatedRefunds)} {money} مرجوعی بدون مشخص‌کردن کالا ثبت شده و از هیچ ردیفی کم نشده است.</p>
           )}
         </>
@@ -113,5 +119,5 @@ function View({ path }: { path: string }) {
 }
 
 export function BreakdownPage({ workspace }: { workspace: Workspace }) {
-  return <StorePage workspace={workspace} title="تفکیک فروش">{(path) => <View path={path} />}</StorePage>;
+  return <StorePage workspace={workspace} title="تفکیک فروش">{(path) => <View workspace={workspace} path={path} />}</StorePage>;
 }

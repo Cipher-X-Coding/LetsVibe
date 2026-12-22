@@ -106,7 +106,8 @@ export function StorePage({ workspace, title, children }: {
   const { data, error } = useLoad(load);
   const [selected, setSelected] = useState(chosen.store);
   const all = selected === 'all' && (data?.length ?? 0) > 1;
-  const id = all ? 'all' : (data?.find((s) => s.id === selected) ?? data?.[0])?.id;
+  const store = data?.find((s) => s.id === selected) ?? data?.[0];
+  const id = all ? 'all' : store?.id;
   return (
     <>
       <div className="row">
@@ -118,6 +119,7 @@ export function StorePage({ workspace, title, children }: {
           </select>
         )}
       </div>
+      <p className="print-only">{all ? 'همهٔ فروشگاه‌ها' : store?.name}</p>
       <Status error={error} loading={!data} />
       {data?.length === 0 && (
         <div className="card empty">

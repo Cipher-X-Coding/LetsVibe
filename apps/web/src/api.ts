@@ -27,7 +27,7 @@ export const SECTION_LABELS: Record<Section, string> = {
   time: 'تحلیل زمانی',
   export: 'خروجی گزارش',
 };
-export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[] }
+export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[]; hideAmounts: boolean }
 export interface Me {
   authDisabled: boolean;
   user: { id: string; name: string; email: string | null; mobile: string | null };
@@ -57,7 +57,7 @@ interface Period { from: string; to: string }
 
 export type Dimension = 'product' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
 export interface BreakdownRow {
-  key: string; name: string; amount: number; quantity: number; previousAmount: number; share: number; sales?: number;
+  key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number;
   children?: BreakdownRow[];
 }
 export interface Breakdown extends Money {
@@ -65,7 +65,7 @@ export interface Breakdown extends Money {
 }
 export interface Heatmap extends Money { period: Period; cells: { orders: number; sales: number }[][] }
 
-interface Figures { netSales: number; orders: number; daily: number }
+interface Figures { netSales: number; orders: number; days: number; daily: number }
 export interface Occasion {
   id?: string; key: string; year?: number; name: string; lunar: boolean; corrected: boolean;
   from: string; to: string; days: number; elapsed: number; running: boolean;

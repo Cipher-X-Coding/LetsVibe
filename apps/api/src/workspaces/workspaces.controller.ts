@@ -19,6 +19,7 @@ const grant = z.object({
   sections: z.array(z.enum(SECTIONS)).min(1, 'حداقل یک بخش را انتخاب کنید')
     .transform((s) => [...new Set(s)]),
   allStores: z.boolean(),
+  hideAmounts: z.boolean().default(false),
   storeIds: z.array(v.uuid).max(500).default([]).transform((s) => [...new Set(s)]),
 });
 const token = z.object({ token: z.string().min(20).max(100) });
@@ -36,7 +37,7 @@ export class WorkspacesController {
     const granted = await this.db.select().from(memberStores).where(eq(memberStores.workspaceId, wid));
     return rows.map(({ member, user: u }) => ({
       userId: u.id, name: u.name, contact: u.email ?? u.mobile,
-      sections: member.sections, allStores: member.allStores,
+      sections: member.sections, allStores: member.allStores, hideAmounts: member.hideAmounts,
       storeIds: granted.filter((g) => g.userId === u.id).map((g) => g.storeId),
     }));
   }
@@ -51,7 +52,7 @@ export class WorkspacesController {
     await this.requireStores(wid, input.storeIds);
     await this.db.transaction(async (tx) => {
       const found = await tx.update(members)
-        .set({ sections: input.sections, allStores: input.allStores })
+        .set({ sections: input.sections, allStores: input.allStores, hideAmounts: input.hideAmounts })
         .where(and(eq(members.workspaceId, wid), eq(members.userId, uid))).returning();
       if (!found.length) throw new NotFoundException('پیدا نشد');
       await tx.delete(memberStores).where(and(eq(memberStores.workspaceId, wid), eq(memberStores.userId, uid)));
@@ -88,7 +89,7 @@ export class WorkspacesController {
     const raw = newToken();
     await this.db.insert(invites).values({
       workspaceId: wid, tokenHash: sha256(raw), label: input.label,
-      sections: input.sections, allStores: input.allStores,
+      sections: input.sections, allStores: input.allStores, hideAmounts: input.hideAmounts,
       storeIds: input.allStores ? [] : input.storeIds,
       expiresAt: new Date(Date.now() + INVITE_TTL_MS),
     });
@@ -126,7 +127,7 @@ export class WorkspacesController {
       // Throwing rolls back, so the link stays usable for the intended person.
       if (workspace!.ownerId === user.id) throw new ConflictException('شما مالک این فضای کاری هستید');
       const added = await tx.insert(members)
-        .values({ workspaceId: wid, userId: user.id, sections: invite.sections, allStores: invite.allStores })
+        .values({ workspaceId: wid, userId: user.id, sections: invite.sections, allStores: invite.allStores, hideAmounts: invite.hideAmounts })
         .onConflictDoNothing().returning();
       if (!added.length) throw new ConflictException('شما قبلاً عضو این فضای کاری هستید');
       if (invite.storeIds.length) {
