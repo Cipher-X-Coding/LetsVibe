@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api';
 import { InstallButton } from '../install';
-import { Field, Form, Logo, Status, ThemeToggle, useLoad } from '../ui';
+import { Field, Form, Glide, Logo, Status, ThemeToggle, useLoad } from '../ui';
 import { MobileCode } from './MobileCode';
 
 interface Options { signup: boolean; first: boolean; sms: boolean }
@@ -33,10 +33,10 @@ export function Auth({ onDone, note, invite, onJoined }: {
         {options && (
           <>
             {options.sms && (
-              <div className="tabs">
+              <Glide className="tabs">
                 <button type="button" aria-pressed={method === 'email'} onClick={() => setMethod('email')}>ایمیل</button>
                 <button type="button" aria-pressed={method === 'mobile'} onClick={() => setMethod('mobile')}>موبایل</button>
-              </div>
+              </Glide>
             )}
             {method === 'mobile' ? (
               <MobileCode requestPath="auth/otp/request" verifyPath="auth/otp/verify" submit="ورود" onDone={onDone} />

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ravand (روند)
  * Description: ارسال سفارش‌های ووکامرس به داشبورد گزارش و تحلیل فروش «روند».
- * Version: 0.3.0
+ * Version: 0.4.0
  * Requires at least: 7.0
  * Requires PHP: 8.1
  * Requires Plugins: woocommerce

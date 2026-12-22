@@ -17,7 +17,7 @@ import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
 import { Icon, type IconName } from './icons';
 import { InstallButton } from './install';
-import { applyTheme, Logo, Popover, ThemeToggle } from './ui';
+import { applyTheme, Glide, Logo, Popover, Select, ThemeToggle } from './ui';
 
 let saved: string | null = null;
 try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked in an iframe */ }
@@ -72,9 +72,8 @@ function App() {
     <NavLink key={to} to={to} end={to === '/'} onClick={onClick}><Icon name={icon} /><span>{label}</span></NavLink>
   ));
   const chooser = me.workspaces.length > 1 && (
-    <select aria-label="فضای کاری" value={workspace.id} onChange={(e) => setSelected(e.target.value)}>
-      {me.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-    </select>
+    <Select label="فضای کاری" value={workspace.id} onChange={setSelected}
+      options={me.workspaces.map((w) => [w.id, w.name] as const)} />
   );
   const session = (
     <>
@@ -93,11 +92,11 @@ function App() {
       <aside>
         <Logo />
         {chooser}
-        <nav aria-label="بخش‌ها">
+        <Glide as="nav" aria-label="بخش‌ها">
           {links(reports)}
           {manage.length > 0 && <span className="heading">مدیریت</span>}
           {links(manage)}
-        </nav>
+        </Glide>
         <div className="bottom">
           <span className="who"><b>{me.user.name}</b><span className="muted">{workspace.name}</span></span>
           <InstallButton />
@@ -116,6 +115,7 @@ function App() {
         </Popover>
       </nav>
       <main key={workspace.id}>
+        <div className="page" key={location.pathname}>
         <Routes>
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
@@ -128,6 +128,7 @@ function App() {
           {!me.authDisabled && <Route path="/account" element={<Account me={me} reload={reload} />} />}
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
+        </div>
       </main>
     </div>
   );

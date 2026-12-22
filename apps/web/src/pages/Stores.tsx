@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, type Store, type Workspace } from '../api';
+import { ask } from '../ask';
 import { Icon } from '../icons';
 import { Section, Status, useLoad } from '../ui';
 import { CombinedSettings, StoreSettings } from './StoreSettings';
@@ -14,7 +15,7 @@ function ConnectCard({ workspace }: { workspace: Workspace }) {
   return (
     <div className="card">
       <h2>اتصال فروشگاه تازه</h2>
-      <ol>
+      <ol className="steps">
         <li><a href="/ravand-plugin.zip" download>افزونهٔ روند را دانلود کنید</a> و در وردپرس از «افزونه‌ها ← افزودن ← بارگذاری» نصب و فعال کنید.</li>
         <li>در وردپرس به «ووکامرس ← روند» بروید.</li>
         <li>نشانی و کد زیر را وارد کنید.</li>
@@ -141,11 +142,14 @@ export function StorePageSettings({ workspace }: { workspace: Workspace }) {
             <div className="row start">
               {store.connected && (
                 <button type="button" onClick={async () => {
-                  if (confirm('اتصال قطع شود؟ داده‌های دریافت‌شده باقی می‌ماند.') && await run(() => api(`${path}/disconnect`, 'POST'))) await reload();
+                  if (await ask({ title: 'اتصال قطع شود؟', text: 'داده‌های دریافت‌شده باقی می‌ماند.', yes: 'قطع اتصال' }) !== null && await run(() => api(`${path}/disconnect`, 'POST'))) await reload();
                 }}>قطع اتصال</button>
               )}
               <button type="button" className="danger" onClick={async () => {
-                const confirmName = prompt(`همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود. برای تأیید، نام آن را بنویسید:\n${store.name}`);
+                const confirmName = await ask({
+                  title: `حذف «${store.name}»`, text: 'همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود.',
+                  input: 'برای تأیید، نام فروشگاه را بنویسید', yes: 'حذف برای همیشه', danger: true,
+                });
                 if (confirmName !== null && await run(() => api(path, 'DELETE', { confirmName }))) navigate('/stores');
               }}>حذف فروشگاه و داده‌ها</button>
             </div>

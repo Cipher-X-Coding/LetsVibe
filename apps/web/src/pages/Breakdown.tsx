@@ -2,8 +2,9 @@ import { useCallback, useLayoutEffect, useRef, useState, Fragment } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
 import { ExportBar } from '../Export';
+import { Icon } from '../icons';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Status, useNarrow } from '../ui';
+import { Glide, Select, Status, useNarrow } from '../ui';
 
 const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: string }> = {
   product: { label: 'محصول', amount: 'فروش خالص', quantity: 'تعداد' },
@@ -95,7 +96,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const label = (r: BreakdownRow) => {
     if (openable(r)) return <button type="button" className="sort">{r.name} <span className="muted count">{number(r.children!.length)} متغیر ‹</span></button>;
     if (!r.children || by === 'product') return <span>{r.name}</span>;
-    return <button type="button" className="sort" aria-expanded={open.includes(r.key)} onClick={() => toggle(r.key)}>{open.includes(r.key) ? '▾' : '◂'} {r.name}</button>;
+    return <button type="button" className="sort expand" aria-expanded={open.includes(r.key)} onClick={() => toggle(r.key)}><Icon name="chevron" size={14} /> {r.name}</button>;
   };
   const item = (r: BreakdownRow) => (
     <>
@@ -140,11 +141,11 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       <PeriodControls period={period} data={data} actions={ready && shown && (
         <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
       )} />
-      <div className="pills" role="group" aria-label="تفکیک بر اساس">
+      <Glide className="pills" role="group" aria-label="تفکیک بر اساس">
         {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
           <button type="button" key={d} aria-pressed={by === d} onClick={() => { if (focus) setParams({}, { replace: true }); setBy(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{DIMENSIONS[d].label}</button>
         ))}
-      </div>
+      </Glide>
       <Status error={error} loading={ready && !shown} />
       {ready && shown && (
         <>
@@ -164,9 +165,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
                   onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }} />
               )}
               {narrow && (
-                <select className="narrow" aria-label="مرتب‌سازی" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                  {sorts.map(([key, text]) => <option key={key} value={key}>مرتب: {text}</option>)}
-                </select>
+                <Select label="مرتب‌سازی" prefix="مرتب: " value={sort} options={sorts} onChange={setSort} />
               )}
             </div>
           )}

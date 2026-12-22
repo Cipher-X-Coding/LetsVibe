@@ -86,6 +86,12 @@ try {
   assert.equal(store.import_done, 2);
   step('connect and import history');
 
+  const page = () => php('ob_start(); Ravand_Admin::render(); echo ob_get_clean();');
+  assert.match(page(), /class="rv-badge on"/);
+  assert.match(page(), /data-confirm=/);
+  assert.match(page(), /<select name="range"/);
+  step('settings screen renders');
+
   php(`wc_get_order(${second})->update_status("completed");`);
   php(`wc_create_refund(["order_id" => ${first}, "amount" => "50000"]);`);
   flush();

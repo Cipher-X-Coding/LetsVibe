@@ -4,7 +4,7 @@ import { api, currencyName, type Report, type Metrics, type Workspace } from '..
 import { Chart } from '../Chart';
 import { ExportBar } from '../Export';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Status } from '../ui';
+import { Counting, Select, Status } from '../ui';
 
 const UNITS = { '': 'خودکار', day: 'روزانه', week: 'هفتگی', month: 'ماهانه', year: 'سالانه' };
 
@@ -70,7 +70,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
   const show = (key: Key, v: number) => (COUNTS.includes(key) ? number(v) : `${amount(v)} ${money}`);
   const lower = (key: Key) => key === 'refunds' || key === 'discount';
   const value = (key: Key) => (
-    <>{amount(data.totals[key])}{!COUNTS.includes(key) && <small> {money}</small>}</>
+    <><Counting value={data.totals[key]} format={amount} />{!COUNTS.includes(key) && <small> {money}</small>}</>
   );
 
   return (
@@ -96,7 +96,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
               {data.paymentGroups.map((g) => (
                 <li key={g.key}>
                   <span className="muted">{g.name}</span>
-                  <b>{hide ? number(g.quantity) : <>{amount(g.amount!)} <small>{money}</small></>}</b>
+                  <b>{hide ? <Counting value={g.quantity} format={number} /> : <><Counting value={g.amount!} format={amount} /> <small>{money}</small></>}</b>
                   <span className="versus">
                     <Change now={hide ? g.quantity : g.amount!} before={hide ? g.previousQuantity : g.previousAmount!} />
                     <span className="muted">
@@ -161,12 +161,10 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
       {ready && data && (
         <>
           <Indicators data={data} hide={workspace.hideAmounts} controls={data.period.from !== data.period.to && (
-            <select className="narrow no-print" aria-label="واحد زمان" value={chosenUnit} onChange={(e) => {
-              setUnit(e.target.value as keyof typeof UNITS);
+            <Select label="واحد زمان" className="no-print" value={chosenUnit} options={Object.entries(UNITS) as [keyof typeof UNITS | '', string][]} onChange={(v) => {
+              setUnit(v);
               setUnitFor(`${preset}${from}${to}`);
-            }}>
-              {Object.entries(UNITS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            }} />
           )} />
           {all && <Stores data={data} hide={workspace.hideAmounts} />}
         </>

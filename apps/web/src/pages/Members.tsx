@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api, SECTION_LABELS, type Section, type Store, type Workspace } from '../api';
+import { ask } from '../ask';
 import { Field, Form, Status, useLoad } from '../ui';
 
 interface Grant { sections: Section[]; allStores: boolean; storeIds: string[]; hideAmounts: boolean }
@@ -81,7 +82,7 @@ function MemberCard({ member, stores, path, reload, isAdmin }: {
             {grant ? 'بستن' : 'ویرایش دسترسی'}
           </button>
           <button type="button" className="ghost danger" onClick={async () => {
-            if (!confirm(`دسترسی «${member.name}» حذف شود؟`)) return;
+            if (await ask({ title: `دسترسی «${member.name}» حذف شود؟`, yes: 'حذف دسترسی', danger: true }) === null) return;
             await api(`${path}/members/${member.userId}`, 'DELETE');
             await reload();
           }}>حذف</button>
