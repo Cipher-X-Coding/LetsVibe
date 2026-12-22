@@ -12,7 +12,7 @@ import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
 import { Reset } from './pages/Reset';
 import { ServerPage } from './pages/Server';
-import { Stores } from './pages/Stores';
+import { Stores, StorePageSettings } from './pages/Stores';
 import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
 import { Icon, type IconName } from './icons';
@@ -118,6 +118,7 @@ function App() {
           {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
+          {workspace.role === 'owner' && <Route path="/stores/:sid" element={<StorePageSettings workspace={workspace} />} />}
           {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} isAdmin={me.isAdmin} />} />}
           {me.isAdmin && <Route path="/server" element={<ServerPage />} />}
           {!me.authDisabled && <Route path="/account" element={<Account me={me} reload={reload} />} />}

@@ -120,7 +120,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             )}
           </div>
           {by === 'payment' && workspace.role === 'owner' && (
-            <p className="muted no-print">برای جمع‌کردن چند درگاه زیر یک نام (مثلاً «آنلاین»)، در <Link to="/stores">فروشگاه‌ها</Link> «تنظیمات گزارش» را باز کنید.</p>
+            <p className="muted no-print">برای جمع‌کردن چند درگاه زیر یک نام (مثلاً «آنلاین»)، از <Link to="/stores">فروشگاه‌ها</Link> وارد «تنظیمات فروشگاه» شوید.</p>
           )}
           {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است.</p>}
           {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}

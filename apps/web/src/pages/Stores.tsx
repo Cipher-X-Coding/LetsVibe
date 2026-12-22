@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 import { api, type Store, type Workspace } from '../api';
+import { Icon } from '../icons';
 import { Status, useLoad } from '../ui';
-import { CombinedSettings, StoreSettings } from './StoreSettings';
+import { CombinedSettings, Section, StoreSettings } from './StoreSettings';
 
 const number = (n: number) => n.toLocaleString('fa-IR');
 const dateTime = (v: string) => new Date(v).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -11,7 +13,7 @@ function ConnectCard({ workspace }: { workspace: Workspace }) {
   const [error, setError] = useState('');
   return (
     <div className="card">
-      <h2>اتصال فروشگاه</h2>
+      <h2>اتصال فروشگاه تازه</h2>
       <ol>
         <li><a href="/ravand-plugin.zip" download>افزونهٔ روند را دانلود کنید</a> و در وردپرس از «افزونه‌ها ← افزودن ← بارگذاری» نصب و فعال کنید.</li>
         <li>در وردپرس به «ووکامرس ← روند» بروید.</li>
@@ -38,56 +40,32 @@ function ConnectCard({ workspace }: { workspace: Workspace }) {
   );
 }
 
-function StoreCard({ store, workspace, reload }: { store: Store; workspace: Workspace; reload: () => Promise<void> }) {
-  const path = `workspaces/${workspace.id}/stores/${store.id}`;
-  const [error, setError] = useState('');
-  const [settings, setSettings] = useState(false);
-  async function run(action: () => Promise<unknown>) {
-    try {
-      await action();
-      setError('');
-      await reload();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+const status = (store: Store) => <span className={store.connected ? 'badge on' : 'badge'}>{store.connected ? '● متصل' : '○ قطع'}</span>;
+
+function StoreCard({ store, owner }: { store: Store; owner: boolean }) {
   const importing = store.connected && store.importDone < store.importTotal;
   return (
-    <div className="card">
-      <div className="row">
-        <span><b>{store.name}</b> <span className="muted" dir="ltr">{store.url}</span></span>
-        <span className={store.connected ? 'badge on' : 'badge'}>{store.connected ? 'متصل' : 'قطع'}</span>
+    <div className="card store">
+      <div className="store-head">
+        <span className="avatar" aria-hidden="true"><Icon name="stores" size={22} /></span>
+        <span className="title">
+          <b>{store.name}</b>
+          <span className="muted" dir="ltr">{store.url}</span>
+        </span>
+        {status(store)}
       </div>
-      <p className="muted">
-        {number(store.orderCount)} سفارش
-        {store.pending > 0 && ` · ${number(store.pending)} در صف`}
-        {' · '}آخرین دریافت: {store.lastSyncAt ? dateTime(store.lastSyncAt) : 'هنوز چیزی دریافت نشده'}
-        {' · '}مشخصات مشتری: {store.piiEnabled ? 'ارسال می‌شود' : 'ارسال نمی‌شود'}
-      </p>
+      <dl className="stats">
+        <div><dt>سفارش‌ها</dt><dd>{number(store.orderCount)}{store.pending > 0 && <small> · {number(store.pending)} در صف</small>}</dd></div>
+        <div><dt>آخرین دریافت</dt><dd>{store.lastSyncAt ? dateTime(store.lastSyncAt) : 'هنوز هیچ'}</dd></div>
+        <div><dt>مشخصات مشتری</dt><dd>{store.piiEnabled ? 'ارسال می‌شود' : 'ارسال نمی‌شود'}</dd></div>
+      </dl>
       {importing && (
         <label className="field">
           <span>انتقال سفارش‌های قبلی: {number(store.importDone)} از {number(store.importTotal)}</span>
           <progress value={store.importDone} max={store.importTotal} />
         </label>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
-      {workspace.role === 'owner' && (
-        <div>
-          <button type="button" className="ghost" aria-expanded={settings} onClick={() => setSettings(!settings)}>تنظیمات گزارش</button>
-          {store.connected && (
-            <button type="button" className="ghost" onClick={() => {
-              if (confirm('اتصال قطع شود؟ داده‌های دریافت‌شده باقی می‌ماند.')) {
-                void run(() => api(`${path}/disconnect`, 'POST'));
-              }
-            }}>قطع اتصال</button>
-          )}
-          <button type="button" className="ghost danger" onClick={() => {
-            const confirmName = prompt(`همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود. برای تأیید، نام آن را بنویسید:\n${store.name}`);
-            if (confirmName !== null) void run(() => api(path, 'DELETE', { confirmName }));
-          }}>حذف فروشگاه و داده‌ها</button>
-          {settings && <StoreSettings path={path} />}
-        </div>
-      )}
+      {owner && <Link className="button" to={`/stores/${store.id}`}>تنظیمات فروشگاه</Link>}
     </div>
   );
 }
@@ -95,20 +73,85 @@ function StoreCard({ store, workspace, reload }: { store: Store; workspace: Work
 export function Stores({ workspace }: { workspace: Workspace }) {
   const load = useCallback(() => api<Store[]>(`workspaces/${workspace.id}/stores`), [workspace.id]);
   const { data, error, reload } = useLoad(load);
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => void reload(), 10_000);
     return () => clearInterval(timer);
   }, [reload]);
+  const owner = workspace.role === 'owner';
+  const none = data?.length === 0;
   return (
     <>
-      <h1>فروشگاه‌ها</h1>
+      <div className="row head">
+        <h1>فروشگاه‌ها</h1>
+        {owner && data && !none && (
+          <button type="button" className={adding ? '' : 'primary'} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            {adding ? 'بستن' : '+ اتصال فروشگاه'}
+          </button>
+        )}
+      </div>
       <Status error={error} loading={!data} />
-      {data?.map((s) => <StoreCard key={s.id} store={s} workspace={workspace} reload={reload} />)}
-      {data?.length === 0 && workspace.role !== 'owner' && (
+      {owner && (adding || none) && <ConnectCard workspace={workspace} />}
+      <div className="stores">
+        {data?.map((s) => <StoreCard key={s.id} store={s} owner={owner} />)}
+      </div>
+      {none && !owner && (
         <div className="card empty"><p className="muted">هنوز فروشگاهی در دسترس شما نیست.</p></div>
       )}
-      {workspace.role === 'owner' && data && data.length > 1 && <CombinedSettings workspace={workspace} />}
-      {workspace.role === 'owner' && <ConnectCard workspace={workspace} />}
+      {owner && data && data.length > 1 && <CombinedSettings workspace={workspace} />}
+    </>
+  );
+}
+
+/** One store: its report settings, then the actions that are hard to undo. */
+export function StorePageSettings({ workspace }: { workspace: Workspace }) {
+  const { sid } = useParams();
+  const navigate = useNavigate();
+  const load = useCallback(() => api<Store[]>(`workspaces/${workspace.id}/stores`), [workspace.id]);
+  const { data, error, reload } = useLoad(load);
+  const [failed, setFailed] = useState('');
+  const path = `workspaces/${workspace.id}/stores/${sid}`;
+  const store = data?.find((s) => s.id === sid);
+
+  async function run(action: () => Promise<unknown>) {
+    try {
+      await action();
+      setFailed('');
+      return true;
+    } catch (e) {
+      setFailed((e as Error).message);
+      return false;
+    }
+  }
+
+  return (
+    <>
+      <Link className="back" to="/stores">→ فروشگاه‌ها</Link>
+      <Status error={error} loading={!data} />
+      {data && !store && <p className="muted">این فروشگاه پیدا نشد.</p>}
+      {store && (
+        <>
+          <div className="row head">
+            <h1>{store.name}</h1>
+            {status(store)}
+          </div>
+          <StoreSettings path={path} />
+          <Section title="اتصال و داده‌ها" hint="قطع اتصال، دریافت داده‌های تازه را متوقف می‌کند. حذف فروشگاه برگشت ندارد.">
+            {failed && <p className="error" role="alert">{failed}</p>}
+            <div className="row start">
+              {store.connected && (
+                <button type="button" onClick={async () => {
+                  if (confirm('اتصال قطع شود؟ داده‌های دریافت‌شده باقی می‌ماند.') && await run(() => api(`${path}/disconnect`, 'POST'))) await reload();
+                }}>قطع اتصال</button>
+              )}
+              <button type="button" className="danger" onClick={async () => {
+                const confirmName = prompt(`همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود. برای تأیید، نام آن را بنویسید:\n${store.name}`);
+                if (confirmName !== null && await run(() => api(path, 'DELETE', { confirmName }))) navigate('/stores');
+              }}>حذف فروشگاه و داده‌ها</button>
+            </div>
+          </Section>
+        </>
+      )}
     </>
   );
 }
