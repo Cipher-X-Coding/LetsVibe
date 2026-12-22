@@ -4,5 +4,7 @@
 # sudo sh deploy/admin.sh sms-test <mobile> — send a test code (after deploy/sms.sh)
 set -eu
 cd "$(dirname "$0")"
-ip=$(sed -n 's/^SERVER_IP=//p' .env)
-docker exec -e SERVER_IP="$ip" ravand-api-1 node apps/api/dist/src/cli.js "$@" < /dev/null
+host=$(sed -n 's/^DOMAIN=//p' .env)
+[ -n "$host" ] || host=$(sed -n 's/^SERVER_IP=//p' .env)
+# The reset link is printed with this address.
+docker exec -e SERVER_IP="$host" ravand-api-1 node apps/api/dist/src/cli.js "$@" < /dev/null

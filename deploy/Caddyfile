@@ -3,9 +3,7 @@
 	default_sni {$SERVER_IP}
 }
 
-https://{$SERVER_IP} {
-	import /etc/caddy/tls/{$TLS_MODE:ip}.caddy
-
+(ravand) {
 	handle /api/* {
 		reverse_proxy api:3001
 	}
@@ -24,3 +22,11 @@ https://{$SERVER_IP} {
 		file_server
 	}
 }
+
+https://{$SERVER_IP} {
+	import /etc/caddy/tls/{$TLS_MODE:ip}.caddy
+	import ravand
+}
+
+# A domain of your own, added by deploy/domain.sh.
+import /etc/caddy/domain/{$DOMAIN_MODE:off}.caddy
