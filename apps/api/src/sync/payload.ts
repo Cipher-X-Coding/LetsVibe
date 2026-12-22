@@ -1,0 +1,56 @@
+import { z } from 'zod';
+
+const amount = z.number().finite().min(-1e15).max(1e15);
+const id = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const text = (max = 200) => z.string().max(max);
+const date = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
+
+export const siteUrl = z.url({ protocol: /^https?$/ }).max(300).transform((v) => v.replace(/\/+$/, '').toLowerCase());
+
+export const storeInfo = z.object({
+  name: text().min(1),
+  currency: text(10).min(1),
+  timezone: text(60).min(1),
+  piiEnabled: z.boolean(),
+});
+
+const order = z.object({
+  id,
+  number: text(60),
+  status: text(60),
+  currency: text(10),
+  total: amount,
+  totalTax: amount,
+  shippingTotal: amount,
+  shippingTax: amount,
+  discountTotal: amount,
+  feeTotal: amount,
+  paymentMethod: text(),
+  shippingMethod: text(400),
+  province: text(),
+  city: text(),
+  customerKey: text(100),
+  customer: z.object({ name: text(300), mobile: text(60), email: text(300), address: text(1000) }).nullable(),
+  coupons: z.array(z.object({ code: text(), discount: amount })).max(100),
+  createdAt: date,
+  paidAt: date.nullable(),
+  items: z.array(z.object({
+    id, productId: id, variationId: id, name: text(500), productName: text(500).default(''), quantity: amount, total: amount, tax: amount,
+    categories: z.array(z.object({ id, name: text() })).max(100),
+  })).max(2000),
+  refunds: z.array(z.object({
+    id, createdAt: date, total: amount, tax: amount, shipping: amount,
+    items: z.array(z.object({ productId: id, variationId: id, quantity: amount, total: amount, tax: amount })).max(2000),
+  })).max(500),
+});
+
+export const syncBody = z.object({
+  store: storeInfo,
+  snapshotAt: id,
+  orders: z.array(order).max(100),
+  deleted: z.array(id).max(500),
+  pending: id.max(10_000_000),
+  importTotal: id.max(10_000_000),
+  importDone: id.max(10_000_000),
+});
+export type SyncBody = z.output<typeof syncBody>;

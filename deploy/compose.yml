@@ -1,0 +1,70 @@
+name: ravand
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ravand
+      POSTGRES_DB: ravand
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/setup.sh}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, ravand]
+      interval: 5s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://ravand:${POSTGRES_PASSWORD}@db:5432/ravand
+      APP_SECRET: ${APP_SECRET:?run deploy/setup.sh}
+      BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    entrypoint: [sh, /backup.sh]
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+    restart: unless-stopped
+    ports: ['80:80', '443:443']
+    environment:
+      SERVER_IP: ${SERVER_IP:?run deploy/setup.sh}
+      TLS_MODE: ${TLS_MODE:-ip}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+
+volumes:
+  db:
+  backups:
+  caddy_data:
+  caddy_config:

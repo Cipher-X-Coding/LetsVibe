@@ -1,0 +1,11 @@
+.ravand-date { position: relative; display: inline-block; vertical-align: top; }
+.ravand-date > .button { min-width: 12rem; }
+.ravand-calendar { position: absolute; z-index: 100; top: 100%; right: 0; width: 18rem; margin-top: 4px; padding: 8px; background: #fff; border: 1px solid #c3c4c7; border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .15); }
+.ravand-calendar[hidden] { display: none; }
+.ravand-head { display: flex; gap: 4px; justify-content: space-between; margin-bottom: 8px; }
+.ravand-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.ravand-grid > span { padding: 4px 0; color: #646970; }
+.ravand-day { padding: 6px 0; border: 0; border-radius: 3px; background: none; cursor: pointer; }
+.ravand-day:hover:enabled, .ravand-day:focus-visible { background: #e0e7ff; }
+.ravand-day[aria-pressed="true"] { background: #4f46e5; color: #fff; }
+.ravand-day:disabled { color: #c3c4c7; cursor: default; }

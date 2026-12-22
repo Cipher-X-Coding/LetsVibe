@@ -1,0 +1,18 @@
+{
+  "name": "ravand",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run plugin:zip && npm run build -w apps/api && npm run build -w apps/web",
+    "test": "npm run test -w apps/api && node --test plugin/tests/*.test.mjs",
+    "dev:db": "node scripts/dev-db.mjs",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run plugin:zip && npm run dev -w apps/web",
+    "plugin:zip": "python3 scripts/build-plugin.py"
+  }
+}

@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  wordpress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        hpos: ['yes', 'no']
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: wp }
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-retries=20
+    env:
+      WP_PATH: /tmp/wordpress
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: 'mysqli, mbstring, intl', tools: wp-cli }
+      - run: npm ci && npm run build
+      - name: Install WordPress and WooCommerce
+        run: |
+          wp core download --path="$WP_PATH"
+          wp config create --path="$WP_PATH" --dbname=wp --dbuser=root --dbpass=root --dbhost=127.0.0.1
+          wp core install --path="$WP_PATH" --url=http://store.test --title="فروشگاه آزمایشی" \
+            --admin_user=admin --admin_password=admin-password --admin_email=admin@example.com --skip-email
+          wp plugin install woocommerce --activate --path="$WP_PATH"
+          wp option update woocommerce_currency IRT --path="$WP_PATH"
+          if [ "${{ matrix.hpos }}" = yes ]; then wp wc hpos enable --path="$WP_PATH";
+          else wp wc hpos disable --path="$WP_PATH"; fi
+          cp -r plugin/ravand "$WP_PATH/wp-content/plugins/"
+          # `wp plugin activate` exits silently here (bundled plugins too), so activate through the WordPress API and verify.
+          wp eval 'require_once ABSPATH."wp-admin/includes/plugin.php"; $r = activate_plugin("ravand/ravand.php"); if (is_wp_error($r)) { echo $r->get_error_message(); exit(1); }' --path="$WP_PATH"
+          wp plugin is-active ravand --path="$WP_PATH"
+      - name: End-to-end sync
+        run: |
+          npm run dev:db &
+          for i in $(seq 60); do (echo > /dev/tcp/127.0.0.1/5433) 2>/dev/null && break; sleep 1; done
+          sleep 3
+          # The tail of a failed run is also published as an annotation, readable through the API.
+          if ! node e2e/wordpress.mjs > /tmp/e2e.log 2>&1; then
+            cat /tmp/e2e.log
+            summary=$( { grep -v 'Nest\]' /tmp/e2e.log | grep -E '✔|rror|Warning|Fatal|assert|expected|actual|Command failed' | cut -c1-300 | head -c 2800; } | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=End-to-end failed::$summary"
+            exit 1
+          fi
+          cat /tmp/e2e.log
+
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { TLS_MODE: internal }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with Docker and use it over HTTPS
+        run: |
+          cat > /tmp/smoke.sh <<'EOF'
+          set -ex
+          sh deploy/setup.sh 127.0.0.1
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
+          curl -ksf https://127.0.0.1/api/health
+          curl -ksf https://127.0.0.1/stores | grep -q 'id="root"'
+          curl -ksf -o /tmp/plugin.zip https://127.0.0.1/ravand-plugin.zip
+          unzip -t /tmp/plugin.zip
+          post() { curl -ks -o /tmp/out -w '%{http_code}' -b /tmp/jar -c /tmp/jar -H 'x-ravand: 1' -H 'content-type: application/json' -d "$2" "https://127.0.0.1/api/$1"; }
+          test "$(post auth/register '{"name":"مالک","email":"a@example.com","password":"password123"}')" -lt 300 || { cat /tmp/out; exit 1; }
+          grep -i ravand /tmp/jar
+          curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          # Without a session the server must refuse: sign-in is on.
+          test "$(curl -ks -o /dev/null -w '%{http_code}' https://127.0.0.1/api/auth/me)" = 401
+          # Data survives an update.
+          sh deploy/setup.sh
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
+          curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          # Sign-up is closed once the first account exists.
+          test "$(post auth/register '{"name":"غریبه","email":"b@example.com","password":"password123"}')" = 403
+          curl -ksI https://127.0.0.1/ | grep -qi '^content-security-policy'
+          # The update took a backup first; the owner can download it.
+          name=$(curl -ksf -b /tmp/jar https://127.0.0.1/api/backups | grep -o 'ravand-[0-9-]*\.dump' | head -1)
+          curl -ksf -b /tmp/jar -o /tmp/backup.dump "https://127.0.0.1/api/backups/$name"
+          test -s /tmp/backup.dump
+          # Restoring brings back what the backup had and drops what came later.
+          wid=$(curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me | grep -o '"workspaces":\[{"id":"[^"]*' | cut -d'"' -f6)
+          test "$(post workspaces/$wid/invites '{"label":"later","sections":["overview"],"allStores":true}')" -lt 300
+          sh deploy/restore.sh /tmp/backup.dump
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
+          curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          test "$(curl -ksf -b /tmp/jar https://127.0.0.1/api/workspaces/$wid/invites)" = '[]'
+          # Password reset from the shell.
+          sh deploy/admin.sh users | grep -q a@example.com
+          token=$(sh deploy/admin.sh reset a@example.com | sed 's/.*#//')
+          test "$(post auth/reset "{\"token\":\"$token\",\"password\":\"password456\"}")" = 200
+          test "$(post auth/login '{"email":"a@example.com","password":"password456"}')" = 200
+          EOF
+          if ! bash /tmp/smoke.sh > /tmp/smoke.log 2>&1; then
+            cat /tmp/smoke.log
+            dc="docker compose -f deploy/compose.yml"
+            { grep '^+' /tmp/smoke.log | tail -6; $dc ps -a --format '{{.Service}} {{.Status}}';
+              $dc logs --tail=8 api db; $dc logs web | grep -E '"level":"(error|warn)"' | tail -4; } > /tmp/why.log 2>&1 || true
+            echo "::error title=End-to-end failed::$(cut -c1-250 /tmp/why.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
+          cat /tmp/smoke.log

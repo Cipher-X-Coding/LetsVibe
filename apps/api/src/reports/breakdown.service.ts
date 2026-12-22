@@ -1,0 +1,227 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { sql, type SQL } from 'drizzle-orm';
+import { DB, type Db } from '../db/db.js';
+import { isoDay } from './jalali.js';
+import type { Range } from './periods.js';
+import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
+
+export const DIMENSIONS = ['product', 'category', 'province', 'city', 'payment', 'shipping', 'coupon'] as const;
+export type Dimension = (typeof DIMENSIONS)[number];
+
+interface Figures {
+  /** Net product sales; money received for payment and shipping methods; discount for coupons. */
+  amount: number;
+  /** Items for products and categories, otherwise orders. */
+  quantity: number;
+  /** Coupons only: product sales of the orders that used the coupon. */
+  sales: number;
+}
+interface Row extends Figures { key: string; parent?: { key: string; name: string }; name: string; seen: number }
+
+/** Persian keyboards and Arabic ones type the same city differently. */
+const normalize = (text: string) => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+/** Rows are matched with and without the half-space, but shown as written. */
+const matching = (name: string) => name.replace(/[\s\u200c]+/g, ' ');
+const variationParent = (name: string) => name.replace(/ - [^-]*$/, '');
+
+@Injectable()
+export class BreakdownService {
+  constructor(@Inject(DB) private readonly db: Db, @Inject(ReportService) private readonly reports: ReportService) {}
+
+  async breakdown(list: ReportStore[], by: Dimension, query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+    const scope = await this.reports.scope(list, query, clock, unitOfAll);
+    const several = list.length > 1;
+    const collect = async (pick: 'range' | 'earlier') => {
+      const rows: Row[] = [];
+      let unallocated = 0;
+      let base = 0;
+      for (const s of scope.stores) {
+        const result = await this.rows(s.store, s.tz, s[pick], scope.currency, by, several);
+        rows.push(...result.rows);
+        unallocated += result.unallocated;
+        base += result.base;
+      }
+      return { rows, unallocated, base };
+    };
+    const [current, before] = [await collect('range'), await collect('earlier')];
+
+    const merge = (rows: Row[]) => {
+      const map = new Map<string, Row>();
+      for (const row of rows) {
+        const found = map.get(row.key);
+        if (!found) map.set(row.key, { ...row });
+        else {
+          found.amount += row.amount;
+          found.quantity += row.quantity;
+          found.sales += row.sales;
+          // The latest sale carries the current name.
+          if (row.seen > found.seen) Object.assign(found, { name: row.name, parent: row.parent, seen: row.seen });
+        }
+      }
+      return map;
+    };
+    const now = merge(current.rows);
+    const then = merge(before.rows);
+    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, sales: 0 });
+
+    const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
+    // Categories overlap, so their share is taken of all product sales rather than of their own sum.
+    const whole = by === 'category' ? current.base : [...now.values()].reduce((s, r) => s + r.amount, 0);
+    const output = (row: Row & { previous: number; previousQuantity: number }) => ({
+      key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
+      share: whole > 0 ? Math.round((row.amount / whole) * 1000) / 10 : 0,
+      sales: by === 'coupon' ? money(row.sales) : undefined,
+    });
+    const all = [...now.values()].map((r) => ({
+      ...r, previous: then.get(r.key)?.amount ?? 0, previousQuantity: then.get(r.key)?.quantity ?? 0,
+    }));
+    const byAmount = (a: { amount: number }, b: { amount: number }) => b.amount - a.amount;
+
+    let rows: (ReturnType<typeof output> & { children?: ReturnType<typeof output>[] })[];
+    if (by === 'product') {
+      const parents = new Map<string, typeof all>();
+      for (const row of all) parents.set(row.parent!.key, [...(parents.get(row.parent!.key) ?? []), row]);
+      rows = [...parents].map(([key, children]) => {
+        const latest = children.reduce((a, b) => (b.seen > a.seen ? b : a));
+        const total = children.reduce((t, c) => ({
+          ...t, amount: t.amount + c.amount, quantity: t.quantity + c.quantity, previous: t.previous + c.previous,
+          previousQuantity: t.previousQuantity + c.previousQuantity,
+        }), { ...latest, key, name: latest.parent!.name, amount: 0, quantity: 0, previous: 0, previousQuantity: 0 });
+        const variations = children.length > 1 || children[0]!.key !== key;
+        return { ...output(total), children: variations ? children.sort(byAmount).map(output) : undefined };
+      });
+    } else {
+      rows = all.map(output);
+    }
+
+    const { range, earlier } = scope.stores[0]!;
+    const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
+    return {
+      by,
+      currency: scope.currency,
+      shownCurrency: scope.shown,
+      currencies: scope.currencies,
+      period: describe(range),
+      comparedPeriod: describe(earlier),
+      rows: rows.sort(byAmount),
+      /** Refunds entered as a bare amount cannot be attributed to a product or category. */
+      unallocatedRefunds: money(current.unallocated),
+    };
+  }
+
+  private async query(statement: SQL) {
+    return (await this.db.execute<Record<string, string | number | null>>(statement)).rows;
+  }
+
+  private async rows(store: ReportStore, tz: SQL, range: Range, currency: string, by: Dimension, several: boolean) {
+    const { rial, saleTime, sold, refunded } = this.reports.counted(store, tz, range, currency);
+    const seen = sql`extract(epoch from max(${saleTime}))`;
+    const rows: Row[] = [];
+    let unallocated = 0;
+    let base = 0;
+    const push = (r: Partial<Row> & { key: string; name: string }) =>
+      rows.push({ amount: 0, quantity: 0, sales: 0, seen: 0, ...r });
+    // Products belong to one store; the same id in another store is another product.
+    const prefix = several ? `${store.id}:` : '';
+    const suffix = several ? ` — ${store.name}` : '';
+
+    if (by === 'product' || by === 'category') {
+      const [items, returns, totals] = await Promise.all([
+        this.query(by === 'product'
+          ? sql`select i.product_id as product, i.variation_id as variation, i.name, max(i.product_name) as parent,
+              sum(i.total * ${rial}) as amount, sum(i.quantity) as quantity, ${seen} as seen
+              from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+              where ${sold} group by 1, 2, 3`
+          : sql`select c->>'id' as id, c->>'name' as name, sum(i.total * ${rial}) as amount, sum(i.quantity) as quantity, ${seen} as seen
+              from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+              left join lateral jsonb_array_elements(i.categories) c on true
+              where ${sold} group by 1, 2`),
+        // Refunded lines, matched to the sold line of the same order for its names and categories.
+        this.query(sql`select i.product_id as product, i.variation_id as variation, i.name, i.product_name as parent,
+            i.categories, x.total * ${rial} as amount, x.quantity
+          from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
+          cross join lateral (select (e->>'productId')::bigint as product, (e->>'variationId')::bigint as variation,
+            sum((e->>'total')::numeric) as total, sum((e->>'quantity')::numeric) as quantity
+            from jsonb_array_elements(r.items) e group by 1, 2) x
+          left join lateral (select * from order_items i where i.store_id = r.store_id and i.order_id = r.order_id
+            and i.product_id = x.product and i.variation_id = x.variation limit 1) i on true
+          where ${refunded}`),
+        this.query(sql`select
+          (select coalesce(sum(i.total * ${rial}), 0) from orders o
+            join order_items i on i.store_id = o.store_id and i.order_id = o.order_id where ${sold}) as sales,
+          (select coalesce(sum((r.total - r.tax - r.shipping) * ${rial}), 0) from refunds r
+            join orders o on o.store_id = r.store_id and o.order_id = r.order_id where ${refunded}) as refunds`),
+      ]);
+      const product = (i: Record<string, unknown>) => {
+        const productId = Number(i.product ?? 0);
+        const variationId = Number(i.variation ?? 0);
+        const name = String(i.name ?? 'محصول نامشخص');
+        const parentName = String(i.parent || (variationId ? variationParent(name) : name));
+        // Deleted products lose their id, so their name is all that identifies them.
+        const parentKey = prefix + (productId || `name:${name}`);
+        return {
+          key: variationId ? `${parentKey}/${variationId}` : parentKey,
+          name: name + suffix,
+          parent: { key: parentKey, name: parentName + suffix },
+        };
+      };
+      const category = (c: { id?: unknown; name?: unknown } | undefined) => {
+        const name = c?.name ? normalize(String(c.name)) : 'بدون دسته';
+        return { key: matching(name), name };
+      };
+      for (const i of items) {
+        const figures = { amount: Number(i.amount), quantity: Number(i.quantity), seen: Number(i.seen) };
+        push({ ...(by === 'product' ? product(i) : category(i)), ...figures });
+      }
+      let attributed = 0;
+      for (const i of returns) {
+        const figures = { amount: -Number(i.amount), quantity: -Number(i.quantity) };
+        attributed += Number(i.amount);
+        if (by === 'product') push({ ...product(i), ...figures });
+        else {
+          const categories = (i.categories as { id: number; name: string }[] | null) ?? [];
+          for (const c of categories.length ? categories : [undefined]) push({ ...category(c), ...figures });
+        }
+      }
+      unallocated = Number(totals[0]!.refunds) - attributed;
+      base = Number(totals[0]!.sales) - Number(totals[0]!.refunds);
+    } else if (by === 'coupon') {
+      const used = await this.query(sql`select lower(c->>'code') as code, sum((c->>'discount')::numeric * ${rial}) as amount,
+          count(*) as quantity,
+          sum((select coalesce(sum(i.total), 0) from order_items i where i.store_id = o.store_id and i.order_id = o.order_id) * ${rial}) as sales
+        from orders o cross join lateral jsonb_array_elements(o.coupons) c where ${sold} group by 1`);
+      for (const c of used) {
+        push({ key: String(c.code), name: String(c.code), amount: Number(c.amount), quantity: Number(c.quantity), sales: Number(c.sales) });
+      }
+    } else {
+      const column = {
+        province: sql`o.province`, city: sql`o.province || '|' || o.city`,
+        payment: sql`o.payment_method`, shipping: sql`o.shipping_method`,
+      }[by];
+      // Gateways and shipping methods are about money received; places about product sales.
+      const money = by === 'payment' || by === 'shipping';
+      const [sales, returns] = await Promise.all([
+        this.query(sql`select ${column} as name, count(*) as quantity, sum(${money ? sql`o.total` : sql`
+              (select coalesce(sum(i.total), 0) from order_items i where i.store_id = o.store_id and i.order_id = o.order_id)`} * ${rial}) as amount
+          from orders o where ${sold} group by 1`),
+        this.query(sql`select ${column} as name, sum(${money ? sql`r.total` : sql`(r.total - r.tax - r.shipping)`} * ${rial}) as amount
+          from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
+          where ${refunded} group by 1`),
+      ]);
+      const label = (raw: string) => {
+        if (by !== 'city') return normalize(raw) || 'نامشخص';
+        const [province, city] = raw.split('|').map((part) => normalize(part));
+        return `${city || 'نامشخص'}${province ? ` (${province})` : ''}`;
+      };
+      for (const r of sales) {
+        const name = label(String(r.name));
+        push({ key: matching(name), name, amount: Number(r.amount), quantity: Number(r.quantity) });
+      }
+      for (const r of returns) {
+        const name = label(String(r.name));
+        push({ key: matching(name), name, amount: -Number(r.amount) });
+      }
+    }
+    return { rows, unallocated, base };
+  }
+}

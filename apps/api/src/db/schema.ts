@@ -1,0 +1,195 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid,
+} from 'drizzle-orm/pg-core';
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const time = (name: string) => timestamp(name, { withTimezone: true });
+const createdAt = () => time('created_at').notNull().defaultNow();
+
+export const users = pgTable('users', {
+  id: id(),
+  name: text('name').notNull(),
+  email: text('email').unique(),
+  mobile: text('mobile').unique(),
+  passwordHash: text('password_hash'),
+  createdAt: createdAt(),
+}, (t) => [check('users_identity', sql`${t.email} is not null or ${t.mobile} is not null`)]);
+
+export const sessions = pgTable('sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: time('expires_at').notNull(),
+});
+
+/** Single-use links that let someone choose a new password. */
+export const passwordResets = pgTable('password_resets', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: time('expires_at').notNull(),
+});
+
+export const otpCodes = pgTable('otp_codes', {
+  id: id(),
+  mobile: text('mobile').notNull(),
+  purpose: text('purpose', { enum: ['login', 'link'] }).notNull(),
+  codeHash: text('code_hash').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: time('expires_at').notNull(),
+  consumedAt: time('consumed_at'),
+  createdAt: createdAt(),
+}, (t) => [index('otp_codes_mobile').on(t.mobile, t.createdAt)]);
+
+export const workspaces = pgTable('workspaces', {
+  id: id(),
+  name: text('name').notNull(),
+  ownerId: uuid('owner_id').notNull().references(() => users.id),
+  /** Unit of the combined view of all stores. */
+  displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }).notNull().default('IRT'),
+  createdAt: createdAt(),
+});
+
+export const stores = pgTable('stores', {
+  id: id(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  /** Encrypted signing key of the plugin; null when disconnected. */
+  secret: text('secret'),
+  currency: text('currency').notNull().default('IRT'),
+  timezone: text('timezone').notNull().default('UTC'),
+  piiEnabled: boolean('pii_enabled').notNull().default(false),
+  /** Order statuses that count as a sale, and the Iranian unit to show; null follows the store. */
+  saleStatuses: text('sale_statuses').array().notNull().default(['processing', 'completed']),
+  displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
+  /** Orders still waiting in the plugin's queue, and the size of the history import. */
+  pending: integer('pending').notNull().default(0),
+  importTotal: integer('import_total').notNull().default(0),
+  importDone: integer('import_done').notNull().default(0),
+  lastSyncAt: time('last_sync_at'),
+  createdAt: createdAt(),
+}, (t) => [unique('stores_workspace_id').on(t.workspaceId, t.id), unique('stores_workspace_url').on(t.workspaceId, t.url)]);
+
+export const connectCodes = pgTable('connect_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  expiresAt: time('expires_at').notNull(),
+});
+
+const money = (name: string) => numeric(name, { precision: 20, scale: 4 }).notNull();
+const storeId = () => uuid('store_id').notNull().references(() => stores.id, { onDelete: 'cascade' });
+const externalId = (name: string) => bigint(name, { mode: 'number' }).notNull();
+
+export interface Customer { name: string; mobile: string; email: string; address: string }
+
+export const orders = pgTable('orders', {
+  storeId: storeId(),
+  orderId: externalId('order_id'),
+  /** When the plugin read the order. Older snapshots never overwrite newer ones. */
+  snapshotAt: bigint('snapshot_at', { mode: 'number' }).notNull(),
+  /** Deleted orders stay as tombstones so a late, older snapshot cannot revive them. */
+  deleted: boolean('deleted').notNull().default(false),
+  number: text('number').notNull(),
+  status: text('status').notNull(),
+  currency: text('currency').notNull(),
+  total: money('total'),
+  totalTax: money('total_tax'),
+  shippingTotal: money('shipping_total'),
+  shippingTax: money('shipping_tax'),
+  discountTotal: money('discount_total'),
+  feeTotal: money('fee_total'),
+  paymentMethod: text('payment_method').notNull(),
+  shippingMethod: text('shipping_method').notNull(),
+  province: text('province').notNull(),
+  city: text('city').notNull(),
+  customerKey: text('customer_key').notNull(),
+  customer: jsonb('customer').$type<Customer>(),
+  coupons: jsonb('coupons').$type<{ code: string; discount: number }[]>().notNull(),
+  createdAt: time('created_at').notNull(),
+  paidAt: time('paid_at'),
+}, (t) => [
+  primaryKey({ columns: [t.storeId, t.orderId] }),
+  index('orders_sale_date').on(t.storeId, sql`coalesce(${t.paidAt}, ${t.createdAt})`),
+]);
+
+export const orderItems = pgTable('order_items', {
+  storeId: uuid('store_id').notNull(),
+  orderId: externalId('order_id'),
+  itemId: externalId('item_id'),
+  productId: externalId('product_id'),
+  variationId: externalId('variation_id'),
+  name: text('name').notNull(),
+  /** Name of the parent product; empty for data sent by older plugin versions. */
+  productName: text('product_name').notNull().default(''),
+  quantity: numeric('quantity', { precision: 14, scale: 4 }).notNull(),
+  total: money('total'),
+  tax: money('tax'),
+  categories: jsonb('categories').$type<{ id: number; name: string }[]>().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.storeId, t.orderId, t.itemId] }),
+  foreignKey({ columns: [t.storeId, t.orderId], foreignColumns: [orders.storeId, orders.orderId] }).onDelete('cascade'),
+]);
+
+export const refunds = pgTable('refunds', {
+  storeId: uuid('store_id').notNull(),
+  orderId: externalId('order_id'),
+  refundId: externalId('refund_id'),
+  createdAt: time('created_at').notNull(),
+  total: money('total'),
+  tax: money('tax'),
+  shipping: money('shipping'),
+  items: jsonb('items').$type<{ productId: number; variationId: number; quantity: number; total: number; tax: number }[]>().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.storeId, t.refundId] }),
+  index('refunds_date').on(t.storeId, t.createdAt),
+  foreignKey({ columns: [t.storeId, t.orderId], foreignColumns: [orders.storeId, orders.orderId] }).onDelete('cascade'),
+]);
+
+/** Non-owner users of a workspace. The owner is `workspaces.owner_id`. */
+export const members = pgTable('members', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  sections: text('sections').array().notNull(),
+  allStores: boolean('all_stores').notNull(),
+  /** The member sees counts only; the API leaves every money figure out. */
+  hideAmounts: boolean('hide_amounts').notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })]);
+
+export const memberStores = pgTable('member_stores', {
+  workspaceId: uuid('workspace_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.workspaceId, t.userId, t.storeId] }),
+  foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [members.workspaceId, members.userId] })
+    .onDelete('cascade'),
+  // Guarantees a member can only be granted a store of the same workspace.
+  foreignKey({ columns: [t.workspaceId, t.storeId], foreignColumns: [stores.workspaceId, stores.id] })
+    .onDelete('cascade'),
+]);
+
+export const invites = pgTable('invites', {
+  id: id(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  label: text('label').notNull(),
+  sections: text('sections').array().notNull(),
+  allStores: boolean('all_stores').notNull(),
+  storeIds: uuid('store_ids').array().notNull(),
+  hideAmounts: boolean('hide_amounts').notNull().default(false),
+  expiresAt: time('expires_at').notNull(),
+  acceptedAt: time('accepted_at'),
+  createdAt: createdAt(),
+});
+
+/** A custom occasion (key is null), or the owner's correction of a built-in one for one year. */
+export const occasions = pgTable('occasions', {
+  id: id(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  key: text('key'),
+  year: integer('year'),
+  name: text('name').notNull(),
+  from: date('from_date').notNull(),
+  to: date('to_date').notNull(),
+}, (t) => [unique('occasions_override').on(t.workspaceId, t.key, t.year)]);

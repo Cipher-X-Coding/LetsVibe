@@ -1,0 +1,7 @@
+# Let's Encrypt certificate for an IP address. It lasts about 6 days and Caddy renews it.
+# Ports 80 and 443 must be reachable from the internet.
+tls {
+	issuer acme {
+		profile shortlived
+	}
+}

@@ -1,0 +1,22 @@
+{
+	# Browsers send no server name when they connect to a bare IP address.
+	default_sni {$SERVER_IP}
+}
+
+https://{$SERVER_IP} {
+	import /etc/caddy/tls/{$TLS_MODE:ip}.caddy
+
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+	handle {
+		root * /srv
+		header X-Content-Type-Options nosniff
+		header X-Frame-Options DENY
+		header Referrer-Policy no-referrer
+		header Strict-Transport-Security max-age=31536000
+		header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		try_files {path} /index.html
+		file_server
+	}
+}
