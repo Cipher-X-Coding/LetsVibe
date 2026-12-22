@@ -1,0 +1,84 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { DB, type Db } from '../db/db.js';
+import { orderItems, orders, refunds, stores } from '../db/schema.js';
+import type { SyncBody } from './payload.js';
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+const amount = (n: number) => String(n);
+
+@Injectable()
+export class SyncService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Idempotent: repeating or reordering requests leads to the same data. */
+  async apply(storeId: string, body: SyncBody): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      // Locks the store row, so batches of one store are applied one at a time.
+      await tx.update(stores).set({
+        ...body.store,
+        pending: body.pending, importTotal: body.importTotal, importDone: body.importDone,
+        lastSyncAt: new Date(),
+      }).where(eq(stores.id, storeId));
+
+      for (const order of body.orders) await this.upsert(tx, storeId, body.snapshotAt, order, body.store.piiEnabled);
+      if (body.deleted.length) await this.remove(tx, storeId, body.snapshotAt, body.deleted);
+      // Turning customer details off in the plugin also erases what was stored before.
+      if (!body.store.piiEnabled) {
+        await tx.update(orders).set({ customer: null })
+          .where(and(eq(orders.storeId, storeId), sql`${orders.customer} is not null`));
+      }
+    });
+  }
+
+  private async upsert(
+    tx: Tx, storeId: string, snapshotAt: number, order: SyncBody['orders'][number], pii: boolean,
+  ): Promise<void> {
+    const { id: orderId, items, refunds: orderRefunds, ...o } = order;
+    const row = {
+      ...o, storeId, orderId, snapshotAt, deleted: false,
+      customer: pii ? o.customer : null,
+      total: amount(o.total), totalTax: amount(o.totalTax),
+      shippingTotal: amount(o.shippingTotal), shippingTax: amount(o.shippingTax),
+      discountTotal: amount(o.discountTotal), feeTotal: amount(o.feeTotal),
+    };
+    const written = await tx.insert(orders).values(row).onConflictDoUpdate({
+      target: [orders.storeId, orders.orderId], set: row, setWhere: lt(orders.snapshotAt, snapshotAt),
+    }).returning({ id: orders.orderId });
+    if (!written.length) return;
+
+    await this.removeChildren(tx, storeId, [orderId]);
+    if (items.length) {
+      await tx.insert(orderItems).values(items.map(({ id, ...item }) => ({
+        ...item, storeId, orderId, itemId: id,
+        quantity: amount(item.quantity), total: amount(item.total), tax: amount(item.tax),
+      })));
+    }
+    if (orderRefunds.length) {
+      await tx.insert(refunds).values(orderRefunds.map(({ id, ...refund }) => ({
+        ...refund, storeId, orderId, refundId: id,
+        total: amount(refund.total), tax: amount(refund.tax), shipping: amount(refund.shipping),
+      })));
+    }
+  }
+
+  private async remove(tx: Tx, storeId: string, snapshotAt: number, ids: number[]): Promise<void> {
+    const empty = {
+      snapshotAt, deleted: true, number: '', status: 'deleted', currency: '',
+      total: '0', totalTax: '0', shippingTotal: '0', shippingTax: '0', discountTotal: '0', feeTotal: '0',
+      paymentMethod: '', shippingMethod: '', province: '', city: '', customerKey: '', customer: null,
+      coupons: [], createdAt: new Date(0), paidAt: null,
+    };
+    const written = await tx.insert(orders)
+      .values([...new Set(ids)].map((orderId) => ({ ...empty, storeId, orderId })))
+      .onConflictDoUpdate({
+        target: [orders.storeId, orders.orderId], set: empty, setWhere: lt(orders.snapshotAt, snapshotAt),
+      }).returning({ id: orders.orderId });
+    if (written.length) await this.removeChildren(tx, storeId, written.map((w) => w.id));
+  }
+
+  private async removeChildren(tx: Tx, storeId: string, ids: number[]): Promise<void> {
+    await tx.delete(orderItems).where(and(eq(orderItems.storeId, storeId), inArray(orderItems.orderId, ids)));
+    await tx.delete(refunds).where(and(eq(refunds.storeId, storeId), inArray(refunds.orderId, ids)));
+  }
+}

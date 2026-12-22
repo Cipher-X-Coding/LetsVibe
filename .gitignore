@@ -3,4 +3,6 @@ dist/
 .cache/
 .env
 *.log
+apps/web/public/ravand-plugin.zip
+__pycache__/
 *.tsbuildinfo

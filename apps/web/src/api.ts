@@ -33,4 +33,7 @@ export interface Me {
   user: { id: string; name: string; email: string | null; mobile: string | null };
   workspaces: Workspace[];
 }
-export interface Store { id: string; name: string; url: string }
+export interface Store {
+  id: string; name: string; url: string; currency: string; connected: boolean; piiEnabled: boolean;
+  pending: number; importTotal: number; importDone: number; lastSyncAt: string | null; orderCount: number;
+}

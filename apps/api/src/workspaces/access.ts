@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { members, memberStores, stores, workspaces } from '../db/schema.js';
 
@@ -15,7 +15,13 @@ export class AccessService {
   /** The single source of truth for which stores a user may see. Reports must go through this. */
   async visibleStores(workspaceId: string, userId: string) {
     const access = await this.access(workspaceId, userId);
-    const columns = { id: stores.id, name: stores.name, url: stores.url };
+    const columns = {
+      id: stores.id, name: stores.name, url: stores.url, currency: stores.currency,
+      connected: sql<boolean>`${stores.secret} is not null`, piiEnabled: stores.piiEnabled,
+      pending: stores.pending, importTotal: stores.importTotal, importDone: stores.importDone,
+      lastSyncAt: stores.lastSyncAt,
+      orderCount: sql<number>`(select count(*)::int from orders o where o.store_id = "stores"."id" and not o.deleted)`,
+    };
     if (access.allStores) {
       return this.db.select(columns).from(stores)
         .where(eq(stores.workspaceId, workspaceId)).orderBy(stores.createdAt);

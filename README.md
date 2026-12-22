@@ -14,6 +14,8 @@ npm run dev:api   # terminal 2 (restart after changing API code)
 npm run dev:web   # terminal 3, http://localhost:5173
 ```
 
+The WordPress plugin lives in `plugin/ravand`; `npm run plugin:zip` packs it. `e2e/wordpress.mjs` tests it against a real store (see `.github/workflows/ci.yml`).
+
 `npm test` runs the API tests against a temporary PostgreSQL. `npm run build` builds both apps.
 
 After changing `apps/api/src/db/schema.ts`, run `npm run db:generate -w apps/api`.

@@ -27,11 +27,6 @@ const token = z.object({ token: z.string().min(20).max(100) });
 export class WorkspacesController {
   constructor(@Inject(DB) private readonly db: Db, @Inject(AccessService) private readonly access: AccessService) {}
 
-  @UseGuards(AuthGuard) @Get('workspaces/:wid/stores')
-  stores(@Param('wid') wid: string, @CurrentUser() user: User) {
-    return this.access.visibleStores(v.parse(v.uuid, wid), user.id);
-  }
-
   @UseGuards(AuthGuard) @Get('workspaces/:wid/members')
   async members(@Param('wid') wid: string, @CurrentUser() user: User) {
     await this.owner(wid, user);

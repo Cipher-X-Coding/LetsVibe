@@ -1,41 +1,21 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
-import EmbeddedPostgres from 'embedded-postgres';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { openDb, type Db } from '../src/db/db.js';
+import type { Db } from '../src/db/db.js';
 import { invites, otpCodes, stores, users } from '../src/db/schema.js';
+import { testDb } from './helpers.js';
 
-const freePort = () => new Promise<number>((resolve) => {
-  const s = createServer().listen(0, () => {
-    const { port } = s.address() as AddressInfo;
-    s.close(() => resolve(port));
-  });
-});
-
-let pg: EmbeddedPostgres;
-let dir: string;
+let server: Awaited<ReturnType<typeof testDb>>;
 let db: Db;
 let app: Awaited<ReturnType<typeof createApp>>;
 let limited: Awaited<ReturnType<typeof createApp>>;
 let base: string;
 
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'ravand-test-'));
-  const port = await freePort();
-  pg = new EmbeddedPostgres({
-    databaseDir: dir, port, user: 'ravand', password: 'ravand', persistent: false,
-    initdbFlags: ['--encoding=UTF8', '--locale=C.UTF-8'], onLog: () => {},
-  });
-  await pg.initialise();
-  await pg.start();
-  await pg.createDatabase('ravand');
-  db = await openDb(`postgres://ravand:ravand@127.0.0.1:${port}/ravand`);
+  server = await testDb();
+  db = server.db;
   app = await createApp(loadConfig({ OTP_DEV_ECHO: 'true' }), db, { rateLimit: false, log: false });
   await app.listen(0, '127.0.0.1');
   base = await app.getUrl();
@@ -44,9 +24,7 @@ before(async () => {
 after(async () => {
   await app?.close();
   await limited?.close();
-  await db?.$client.end();
-  await pg?.stop();
-  if (dir) await rm(dir, { recursive: true, force: true });
+  await server?.stop();
 });
 
 /** A minimal browser: keeps its own session cookie. */

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  wordpress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        hpos: ['yes', 'no']
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: wp }
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-retries=20
+    env:
+      WP_PATH: /tmp/wordpress
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: 'mysqli, mbstring, intl', tools: wp-cli }
+      - run: npm ci && npm run build
+      - name: Install WordPress and WooCommerce
+        run: |
+          wp core download --path="$WP_PATH"
+          wp config create --path="$WP_PATH" --dbname=wp --dbuser=root --dbpass=root --dbhost=127.0.0.1
+          wp core install --path="$WP_PATH" --url=http://store.test --title="فروشگاه آزمایشی" \
+            --admin_user=admin --admin_password=admin-password --admin_email=admin@example.com --skip-email
+          wp plugin install woocommerce --activate --path="$WP_PATH"
+          wp option update woocommerce_currency IRT --path="$WP_PATH"
+          if [ "${{ matrix.hpos }}" = yes ]; then wp wc hpos enable --path="$WP_PATH";
+          else wp wc hpos disable --path="$WP_PATH"; fi
+          cp -r plugin/ravand "$WP_PATH/wp-content/plugins/"
+          wp plugin activate ravand --path="$WP_PATH"
+      - name: End-to-end sync
+        run: |
+          npm run dev:db &
+          for i in $(seq 60); do (echo > /dev/tcp/127.0.0.1/5433) 2>/dev/null && break; sleep 1; done
+          sleep 3
+          node e2e/wordpress.mjs
