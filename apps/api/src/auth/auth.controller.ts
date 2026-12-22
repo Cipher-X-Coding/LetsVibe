@@ -1,0 +1,111 @@
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { eq } from 'drizzle-orm';
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+import { DB, type Db } from '../db/db.js';
+import { members, workspaces } from '../db/schema.js';
+import * as v from '../validation.js';
+import { SECTIONS } from '../workspaces/sections.js';
+import { AuthService } from './auth.service.js';
+import { OtpService } from './otp.service.js';
+import { AuthGuard, CurrentUser, SessionService, type User } from './session.js';
+
+/** Stricter per-IP limit for endpoints that accept or send credentials. */
+const Strict = () => Throttle({ default: { limit: 10, ttl: 60_000 } });
+
+@Controller('api')
+export class AuthController {
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(OtpService) private readonly otp: OtpService,
+    @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(DB) private readonly db: Db,
+  ) {}
+
+  @Get('health')
+  health() {
+    return { ok: true };
+  }
+
+  @Strict() @Post('auth/register')
+  async register(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const input = v.parse(z.object({ name: v.name, email: v.email, password: v.password }), body);
+    const user = await this.auth.create(input);
+    await this.sessions.start(res, user.id);
+    return { ok: true };
+  }
+
+  @Strict() @Post('auth/login') @HttpCode(200)
+  async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const input = v.parse(z.object({ email: v.email, password: z.string().min(1).max(128) }), body);
+    const user = await this.auth.byPassword(input.email, input.password);
+    await this.sessions.start(res, user.id);
+    return { ok: true };
+  }
+
+  @Strict() @Post('auth/otp/request') @HttpCode(200)
+  requestOtp(@Body() body: unknown) {
+    const input = v.parse(z.object({ mobile: v.mobile }), body);
+    return this.otp.send(input.mobile, 'login');
+  }
+
+  @Strict() @Post('auth/otp/verify') @HttpCode(200)
+  async verifyOtp(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const input = v.parse(z.object({ mobile: v.mobile, code: v.code, name: v.name.optional() }), body);
+    const checked = await this.otp.check(input.mobile, 'login', input.code);
+    let user = await this.auth.byMobile(input.mobile);
+    // New number: ask for a name first and keep the code usable for that second step.
+    if (!user && !input.name) return { needsName: true };
+    await checked.consume();
+    user ??= await this.auth.create({ name: input.name!, mobile: input.mobile });
+    await this.sessions.start(res, user.id);
+    return { ok: true };
+  }
+
+  @Post('auth/logout') @HttpCode(200)
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.sessions.end(req, res);
+    return { ok: true };
+  }
+
+  @UseGuards(AuthGuard) @Get('auth/me')
+  async me(@CurrentUser() user: User) {
+    const owned = await this.db.select().from(workspaces)
+      .where(eq(workspaces.ownerId, user.id)).orderBy(workspaces.createdAt);
+    const joined = await this.db.select({ workspace: workspaces, member: members }).from(members)
+      .innerJoin(workspaces, eq(workspaces.id, members.workspaceId))
+      .where(eq(members.userId, user.id)).orderBy(members.createdAt);
+    return {
+      user: { id: user.id, name: user.name, email: user.email, mobile: user.mobile },
+      workspaces: [
+        ...owned.map((w) => ({ id: w.id, name: w.name, role: 'owner', sections: [...SECTIONS] })),
+        ...joined.map(({ workspace, member }) => ({
+          id: workspace.id, name: workspace.name, role: 'member', sections: member.sections,
+        })),
+      ],
+    };
+  }
+
+  @Strict() @UseGuards(AuthGuard) @Post('me/email') @HttpCode(200)
+  async addEmail(@CurrentUser() user: User, @Body() body: unknown) {
+    const input = v.parse(z.object({ email: v.email, password: v.password }), body);
+    await this.auth.addEmail(user, input.email, input.password);
+    return { ok: true };
+  }
+
+  @Strict() @UseGuards(AuthGuard) @Post('me/mobile/request') @HttpCode(200)
+  requestMobile(@Body() body: unknown) {
+    const input = v.parse(z.object({ mobile: v.mobile }), body);
+    return this.otp.send(input.mobile, 'link');
+  }
+
+  @Strict() @UseGuards(AuthGuard) @Post('me/mobile/verify') @HttpCode(200)
+  async verifyMobile(@CurrentUser() user: User, @Body() body: unknown) {
+    const input = v.parse(z.object({ mobile: v.mobile, code: v.code }), body);
+    const checked = await this.otp.check(input.mobile, 'link', input.code);
+    await checked.consume();
+    await this.auth.addMobile(user, input.mobile);
+    return { ok: true };
+  }
+}

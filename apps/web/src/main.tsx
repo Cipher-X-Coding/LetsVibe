@@ -1,0 +1,84 @@
+import '@fontsource-variable/vazirmatn';
+import './styles.css';
+import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { api, ApiError, type Me } from './api';
+import { Account } from './pages/Account';
+import { Auth } from './pages/Auth';
+import { Invite } from './pages/Invite';
+import { Members } from './pages/Members';
+import { Stores } from './pages/Stores';
+import { Logo, ThemeToggle } from './ui';
+
+let saved: string | null = null;
+try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked in an iframe */ }
+document.documentElement.dataset.theme =
+  saved ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+function App() {
+  const [me, setMe] = useState<Me | null>();
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState('');
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const reload = useCallback(async () => {
+    try {
+      setMe(await api<Me>('auth/me'));
+      setError('');
+    } catch (e) {
+      if ((e as ApiError).status === 401) setMe(null);
+      else setError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => { void reload(); }, [reload]);
+
+  if (error) return <main className="auth"><p className="error">{error}</p></main>;
+  if (me === undefined) return <main className="auth"><p className="muted">در حال بارگذاری…</p></main>;
+  if (location.pathname === '/invite') {
+    return <Invite token={location.hash.slice(1)} signedIn={!!me} onDone={reload}
+      onAccepted={async (id) => { await reload(); setSelected(id); navigate('/stores'); }} />;
+  }
+  if (!me) return <Auth onDone={reload} />;
+
+  const workspace = me.workspaces.find((w) => w.id === selected) ?? me.workspaces[0]!;
+  return (
+    <div className="shell">
+      <aside>
+        <Logo />
+        <label className="field">
+          <span>فضای کاری</span>
+          <select value={workspace.id} onChange={(e) => setSelected(e.target.value)}>
+            {me.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+        </label>
+        <nav>
+          <NavLink to="/stores">فروشگاه‌ها</NavLink>
+          {workspace.role === 'owner' && <NavLink to="/members">کاربران و دسترسی‌ها</NavLink>}
+          <NavLink to="/account">حساب من</NavLink>
+        </nav>
+        <div className="bottom">
+          <ThemeToggle />
+          <button type="button" className="ghost" onClick={async () => {
+            await api('auth/logout', 'POST');
+            setSelected('');
+            setMe(null);
+          }}>خروج</button>
+        </div>
+      </aside>
+      <main key={workspace.id}>
+        <Routes>
+          <Route path="/stores" element={<Stores workspace={workspace} />} />
+          {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} />} />}
+          <Route path="/account" element={<Account me={me} reload={reload} />} />
+          <Route path="*" element={<Navigate to="/stores" replace />} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>,
+);

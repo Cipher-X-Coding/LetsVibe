@@ -1,0 +1,35 @@
+export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/${path}`, {
+      method,
+      headers: { 'x-ravand': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError('ارتباط با سرور برقرار نشد', 0);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(data?.message ?? 'خطایی رخ داد', res.status);
+  return data as T;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export type Section = 'overview' | 'breakdown' | 'time' | 'export';
+export const SECTION_LABELS: Record<Section, string> = {
+  overview: 'شاخص‌ها و روند',
+  breakdown: 'تفکیک فروش',
+  time: 'تحلیل زمانی',
+  export: 'خروجی گزارش',
+};
+export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[] }
+export interface Me {
+  user: { id: string; name: string; email: string | null; mobile: string | null };
+  workspaces: Workspace[];
+}
+export interface Store { id: string; name: string; url: string }
