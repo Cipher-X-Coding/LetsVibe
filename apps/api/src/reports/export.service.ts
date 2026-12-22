@@ -83,6 +83,7 @@ export class ExportService {
           ...(amounts ? [r.amount] : []), r.quantity, r.previousQuantity,
           ...(amounts ? [r.previousAmount, r.share] : []),
           ...(pieces ? [r.items!] : []),
+          ...(r.groups ?? []),
         ];
         tables.push({ name: NAMES[by], rows: [
           [
@@ -90,6 +91,7 @@ export class ExportService {
             ...(amounts ? [`${amount} (${money})`] : []), quantity, `${quantity} در دورهٔ مقایسه`,
             ...(amounts ? [`${amount} در دورهٔ مقایسه`, 'سهم (٪)'] : []),
             ...(pieces ? ['تعداد کالا'] : []),
+            ...shown.groups.map((g) => `تعداد ${g}`),
           ],
           // A product or a gateway group gets its own total row, followed by the rows under it.
           ...shown.rows.flatMap((r) => [row(r, ''), ...(r.children ?? []).map((c) => row(c, r.name))]),

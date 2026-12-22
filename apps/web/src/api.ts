@@ -59,11 +59,11 @@ interface Period { from: string; to: string }
 
 export type Dimension = 'product' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
 export interface BreakdownRow {
-  key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number;
+  key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number; groups?: number[];
   children?: BreakdownRow[];
 }
 export interface Breakdown extends Money {
-  by: Dimension; period: Period; comparedPeriod: Period; rows: BreakdownRow[]; unallocatedRefunds: number;
+  by: Dimension; period: Period; comparedPeriod: Period; rows: BreakdownRow[]; groups: string[]; unallocatedRefunds: number;
 }
 export interface Heatmap extends Money { period: Period; cells: { orders: number; sales: number }[][] }
 
