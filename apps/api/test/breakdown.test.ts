@@ -6,6 +6,7 @@ import { stores, users, workspaces } from '../src/db/schema.js';
 import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
 import { dayNumber, isoDay } from '../src/reports/jalali.js';
 import { OCCASIONS, occurrences } from '../src/reports/occasions.js';
+import { redactBreakdown } from '../src/reports/redact.js';
 import { ReportService, type ReportQuery } from '../src/reports/report.service.js';
 import { TimeService } from '../src/reports/time.service.js';
 import { syncBody } from '../src/sync/payload.js';
@@ -29,7 +30,7 @@ async function newStore(url: string, changes: Partial<typeof stores.$inferInsert
   return row!;
 }
 
-type Line = { product: number; variation?: number; name: string; parent?: string; total: number; quantity: number; categories?: string[] };
+type Line = { product: number; variation?: number; name: string; parent?: string; total: number; quantity: number; categories?: string[]; attributes?: Record<string, string> };
 interface Fake {
   id: number; paid: string; lines: Line[]; province?: string; city?: string; payment?: string; shipping?: number;
   coupons?: { code: string; discount: number }[];
@@ -51,6 +52,7 @@ async function load(store: typeof stores.$inferSelect, orders: Fake[]) {
         items: o.lines.map((l, j) => ({
           id: j + 1, productId: l.product, variationId: l.variation ?? 0, name: l.name, productName: l.parent ?? '',
           quantity: l.quantity, total: l.total, tax: 0, categories: (l.categories ?? []).map((name, k) => ({ id: k + 1, name })),
+          attributes: Object.entries(l.attributes ?? {}).map(([name, value]) => ({ name, value })),
         })),
         refunds: (o.refunds ?? []).map((r, j) => ({
           id: o.id * 100 + j, createdAt: r.at, total: r.net, tax: 0, shipping: 0,
@@ -179,6 +181,30 @@ describe('breakdowns', () => {
 
     const heat = await services().time.heatmap(list, query({ preset: 'year' }), NOW);
     assert.equal(heat.cells.flat().reduce((s, c) => s + c.orders, 0), 600);
+  });
+});
+
+describe('colours and sizes', () => {
+  it('adds each value up across products, takes refunds off, and hides money when asked', async () => {
+    const store = await newStore('https://options.example');
+    const line = (product: number, variation: number, total: number, quantity: number, attributes?: Record<string, string>): Line =>
+      ({ product, variation, name: 'کالا', total, quantity, attributes });
+    await load(store, [
+      {
+        id: 1, paid: at(22), lines: [line(1, 11, 300, 3, { رنگ: 'مشکی', سایز: 'L' }), line(2, 21, 100, 1, { رنگ: 'مشكي' }), line(3, 0, 999, 1)],
+        refunds: [{ at: at(23), net: 100, lines: [{ product: 1, variation: 11, total: 100, quantity: 1 }] }],
+      },
+      { id: 2, paid: at(24), lines: [line(1, 12, 100, 2, { رنگ: 'قرمز', سایز: 'L' })] },
+    ]);
+    const result = await services().breakdown.breakdown([store], 'attribute', query(), NOW);
+    const shown = result.rows.map((r) => [r.name, r.children!.map((c) => [c.name, c.quantity, c.amount, c.share])]);
+    assert.deepEqual(shown, [
+      ['رنگ', [['مشکی', 3, 300, 75], ['قرمز', 2, 100, 25]]],
+      ['سایز', [['L', 4, 300, 100]]],
+    ]);
+    assert.equal(result.unallocatedRefunds, 0);
+    const hidden = redactBreakdown(result);
+    assert.ok(!JSON.stringify(hidden).includes('amount'));
   });
 });
 

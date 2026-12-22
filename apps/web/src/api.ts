@@ -59,7 +59,7 @@ export interface Report {
 interface Money { currency: string; shownCurrency: string; currencies: string[] }
 interface Period { from: string; to: string }
 
-export type Dimension = 'product' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
+export type Dimension = 'product' | 'attribute' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
 export interface BreakdownRow {
   key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number; groups?: number[];
   children?: BreakdownRow[];

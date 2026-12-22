@@ -57,6 +57,13 @@
       "when": 1797972490240,
       "tag": "0007_brainy_spacker_dave",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797981227103,
+      "tag": "0008_aspiring_wrecking_crew",
+      "breakpoints": true
     }
   ]
 }

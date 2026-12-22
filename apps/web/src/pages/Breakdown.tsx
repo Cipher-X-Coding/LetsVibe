@@ -8,6 +8,7 @@ import { Glide, Select, Status, useNarrow } from '../ui';
 
 const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: string }> = {
   product: { label: 'محصول', amount: 'فروش خالص', quantity: 'تعداد' },
+  attribute: { label: 'رنگ و سایز', amount: 'فروش خالص', quantity: 'تعداد' },
   category: { label: 'دسته', amount: 'فروش خالص', quantity: 'تعداد' },
   province: { label: 'استان', amount: 'فروش خالص', quantity: 'سفارش' },
   city: { label: 'شهر', amount: 'فروش خالص', quantity: 'سفارش' },
@@ -57,7 +58,11 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   // Persian and Arabic keyboards, and the half-space, must not hide a match.
   const plain = (text: string) => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '').toLowerCase();
   const wanted = plain(search);
-  const found = (shown?.rows ?? []).filter((r) => !wanted || [r, ...(r.children ?? [])].some((x) => plain(x.name).includes(wanted)));
+  // Attributes are looked at one at a time: adding colours to sizes would count every item twice.
+  const [chosen, setChosen] = useState('');
+  const attribute = by === 'attribute' ? shown?.rows.find((r) => r.key === chosen) ?? shown?.rows[0] : undefined;
+  const all = by === 'attribute' ? attribute?.children ?? [] : shown?.rows ?? [];
+  const found = all.filter((r) => !wanted || [r, ...(r.children ?? [])].some((x) => plain(x.name).includes(wanted)));
   const toggle = (key: string) => setOpen(open.includes(key) ? open.filter((k) => k !== key) : [...open, key]);
 
   // One product on its own. It is part of the address, so the phone's back button returns to the list.
@@ -84,7 +89,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     if (focus) window.scrollTo(0, 0);
     else requestAnimationFrame(() => window.scrollTo(0, listScroll.current));
   }, [focus]);
-  const unit = by === 'product' || by === 'category' ? 'عدد' : 'سفارش';
+  const unit = by === 'product' || by === 'attribute' || by === 'category' ? 'عدد' : 'سفارش';
   const sorts: [Sort, string][] = [
     ...(hide ? [] : [['amount', names.amount] as [Sort, string]]),
     ['quantity', groups.length ? 'تعداد کل' : names.quantity],
@@ -151,6 +156,14 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
         <>
           <h2 className="print-only">فروش به تفکیک {names.label}</h2>
           <p className="muted">{range(shown.period)} · مقایسه با {range(shown.comparedPeriod)}</p>
+          {by === 'attribute' && shown.rows.length > 1 && (
+            <Glide className="pills no-print" role="group" aria-label="ویژگی">
+              {shown.rows.map((r) => (
+                <button type="button" key={r.key} aria-pressed={r === attribute} onClick={() => { setChosen(r.key); setLimit(PAGE); setSearch(''); }}>{r.name}</button>
+              ))}
+            </Glide>
+          )}
+          {attribute && <p className="print-only">{attribute.name}</p>}
           {focus && (
             <>
               <button type="button" className="back-to-list no-print" onClick={back}>→ همهٔ محصولات</button>
@@ -158,9 +171,9 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
               {variations && <p className="muted">متغیرهای این محصول{!hide && '؛ سهم هر متغیر از فروش همین محصول است'}</p>}
             </>
           )}
-          {(focus ? narrow && listed.length > 1 : shown.rows.length > 8 || search || (narrow && shown.rows.length > 1)) && (
+          {(focus ? narrow && listed.length > 1 : all.length > 8 || search || (narrow && all.length > 1)) && (
             <div className="finder no-print">
-              {!focus && (shown.rows.length > 8 || search) && (
+              {!focus && (all.length > 8 || search) && (
                 <input type="search" aria-label={`جست‌وجوی ${names.label}`} placeholder={`جست‌وجوی ${names.label}…`} value={search}
                   onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }} />
               )}
@@ -170,7 +183,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             </div>
           )}
           <div className="card scroll">
-            {listed.length === 0 ? <p className="muted">{focus ? (product ? 'این محصول متغیری ندارد.' : 'این محصول در این بازه فروشی ندارد.') : wanted ? 'چیزی با این نام پیدا نشد.' : 'در این بازه داده‌ای نیست.'}</p> : narrow ? (
+            {listed.length === 0 ? <p className="muted">{focus ? (product ? 'این محصول متغیری ندارد.' : 'این محصول در این بازه فروشی ندارد.') : wanted ? 'چیزی با این نام پیدا نشد.' : by === 'attribute' ? 'در این بازه فروشی با رنگ، سایز یا ویژگی دیگر ثبت نشده است.' : 'در این بازه داده‌ای نیست.'}</p> : narrow ? (
               <ul className="rows">
                 {ordered(listed).slice(0, limit).map((row) => (
                   <li key={row.key} className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
@@ -185,7 +198,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
               <table>
                 <thead>
                   <tr>
-                    <th>{focus ? 'متغیر' : names.label}</th>
+                    <th>{focus ? 'متغیر' : attribute?.name ?? names.label}</th>
                     {!hide && heading('amount', `${names.amount} (${money})`)}
                     {heading('quantity', groups.length ? 'تعداد کل' : names.quantity)}
                     {by === 'payment' && heading('items', 'تعداد کالا')}
@@ -216,6 +229,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
           </div>
           {!hide && narrow && listed.length > 0 && <p className="muted">مبلغ‌ها: {names.amount} ({money})</p>}
           {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است.</p>}
+          {by === 'attribute' && <p className="muted">فقط کالاهای متغیر شمرده می‌شوند{!hide && '؛ سهم هر مقدار از فروش کالاهایی است که همین ویژگی را دارند'}. سفارش‌های قبل از افزونهٔ ۰٫۵ بعد از «ارسال دوبارهٔ سفارش‌های قبلی» در تنظیمات افزونه دیده می‌شوند.</p>}
           {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
           {!hide && shown.unallocatedRefunds > 0 && (
             <p className="muted">{amount(shown.unallocatedRefunds)} {money} مرجوعی بدون مشخص‌کردن کالا ثبت شده و از هیچ ردیفی کم نشده است.</p>
