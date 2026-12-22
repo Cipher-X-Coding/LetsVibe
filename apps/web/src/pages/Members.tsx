@@ -13,21 +13,22 @@ function GrantFields({ value, stores, onChange }: { value: Grant; stores: Store[
     <>
       <fieldset>
         <legend>بخش‌های قابل مشاهده</legend>
-        {(Object.keys(SECTION_LABELS) as Section[]).map((s) => (
+        <div className="chips">{(Object.keys(SECTION_LABELS) as Section[]).map((s) => (
           <label className="check" key={s}>
             <input type="checkbox" checked={value.sections.includes(s)}
               onChange={() => onChange({ ...value, sections: toggle(value.sections, s) })} />
             {SECTION_LABELS[s]}
           </label>
-        ))}
+        ))}</div>
       </fieldset>
-      <label className="check">
-        <input type="checkbox" checked={value.hideAmounts}
+      <label className="check toggle">
+        <span>مبلغ‌ها پنهان باشد (فقط تعدادها را ببیند)</span>
+        <input type="checkbox" role="switch" checked={value.hideAmounts}
           onChange={() => onChange({ ...value, hideAmounts: !value.hideAmounts })} />
-        مبلغ‌ها پنهان باشد (فقط تعدادها را ببیند)
       </label>
       <fieldset>
         <legend>فروشگاه‌ها</legend>
+        <div className="chips">
         <label className="check">
           <input type="checkbox" checked={value.allStores}
             onChange={() => onChange({ ...value, allStores: !value.allStores })} />
@@ -40,6 +41,7 @@ function GrantFields({ value, stores, onChange }: { value: Grant; stores: Store[
             {s.name}
           </label>
         ))}
+        </div>
       </fieldset>
     </>
   );
@@ -51,9 +53,19 @@ function MemberCard({ member, stores, path, reload, isAdmin }: {
   const [grant, setGrant] = useState<Grant>();
   const [reset, setReset] = useState<{ link?: string; error?: string }>();
   return (
-    <div className="card">
+    <div className="member">
       <div className="row">
-        <span><b>{member.name}</b> <span className="muted" dir="ltr">{member.contact}</span></span>
+        <span className="who-row">
+          <span className="avatar" aria-hidden="true">{member.name.trim().charAt(0)}</span>
+          <span>
+            <b>{member.name}</b> <span className="muted" dir="ltr">{member.contact}</span>
+            <span className="tags">
+              {member.sections.map((x) => <span className="badge" key={x}>{SECTION_LABELS[x]}</span>)}
+              <span className="badge">{member.allStores ? 'همهٔ فروشگاه‌ها' : stores.filter((x) => member.storeIds.includes(x.id)).map((x) => x.name).join('، ')}</span>
+              {member.hideAmounts && <span className="badge on">مبلغ پنهان</span>}
+            </span>
+          </span>
+        </span>
         <span>
           {isAdmin && (
             <button type="button" className="ghost" onClick={async () => {
@@ -109,23 +121,30 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
   const [grant, setGrant] = useState<Grant>({ sections: ['overview'], allStores: true, storeIds: [], hideAmounts: false });
   const [link, setLink] = useState('');
   const [copied, setCopied] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const alone = data?.members.length === 0 && data.invites.length === 0;
 
   return (
     <>
-      <h1>کاربران و دسترسی‌ها</h1>
+      <div className="row head">
+        <h1>کاربران و دسترسی‌ها</h1>
+        {data && !alone && (
+          <button type="button" className={inviting ? '' : 'primary'} aria-expanded={inviting} onClick={() => { setInviting(!inviting); setLink(''); }}>
+            {inviting ? 'بستن' : '+ دعوت همکار'}
+          </button>
+        )}
+      </div>
       {authDisabled && <p className="notice">ورود موقتاً خاموش است؛ لینک دعوت تا روشن‌شدن دوبارهٔ ورود قابل پذیرفتن نیست.</p>}
       <Status error={error} loading={!data} />
       {data && (
         <>
-          {data.members.map((m) => (
-            <MemberCard key={m.userId} member={m} stores={data.stores} path={path} reload={reload} isAdmin={isAdmin} />
-          ))}
-          <div className="card">
+          {(inviting || alone) && <div className="card">
             <h2>دعوت همکار</h2>
             <Form submit="ساخت لینک دعوت" onSubmit={async () => {
               const { token } = await api<{ token: string }>(`${path}/invites`, 'POST', { label, ...grant });
               setLink(`${location.origin}/invite#${token}`);
               setCopied(false);
+              setInviting(true);
               setLabel('');
               await reload();
             }}>
@@ -141,7 +160,14 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
                 }}>{copied ? 'کپی شد ✓' : 'کپی لینک'}</button>
               </div>
             )}
-          </div>
+          </div>}
+          {data.members.length > 0 && (
+            <div className="card members">
+              {data.members.map((m) => (
+                <MemberCard key={m.userId} member={m} stores={data.stores} path={path} reload={reload} isAdmin={isAdmin} />
+              ))}
+            </div>
+          )}
           {data.invites.length > 0 && <h2>دعوت‌های در انتظار</h2>}
           {data.invites.map((i) => (
             <div className="card row" key={i.id}>

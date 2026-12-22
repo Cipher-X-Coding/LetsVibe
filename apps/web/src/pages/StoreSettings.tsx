@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Workspace } from '../api';
-import { Form, Status, useLoad } from '../ui';
+import { Form, Section, Status, useLoad } from '../ui';
 
 const STATUSES: Record<string, string> = {
   pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
@@ -8,8 +8,7 @@ const STATUSES: Record<string, string> = {
 };
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
-  paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[];
-  groupsOnDashboard: boolean;
+  paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;
 }
 
 export function StoreSettings({ path }: { path: string }) {
@@ -24,7 +23,6 @@ export function StoreSettings({ path }: { path: string }) {
   const statuses = [...new Set([...Object.keys(STATUSES), ...value.seenStatuses, ...value.saleStatuses])]
     .filter((s) => s !== 'refunded');
   const change = (next: Partial<Settings>) => { setValue({ ...value, ...next }); setSaved(false); };
-
   // A gateway saved in a group stays listed even if no order carries it any more.
   const gateways = [...new Set([...value.seenGateways, ...value.paymentGroups.flatMap((g) => g.gateways)])];
   const groups = value.paymentGroups;
@@ -32,64 +30,67 @@ export function StoreSettings({ path }: { path: string }) {
     change({ paymentGroups: groups.map((g, i) => (i === index ? { ...g, ...next } : g)) });
 
   return (
-    <Form submit="ذخیرهٔ تنظیمات" onSubmit={async () => {
-      await api(`${path}/settings`, 'PATCH', {
-        saleStatuses: value.saleStatuses, displayUnit: value.displayUnit, paymentGroups: value.paymentGroups,
-        groupsOnDashboard: value.groupsOnDashboard,
-      });
-      setSaved(true);
-    }}>
-      <fieldset>
-        <legend>وضعیت‌هایی که «فروش» حساب می‌شوند</legend>
-        {statuses.map((s) => (
-          <label className="check" key={s}>
-            <input type="checkbox" checked={value.saleStatuses.includes(s)} onChange={(e) => change({
-              saleStatuses: e.target.checked ? [...value.saleStatuses, s] : value.saleStatuses.filter((x) => x !== s),
-            })} />
-            {STATUSES[s] ?? s}
+    <div className="settings">
+      <Form submit="ذخیرهٔ تنظیمات" onSubmit={async () => {
+        await api(`${path}/settings`, 'PATCH', {
+          saleStatuses: value.saleStatuses, displayUnit: value.displayUnit, paymentGroups: value.paymentGroups,
+          groupsOnDashboard: value.groupsOnDashboard,
+        });
+        setSaved(true);
+      }}>
+        <Section title="دسته‌بندی درگاه‌ها" hint="چند درگاه را زیر یک نام جمع کنید، مثلاً «آنلاین» یا «حضوری». در «همهٔ فروشگاه‌ها» دسته‌های هم‌نام با هم جمع می‌شوند.">
+          {groups.map((group, i) => (
+            <div className="group" key={i}>
+              <div className="group-head">
+                <input aria-label="نام دسته" placeholder="نام دسته" value={group.name} maxLength={40} required
+                  onChange={(e) => changeGroup(i, { name: e.target.value })} />
+                <button type="button" className="ghost danger" onClick={() => change({ paymentGroups: groups.filter((_, j) => j !== i) })}>حذف</button>
+              </div>
+              <div className="chips" role="group" aria-label="درگاه‌های این دسته">
+                {gateways.filter((g) => group.gateways.includes(g) || !groups.some((other) => other.gateways.includes(g))).map((g) => (
+                  <label className="check" key={g}>
+                    <input type="checkbox" checked={group.gateways.includes(g)} onChange={(e) => changeGroup(i, {
+                      gateways: e.target.checked ? [...group.gateways, g] : group.gateways.filter((x) => x !== g),
+                    })} />
+                    {g}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+          {gateways.length === 0
+            ? <p className="muted">هنوز سفارشی نرسیده است تا درگاه‌ها شناخته شوند.</p>
+            : <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [] }] })}>+ دستهٔ تازه</button>}
+          <label className="check toggle">
+            <span>نمایش فروش هر دسته در داشبورد</span>
+            <input type="checkbox" role="switch" checked={value.groupsOnDashboard} onChange={(e) => change({ groupsOnDashboard: e.target.checked })} />
           </label>
-        ))}
-        <p className="muted">سفارش «مستردشده» همیشه فروش حساب می‌شود و مبلغ مرجوعی در تاریخ خودش کم می‌شود.</p>
-      </fieldset>
-      {['IRT', 'IRR'].includes(value.currency) && (
-        <label className="field">
-          <span>واحد پول گزارش‌ها (برای همهٔ کاربران)</span>
-          <select value={value.displayUnit ?? value.currency} onChange={(e) => change({ displayUnit: e.target.value as 'IRT' | 'IRR' })}>
-            <option value="IRT">تومان</option>
-            <option value="IRR">ریال</option>
-          </select>
-        </label>
-      )}
-      <fieldset>
-        <legend>دسته‌بندی درگاه‌های پرداخت</legend>
-        <p className="muted">چند درگاه را زیر یک نام جمع کنید، مثلاً «آنلاین» یا «حضوری». در گزارش «همهٔ فروشگاه‌ها» دسته‌های هم‌نام با هم جمع می‌شوند.</p>
-        <label className="check">
-          <input type="checkbox" checked={value.groupsOnDashboard} onChange={(e) => change({ groupsOnDashboard: e.target.checked })} />
-          نمایش فروش هر دسته در داشبورد
-        </label>
-        {groups.map((group, i) => (
-          <div className="group" key={i}>
-            <label className="field">
-              <span>نام دسته</span>
-              <input value={group.name} maxLength={40} required onChange={(e) => changeGroup(i, { name: e.target.value })} />
-            </label>
-            {gateways.filter((g) => group.gateways.includes(g) || !groups.some((other) => other.gateways.includes(g))).map((g) => (
-              <label className="check" key={g}>
-                <input type="checkbox" checked={group.gateways.includes(g)} onChange={(e) => changeGroup(i, {
-                  gateways: e.target.checked ? [...group.gateways, g] : group.gateways.filter((x) => x !== g),
+        </Section>
+
+        <Section title="وضعیت‌های فروش" hint="سفارش‌هایی با این وضعیت‌ها «فروش» حساب می‌شوند. سفارش «مستردشده» همیشه فروش است و مبلغ مرجوعی در تاریخ خودش کم می‌شود.">
+          <div className="chips" role="group" aria-label="وضعیت‌های فروش">
+            {statuses.map((s) => (
+              <label className="check" key={s}>
+                <input type="checkbox" checked={value.saleStatuses.includes(s)} onChange={(e) => change({
+                  saleStatuses: e.target.checked ? [...value.saleStatuses, s] : value.saleStatuses.filter((x) => x !== s),
                 })} />
-                {g}
+                {STATUSES[s] ?? s}
               </label>
             ))}
-            <button type="button" className="ghost danger" onClick={() => change({ paymentGroups: groups.filter((_, j) => j !== i) })}>حذف دسته</button>
           </div>
-        ))}
-        {gateways.length === 0
-          ? <p className="muted">هنوز سفارشی نرسیده است تا درگاه‌ها شناخته شوند.</p>
-          : <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [] }] })}>دستهٔ تازه</button>}
-      </fieldset>
-      {saved && <p className="notice" role="status">ذخیره شد.</p>}
-    </Form>
+        </Section>
+
+        {['IRT', 'IRR'].includes(value.currency) && (
+          <Section title="واحد پول" hint="واحدی که گزارش‌ها برای همهٔ کاربران نشان داده می‌شوند.">
+            <select className="narrow" aria-label="واحد پول گزارش‌ها" value={value.displayUnit ?? value.currency} onChange={(e) => change({ displayUnit: e.target.value as 'IRT' | 'IRR' })}>
+              <option value="IRT">تومان</option>
+              <option value="IRR">ریال</option>
+            </select>
+          </Section>
+        )}
+        {saved && <p className="notice" role="status">ذخیره شد.</p>}
+      </Form>
+    </div>
   );
 }
 
@@ -100,25 +101,25 @@ export function CombinedSettings({ workspace }: { workspace: Workspace }) {
   const { data, error, reload } = useLoad(load);
   const [failed, setFailed] = useState('');
   return (
-    <div className="card">
-      <h2>نمای «همهٔ فروشگاه‌ها»</h2>
-      <Status error={error || failed} loading={!data} />
+    <div className="card row">
+      <span>
+        <b>نمای «همهٔ فروشگاه‌ها»</b>
+        <span className="muted block">واحد پول جمع فروشگاه‌ها، برای همهٔ کاربران</span>
+      </span>
+      <Status error={error || failed} loading={false} />
       {data && (
-        <label className="field">
-          <span>واحد پول جمع فروشگاه‌ها (برای همهٔ کاربران)</span>
-          <select value={data.displayUnit} onChange={async (e) => {
-            try {
-              await api(path, 'PATCH', { displayUnit: e.target.value });
-              setFailed('');
-              await reload();
-            } catch (err) {
-              setFailed((err as Error).message);
-            }
-          }}>
-            <option value="IRT">تومان</option>
-            <option value="IRR">ریال</option>
-          </select>
-        </label>
+        <select className="narrow" aria-label="واحد پول جمع فروشگاه‌ها" value={data.displayUnit} onChange={async (e) => {
+          try {
+            await api(path, 'PATCH', { displayUnit: e.target.value });
+            setFailed('');
+            await reload();
+          } catch (err) {
+            setFailed((err as Error).message);
+          }
+        }}>
+          <option value="IRT">تومان</option>
+          <option value="IRR">ریال</option>
+        </select>
       )}
     </div>
   );
