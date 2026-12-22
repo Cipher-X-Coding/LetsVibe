@@ -65,6 +65,10 @@ try {
   const workspace = (await call('GET', 'auth/me')).workspaces[0].id;
   const { code } = await call('POST', `workspaces/${workspace}/connect-codes`);
   php(`update_option("ravand_settings", ["pii" => true]); Ravand_Sync::connect("${base}", "${code}", "");`);
+  console.log('diag', php(`echo wp_json_encode([
+    "connected" => (bool) Ravand_Sync::connection(), "state" => Ravand_Sync::state(), "init" => did_action("action_scheduler_init"),
+    "actions" => array_values(array_map(fn($a) => [$a->get_hook(), $a->get_group()], as_get_scheduled_actions(["per_page" => 20, "search" => "ravand"]))),
+    "store" => get_class(ActionScheduler::store()), "queue" => Ravand_Queue::counts()]);`));
   wp('action-scheduler', 'run', '--group=ravand');
   wp('action-scheduler', 'run', '--group=ravand');
   let row = await order(first);

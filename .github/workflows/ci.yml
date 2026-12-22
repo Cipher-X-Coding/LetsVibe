@@ -52,11 +52,9 @@ jobs:
           if [ "${{ matrix.hpos }}" = yes ]; then wp wc hpos enable --path="$WP_PATH";
           else wp wc hpos disable --path="$WP_PATH"; fi
           cp -r plugin/ravand "$WP_PATH/wp-content/plugins/"
-          out=$( { set +e; export WP_CLI_PHP_ARGS='-d display_errors=1 -d error_reporting=E_ALL';
-            php -d display_errors=1 -r 'define("ABSPATH","x"); function add_action(){} function register_activation_hook(){} function register_deactivation_hook(){} require getenv("WP_PATH")."/wp-content/plugins/ravand/ravand.php"; echo "standalone load ok\n";'; echo "exit $?";
-            wp plugin activate ravand --path="$WP_PATH" --debug 2>&1 | grep -iE -A3 'fatal|uncaught|warning|error:|success|plugin .ravand|wp_die' | cut -c1-250 | head -c 1200;
-            echo "--"; wp eval 'require_once ABSPATH."wp-admin/includes/plugin.php"; $r = activate_plugin("ravand/ravand.php"); echo is_wp_error($r) ? $r->get_error_message() : "activated"; echo " | "; echo wp_json_encode(get_plugins()["ravand/ravand.php"] ?? null);' --path="$WP_PATH"; echo " exit $?"; } 2>&1 | awk '{printf "%s%%0A", $0}')
-          echo "::notice title=Activation::$out"
+          # `wp plugin activate` exits silently here, so activate through the WordPress API and verify.
+          wp eval 'require_once ABSPATH."wp-admin/includes/plugin.php"; $r = activate_plugin("ravand/ravand.php"); if (is_wp_error($r)) { echo $r->get_error_message(); exit(1); }' --path="$WP_PATH"
+          wp plugin is-active ravand --path="$WP_PATH"
       - name: End-to-end sync
         run: |
           npm run dev:db &
@@ -66,7 +64,7 @@ jobs:
           if ! node e2e/wordpress.mjs > /tmp/e2e.log 2>&1; then
             cat /tmp/e2e.log
             summary=$( { wp plugin list --path="$WP_PATH" --fields=name,status,version 2>&1;
-              grep -v 'Nest\]' /tmp/e2e.log | grep -E '✔|rror|Warning|Fatal|assert|expected|actual|Command failed' | cut -c1-300 | head -c 2800; } | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+              grep -v 'Nest\]' /tmp/e2e.log | grep -E 'diag|✔|rror|Warning|Fatal|assert|expected|actual|Command failed' | cut -c1-300 | head -c 2800; } | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error title=End-to-end failed::$summary"
             exit 1
           fi
