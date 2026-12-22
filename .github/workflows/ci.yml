@@ -52,7 +52,9 @@ jobs:
           if [ "${{ matrix.hpos }}" = yes ]; then wp wc hpos enable --path="$WP_PATH";
           else wp wc hpos disable --path="$WP_PATH"; fi
           cp -r plugin/ravand "$WP_PATH/wp-content/plugins/"
-          wp plugin activate ravand --path="$WP_PATH"
+          out=$( { wp plugin activate ravand --path="$WP_PATH"; echo "exit $?"; wp plugin list --path="$WP_PATH" --fields=name,status;
+            wp option get active_plugins --format=json --path="$WP_PATH"; } 2>&1 | awk '{printf "%s%%0A", $0}')
+          echo "::notice title=Activation::$out"
       - name: End-to-end sync
         run: |
           npm run dev:db &
