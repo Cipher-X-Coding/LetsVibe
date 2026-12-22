@@ -36,6 +36,13 @@
       "when": 1797966087634,
       "tag": "0004_hide_amounts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797967496748,
+      "tag": "0005_password_resets",
+      "breakpoints": true
     }
   ]
 }

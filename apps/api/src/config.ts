@@ -9,6 +9,10 @@ export interface Config {
   otpDevEcho: boolean;
   /** Development only: skip sign-in and treat every request as one shared demo user. */
   authDisabled: boolean;
+  /** Anyone may create an account. Otherwise only the first one, and people with an invite link. */
+  openSignup: boolean;
+  /** Where the backup service leaves its files; empty when there is none. */
+  backupDir: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -29,5 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     crossSiteCookie: env.COOKIE_CROSS_SITE === 'true',
     otpDevEcho,
     authDisabled,
+    openSignup: env.OPEN_SIGNUP ? env.OPEN_SIGNUP === 'true' : !production,
+    backupDir: env.BACKUP_DIR ?? '',
   };
 }

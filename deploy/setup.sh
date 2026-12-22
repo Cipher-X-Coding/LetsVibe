@@ -10,5 +10,9 @@ if [ ! -f .env ]; then
   if [ -n "${NPM_REGISTRY:-}" ]; then printf 'NPM_REGISTRY=%s\n' "$NPM_REGISTRY" >> .env; fi
   echo "Settings written to deploy/.env. Keep a copy of this file somewhere safe."
 fi
+# An update never starts without a fresh backup of the running database.
+if docker ps --format '{{.Names}}' | grep -qx ravand-db-1; then
+  docker compose run --rm -T backup now < /dev/null
+fi
 docker compose up -d --build
 docker compose ps

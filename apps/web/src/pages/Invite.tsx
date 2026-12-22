@@ -14,7 +14,8 @@ export function Invite({ token, signedIn, onDone, onAccepted }: {
   }, [token]);
 
   if (!signedIn && workspace) {
-    return <Auth onDone={onDone} note={`برای پیوستن به «${workspace}» وارد شوید یا حساب بسازید.`} />;
+    return <Auth onDone={onDone} invite={token} onJoined={onAccepted}
+      note={`برای پیوستن به «${workspace}» حساب بسازید یا وارد شوید.`} />;
   }
   return (
     <main className="auth">

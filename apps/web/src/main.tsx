@@ -10,6 +10,8 @@ import { BreakdownPage } from './pages/Breakdown';
 import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
+import { Reset } from './pages/Reset';
+import { ServerPage } from './pages/Server';
 import { Stores } from './pages/Stores';
 import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
@@ -38,6 +40,7 @@ function App() {
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
+  if (location.pathname === '/reset') return <Reset token={location.hash.slice(1)} />;
   if (error) return <main className="auth"><p className="error">{error}</p></main>;
   if (me === undefined) return <main className="auth"><p className="muted">در حال بارگذاری…</p></main>;
   if (location.pathname === '/invite') {
@@ -66,6 +69,7 @@ function App() {
           {can('time') && <NavLink to="/time">تحلیل زمانی</NavLink>}
           <NavLink to="/stores">فروشگاه‌ها</NavLink>
           {workspace.role === 'owner' && <NavLink to="/members">کاربران و دسترسی‌ها</NavLink>}
+          {me.isAdmin && <NavLink to="/server">پشتیبان‌ها</NavLink>}
           {!me.authDisabled && <NavLink to="/account">حساب من</NavLink>}
         </nav>
         <div className="bottom">
@@ -86,7 +90,8 @@ function App() {
           {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
-          {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} />} />}
+          {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} isAdmin={me.isAdmin} />} />}
+          {me.isAdmin && <Route path="/server" element={<ServerPage />} />}
           {!me.authDisabled && <Route path="/account" element={<Account me={me} reload={reload} />} />}
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>

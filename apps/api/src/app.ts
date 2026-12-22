@@ -21,6 +21,7 @@ import { StoresController } from './stores/stores.controller.js';
 import { PluginController } from './sync/plugin.controller.js';
 import { SyncService } from './sync/sync.service.js';
 import { AccessService } from './workspaces/access.js';
+import { BackupsController } from './server/backups.controller.js';
 import { WorkspacesController } from './workspaces/workspaces.controller.js';
 
 @Module({})
@@ -33,7 +34,7 @@ class AppModule {
         skipIf: () => !rateLimit,
         errorMessage: 'تعداد درخواست‌ها زیاد است؛ کمی صبر کنید',
       })],
-      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController],
+      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, BackupsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },

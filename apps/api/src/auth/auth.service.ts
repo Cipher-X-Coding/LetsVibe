@@ -1,8 +1,10 @@
-import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { hash, verify } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { users, workspaces } from '../db/schema.js';
+import { passwordResets, sessions, users, workspaces } from '../db/schema.js';
+import { acceptInvite } from '../workspaces/invites.js';
+import { newToken, sha256 } from './crypto.js';
 import type { User } from './session.js';
 
 const isUniqueViolation = (e: unknown) =>
@@ -15,21 +17,69 @@ export class AuthService {
 
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  /** Every new user gets their own workspace. */
-  async create(values: { name: string; email?: string; mobile?: string; password?: string }): Promise<User> {
+  /**
+   * Every new user gets their own workspace. An invite link also makes them a member right away.
+   * With `gated`, only the very first account and invite holders get through.
+   */
+  async create(
+    values: { name: string; email?: string; mobile?: string; password?: string },
+    options: { gated?: boolean; invite?: string } = {},
+  ): Promise<User & { joined?: string }> {
     const passwordHash = values.password ? await hash(values.password) : null;
     try {
       return await this.db.transaction(async (tx) => {
+        if (options.gated && !options.invite) {
+          // Two people must not both become "the first".
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext('ravand-first-user'))`);
+          if ((await tx.select({ id: users.id }).from(users).limit(1)).length) {
+            throw new ForbiddenException('ثبت‌نام بسته است؛ از مالک لینک دعوت بگیرید');
+          }
+        }
         const [user] = await tx.insert(users)
           .values({ name: values.name, email: values.email, mobile: values.mobile, passwordHash })
           .returning();
         await tx.insert(workspaces).values({ name: `فضای کاری ${values.name}`, ownerId: user!.id });
-        return user!;
+        const joined = options.invite ? await acceptInvite(tx, options.invite, user!.id) : undefined;
+        return { ...user!, joined };
       });
     } catch (e) {
       if (isUniqueViolation(e)) throw new ConflictException('با این مشخصات قبلاً ثبت‌نام شده است');
       throw e;
     }
+  }
+
+  async hasUsers(): Promise<boolean> {
+    return (await this.db.select({ id: users.id }).from(users).limit(1)).length > 0;
+  }
+
+  /** The first account belongs to whoever installed the server. */
+  async isAdmin(userId: string): Promise<boolean> {
+    const [first] = await this.db.select({ id: users.id }).from(users).orderBy(users.createdAt, users.id).limit(1);
+    return first?.id === userId;
+  }
+
+  /** A link that works once, for a day. */
+  async resetToken(userId: string): Promise<string> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId));
+    if (!user) throw new NotFoundException('پیدا نشد');
+    if (!user.email) throw new ConflictException('این حساب ورود با ایمیل ندارد');
+    const token = newToken();
+    await this.db.delete(passwordResets).where(eq(passwordResets.userId, userId));
+    await this.db.insert(passwordResets)
+      .values({ tokenHash: sha256(token), userId, expiresAt: new Date(Date.now() + 24 * 3_600_000) });
+    return token;
+  }
+
+  /** Sets the new password and signs the account out everywhere. */
+  async resetPassword(token: string, password: string): Promise<void> {
+    const passwordHash = await hash(password);
+    await this.db.transaction(async (tx) => {
+      const [reset] = await tx.delete(passwordResets)
+        .where(and(eq(passwordResets.tokenHash, sha256(token)), gt(passwordResets.expiresAt, new Date()))).returning();
+      if (!reset) throw new NotFoundException('لینک بازیابی معتبر نیست یا منقضی شده است');
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, reset.userId));
+      await tx.delete(sessions).where(eq(sessions.userId, reset.userId));
+    });
   }
 
   /** The shared user for AUTH_DISABLED. It has no password, so it cannot be signed into. */

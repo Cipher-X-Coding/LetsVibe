@@ -22,6 +22,13 @@ export const sessions = pgTable('sessions', {
   expiresAt: time('expires_at').notNull(),
 });
 
+/** Single-use links that let someone choose a new password. */
+export const passwordResets = pgTable('password_resets', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: time('expires_at').notNull(),
+});
+
 export const otpCodes = pgTable('otp_codes', {
   id: id(),
   mobile: text('mobile').notNull(),

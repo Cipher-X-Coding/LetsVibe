@@ -45,15 +45,26 @@ function GrantFields({ value, stores, onChange }: { value: Grant; stores: Store[
   );
 }
 
-function MemberCard({ member, stores, path, reload }: {
-  member: Member; stores: Store[]; path: string; reload: () => Promise<void>;
+function MemberCard({ member, stores, path, reload, isAdmin }: {
+  member: Member; stores: Store[]; path: string; reload: () => Promise<void>; isAdmin: boolean;
 }) {
   const [grant, setGrant] = useState<Grant>();
+  const [reset, setReset] = useState<{ link?: string; error?: string }>();
   return (
     <div className="card">
       <div className="row">
         <span><b>{member.name}</b> <span className="muted" dir="ltr">{member.contact}</span></span>
         <span>
+          {isAdmin && (
+            <button type="button" className="ghost" onClick={async () => {
+              try {
+                const { token } = await api<{ token: string }>(`users/${member.userId}/reset-link`, 'POST');
+                setReset({ link: `${location.origin}/reset#${token}` });
+              } catch (e) {
+                setReset({ error: (e as Error).message });
+              }
+            }}>لینک بازیابی رمز</button>
+          )}
           <button type="button" className="ghost" onClick={() => setGrant(grant ? undefined : member)}>
             {grant ? 'بستن' : 'ویرایش دسترسی'}
           </button>
@@ -64,6 +75,13 @@ function MemberCard({ member, stores, path, reload }: {
           }}>حذف</button>
         </span>
       </div>
+      {reset?.error && <p className="error" role="alert">{reset.error}</p>}
+      {reset?.link && (
+        <div className="notice">
+          <p>این لینک را فقط به خود «{member.name}» بدهید. یک‌بارمصرف است و ۲۴ ساعت اعتبار دارد.</p>
+          <input readOnly value={reset.link} dir="ltr" aria-label="لینک بازیابی" onFocus={(e) => e.target.select()} />
+        </div>
+      )}
       {grant && (
         <Form submit="ذخیره" onSubmit={async () => {
           const { sections, allStores, storeIds, hideAmounts } = grant;
@@ -78,7 +96,7 @@ function MemberCard({ member, stores, path, reload }: {
   );
 }
 
-export function Members({ workspace, authDisabled }: { workspace: Workspace; authDisabled: boolean }) {
+export function Members({ workspace, authDisabled, isAdmin }: { workspace: Workspace; authDisabled: boolean; isAdmin: boolean }) {
   const path = `workspaces/${workspace.id}`;
   const load = useCallback(async () => {
     const [members, invites, stores] = await Promise.all([
@@ -100,7 +118,7 @@ export function Members({ workspace, authDisabled }: { workspace: Workspace; aut
       {data && (
         <>
           {data.members.map((m) => (
-            <MemberCard key={m.userId} member={m} stores={data.stores} path={path} reload={reload} />
+            <MemberCard key={m.userId} member={m} stores={data.stores} path={path} reload={reload} isAdmin={isAdmin} />
           ))}
           <div className="card">
             <h2>دعوت همکار</h2>

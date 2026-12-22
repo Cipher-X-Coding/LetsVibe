@@ -13,7 +13,7 @@ export function Account({ me, reload }: { me: Me; reload: () => Promise<void> })
       <div className="card">
         <p><span className="muted">نام: </span>{user.name}</p>
         <p><span className="muted">ایمیل: </span><bdi>{user.email ?? '—'}</bdi></p>
-        <p><span className="muted">موبایل: </span><bdi>{user.mobile ?? '—'}</bdi></p>
+        {(user.mobile || me.sms) && <p><span className="muted">موبایل: </span><bdi>{user.mobile ?? '—'}</bdi></p>}
       </div>
       {!user.email && (
         <div className="card">
@@ -28,7 +28,7 @@ export function Account({ me, reload }: { me: Me; reload: () => Promise<void> })
           </Form>
         </div>
       )}
-      {!user.mobile && (
+      {!user.mobile && me.sms && (
         <div className="card">
           <h2>افزودن موبایل</h2>
           <MobileCode requestPath="me/mobile/request" verifyPath="me/mobile/verify" submit="تأیید" onDone={reload} />

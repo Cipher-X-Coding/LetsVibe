@@ -95,6 +95,25 @@ jobs:
           sh deploy/setup.sh
           for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
           curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          # Sign-up is closed once the first account exists.
+          test "$(post auth/register '{"name":"غریبه","email":"b@example.com","password":"password123"}')" = 403
+          curl -ksI https://127.0.0.1/ | grep -qi '^content-security-policy'
+          # The update took a backup first; the owner can download it.
+          name=$(curl -ksf -b /tmp/jar https://127.0.0.1/api/backups | grep -o 'ravand-[0-9-]*\.dump' | head -1)
+          curl -ksf -b /tmp/jar -o /tmp/backup.dump "https://127.0.0.1/api/backups/$name"
+          test -s /tmp/backup.dump
+          # Restoring brings back what the backup had and drops what came later.
+          wid=$(curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me | grep -o '"workspaces":\[{"id":"[^"]*' | cut -d'"' -f6)
+          test "$(post workspaces/$wid/invites '{"label":"later","sections":["overview"],"allStores":true}')" -lt 300
+          sh deploy/restore.sh /tmp/backup.dump
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
+          curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
+          test "$(curl -ksf -b /tmp/jar https://127.0.0.1/api/workspaces/$wid/invites)" = '[]'
+          # Password reset from the shell.
+          sh deploy/admin.sh users | grep -q a@example.com
+          token=$(sh deploy/admin.sh reset a@example.com | sed 's/.*#//')
+          test "$(post auth/reset "{\"token\":\"$token\",\"password\":\"password456\"}")" = 200
+          test "$(post auth/login '{"email":"a@example.com","password":"password456"}')" = 200
           EOF
           if ! bash /tmp/smoke.sh > /tmp/smoke.log 2>&1; then
             cat /tmp/smoke.log

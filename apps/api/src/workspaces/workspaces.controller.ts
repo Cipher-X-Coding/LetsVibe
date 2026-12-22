@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject,
+  BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject,
   NotFoundException, Param, Patch, Post, UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -11,6 +11,7 @@ import { DB, type Db } from '../db/db.js';
 import { invites, members, memberStores, stores, users, workspaces } from '../db/schema.js';
 import * as v from '../validation.js';
 import { AccessService } from './access.js';
+import { acceptInvite, usable } from './invites.js';
 import { SECTIONS } from './sections.js';
 
 const INVITE_TTL_MS = 7 * 24 * 3_600_000;
@@ -109,7 +110,7 @@ export class WorkspacesController {
     const input = v.parse(token, body);
     const [row] = await this.db.select({ workspace: workspaces.name }).from(invites)
       .innerJoin(workspaces, eq(workspaces.id, invites.workspaceId))
-      .where(this.usable(input.token));
+      .where(usable(input.token));
     if (!row) throw new NotFoundException('لینک دعوت معتبر نیست یا منقضی شده است');
     return row;
   }
@@ -117,33 +118,7 @@ export class WorkspacesController {
   @UseGuards(AuthGuard) @Post('invites/accept') @HttpCode(200)
   async accept(@CurrentUser() user: User, @Body() body: unknown) {
     const input = v.parse(token, body);
-    return this.db.transaction(async (tx) => {
-      // Marking it accepted first makes the link single-use even under concurrent requests.
-      const [invite] = await tx.update(invites).set({ acceptedAt: new Date() })
-        .where(this.usable(input.token)).returning();
-      if (!invite) throw new NotFoundException('لینک دعوت معتبر نیست یا منقضی شده است');
-      const wid = invite.workspaceId;
-      const [workspace] = await tx.select().from(workspaces).where(eq(workspaces.id, wid));
-      // Throwing rolls back, so the link stays usable for the intended person.
-      if (workspace!.ownerId === user.id) throw new ConflictException('شما مالک این فضای کاری هستید');
-      const added = await tx.insert(members)
-        .values({ workspaceId: wid, userId: user.id, sections: invite.sections, allStores: invite.allStores, hideAmounts: invite.hideAmounts })
-        .onConflictDoNothing().returning();
-      if (!added.length) throw new ConflictException('شما قبلاً عضو این فضای کاری هستید');
-      if (invite.storeIds.length) {
-        const existing = await tx.select({ id: stores.id }).from(stores)
-          .where(and(eq(stores.workspaceId, wid), inArray(stores.id, invite.storeIds)));
-        if (existing.length) {
-          await tx.insert(memberStores)
-            .values(existing.map((s) => ({ workspaceId: wid, userId: user.id, storeId: s.id })));
-        }
-      }
-      return { workspaceId: wid };
-    });
-  }
-
-  private usable(raw: string) {
-    return and(eq(invites.tokenHash, sha256(raw)), isNull(invites.acceptedAt), gt(invites.expiresAt, new Date()));
+    return this.db.transaction(async (tx) => ({ workspaceId: await acceptInvite(tx, input.token, user.id) }));
   }
 
   private async owner(wid: string, user: User): Promise<void> {

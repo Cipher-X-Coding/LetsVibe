@@ -26,6 +26,22 @@ services:
     environment:
       DATABASE_URL: postgres://ravand:${POSTGRES_PASSWORD}@db:5432/ravand
       APP_SECRET: ${APP_SECRET:?run deploy/setup.sh}
+      BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    entrypoint: [sh, /backup.sh]
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/backups
     depends_on:
       db:
         condition: service_healthy
@@ -49,5 +65,6 @@ services:
 
 volumes:
   db:
+  backups:
   caddy_data:
   caddy_config:

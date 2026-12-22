@@ -30,6 +30,8 @@ export const SECTION_LABELS: Record<Section, string> = {
 export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[]; hideAmounts: boolean }
 export interface Me {
   authDisabled: boolean;
+  isAdmin: boolean;
+  sms: boolean;
   user: { id: string; name: string; email: string | null; mobile: string | null };
   workspaces: Workspace[];
 }

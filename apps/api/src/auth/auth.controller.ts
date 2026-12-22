@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Inject, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
@@ -30,12 +30,20 @@ export class AuthController {
     return { ok: true };
   }
 
+  /** What the sign-in page needs to know before anyone is signed in. */
+  @Get('config')
+  async publicConfig() {
+    const first = !(await this.auth.hasUsers());
+    return { signup: this.config.openSignup || first, first, sms: this.config.otpDevEcho };
+  }
+
   @Strict() @Post('auth/register')
   async register(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const input = v.parse(z.object({ name: v.name, email: v.email, password: v.password }), body);
-    const user = await this.auth.create(input);
+    const { invite, ...input } = v.parse(
+      z.object({ name: v.name, email: v.email, password: v.password, invite: z.string().min(20).max(100).optional() }), body);
+    const user = await this.auth.create(input, { gated: !this.config.openSignup, invite });
     await this.sessions.start(res, user.id);
-    return { ok: true };
+    return { ok: true, workspaceId: user.joined };
   }
 
   @Strict() @Post('auth/login') @HttpCode(200)
@@ -59,10 +67,25 @@ export class AuthController {
     let user = await this.auth.byMobile(input.mobile);
     // New number: ask for a name first and keep the code usable for that second step.
     if (!user && !input.name) return { needsName: true };
+    user ??= await this.auth.create({ name: input.name!, mobile: input.mobile }, { gated: !this.config.openSignup });
     await checked.consume();
-    user ??= await this.auth.create({ name: input.name!, mobile: input.mobile });
     await this.sessions.start(res, user.id);
     return { ok: true };
+  }
+
+  // The token travels in the body so it does not end up in access logs.
+  @Strict() @Post('auth/reset') @HttpCode(200)
+  async reset(@Body() body: unknown) {
+    const input = v.parse(z.object({ token: z.string().min(20).max(100), password: v.password }), body);
+    await this.auth.resetPassword(input.token, input.password);
+    return { ok: true };
+  }
+
+  /** Only the server's administrator: a password reset opens everything that account can see. */
+  @UseGuards(AuthGuard) @Post('users/:uid/reset-link') @HttpCode(200)
+  async resetLink(@Param('uid') uid: string, @CurrentUser() user: User) {
+    if (!(await this.auth.isAdmin(user.id))) throw new ForbiddenException('فقط مدیر سرور می‌تواند لینک بازیابی بسازد');
+    return { token: await this.auth.resetToken(v.parse(v.uuid, uid)) };
   }
 
   @Post('auth/logout') @HttpCode(200)
@@ -80,6 +103,8 @@ export class AuthController {
       .where(eq(members.userId, user.id)).orderBy(members.createdAt);
     return {
       authDisabled: this.config.authDisabled,
+      isAdmin: await this.auth.isAdmin(user.id),
+      sms: this.config.otpDevEcho,
       user: { id: user.id, name: user.name, email: user.email, mobile: user.mobile },
       workspaces: [
         ...owned.map((w) => ({ id: w.id, name: w.name, role: 'owner', sections: [...SECTIONS], hideAmounts: false })),
