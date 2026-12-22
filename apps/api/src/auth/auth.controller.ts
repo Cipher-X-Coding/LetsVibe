@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import type { Config } from '../config.js';
+import { smsEnabled, type Config } from '../config.js';
 import { CONFIG, DB, type Db } from '../db/db.js';
 import { members, workspaces } from '../db/schema.js';
 import * as v from '../validation.js';
@@ -11,6 +11,8 @@ import { SECTIONS } from '../workspaces/sections.js';
 import { AuthService } from './auth.service.js';
 import { OtpService } from './otp.service.js';
 import { AuthGuard, CurrentUser, SessionService, type User } from './session.js';
+
+const invite = z.string().min(20).max(100).optional();
 
 /** Stricter per-IP limit for endpoints that accept or send credentials. */
 const Strict = () => Throttle({ default: { limit: 10, ttl: 60_000 } });
@@ -34,14 +36,14 @@ export class AuthController {
   @Get('config')
   async publicConfig() {
     const first = !(await this.auth.hasUsers());
-    return { signup: this.config.openSignup || first, first, sms: this.config.otpDevEcho };
+    return { signup: this.config.openSignup || first, first, sms: smsEnabled(this.config) };
   }
 
   @Strict() @Post('auth/register')
   async register(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const { invite, ...input } = v.parse(
-      z.object({ name: v.name, email: v.email, password: v.password, invite: z.string().min(20).max(100).optional() }), body);
-    const user = await this.auth.create(input, { gated: !this.config.openSignup, invite });
+    const { invite: token, ...input } = v.parse(
+      z.object({ name: v.name, email: v.email, password: v.password, invite }), body);
+    const user = await this.auth.create(input, { gated: !this.config.openSignup, invite: token });
     await this.sessions.start(res, user.id);
     return { ok: true, workspaceId: user.joined };
   }
@@ -55,22 +57,30 @@ export class AuthController {
   }
 
   @Strict() @Post('auth/otp/request') @HttpCode(200)
-  requestOtp(@Body() body: unknown) {
-    const input = v.parse(z.object({ mobile: v.mobile }), body);
-    return this.otp.send(input.mobile, 'login');
+  async requestOtp(@Body() body: unknown) {
+    const input = v.parse(z.object({ mobile: v.mobile, invite }), body);
+    // While sign-up is closed, a code only goes to an account's number or to someone holding an invite.
+    const welcome = this.config.openSignup || !!(await this.auth.byMobile(input.mobile))
+      || !(await this.auth.hasUsers()) || (!!input.invite && await this.auth.invited(input.invite));
+    return this.otp.send(input.mobile, 'login', welcome);
   }
 
   @Strict() @Post('auth/otp/verify') @HttpCode(200)
   async verifyOtp(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const input = v.parse(z.object({ mobile: v.mobile, code: v.code, name: v.name.optional() }), body);
+    const input = v.parse(z.object({ mobile: v.mobile, code: v.code, name: v.name.optional(), invite }), body);
     const checked = await this.otp.check(input.mobile, 'login', input.code);
     let user = await this.auth.byMobile(input.mobile);
     // New number: ask for a name first and keep the code usable for that second step.
     if (!user && !input.name) return { needsName: true };
-    user ??= await this.auth.create({ name: input.name!, mobile: input.mobile }, { gated: !this.config.openSignup });
+    let workspaceId: string | undefined;
+    if (!user) {
+      const made = await this.auth.create({ name: input.name!, mobile: input.mobile }, { gated: !this.config.openSignup, invite: input.invite });
+      user = made;
+      workspaceId = made.joined;
+    }
     await checked.consume();
     await this.sessions.start(res, user.id);
-    return { ok: true };
+    return { ok: true, workspaceId };
   }
 
   // The token travels in the body so it does not end up in access logs.
@@ -104,7 +114,7 @@ export class AuthController {
     return {
       authDisabled: this.config.authDisabled,
       isAdmin: await this.auth.isAdmin(user.id),
-      sms: this.config.otpDevEcho,
+      sms: smsEnabled(this.config),
       user: { id: user.id, name: user.name, email: user.email, mobile: user.mobile },
       workspaces: [
         ...owned.map((w) => ({ id: w.id, name: w.name, role: 'owner', sections: [...SECTIONS], hideAmounts: false })),

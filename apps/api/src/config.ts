@@ -1,3 +1,5 @@
+import type { SmsConfig } from './auth/sms.js';
+
 export interface Config {
   production: boolean;
   port: number;
@@ -13,7 +15,12 @@ export interface Config {
   openSignup: boolean;
   /** Where the backup service leaves its files; empty when there is none. */
   backupDir: string;
+  /** Set once an SMS.ir key and template are configured; see deploy/sms.sh. */
+  sms?: SmsConfig;
 }
+
+/** Whether codes can reach anyone, so whether sign-in with a mobile is offered. */
+export const smsEnabled = (config: Config) => config.otpDevEcho || !!config.sms;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const production = env.NODE_ENV === 'production';
@@ -25,7 +32,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (appSecret.length < 32) throw new Error('APP_SECRET must be at least 32 characters');
   if (production && otpDevEcho) throw new Error('OTP_DEV_ECHO is not allowed in production');
   if (production && authDisabled) throw new Error('AUTH_DISABLED is not allowed in production');
+  const templateId = Number(env.SMSIR_TEMPLATE_ID);
+  const sms = env.SMSIR_API_KEY && Number.isSafeInteger(templateId) && templateId > 0
+    ? { apiKey: env.SMSIR_API_KEY, templateId, parameter: env.SMSIR_PARAMETER || 'CODE', url: env.SMSIR_URL || 'https://api.sms.ir' }
+    : undefined;
   return {
+    sms,
     production,
     port: Number(env.PORT ?? 3001),
     databaseUrl,

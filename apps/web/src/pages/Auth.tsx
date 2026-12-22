@@ -39,7 +39,9 @@ export function Auth({ onDone, note, invite, onJoined }: {
               </Glide>
             )}
             {method === 'mobile' ? (
-              <MobileCode requestPath="auth/otp/request" verifyPath="auth/otp/verify" submit="ورود" onDone={onDone} />
+              <MobileCode requestPath="auth/otp/request" verifyPath="auth/otp/verify" submit="ورود" onDone={onDone}
+                invite={invite} onJoined={onJoined}
+                hint={options.signup || invite ? undefined : 'کد فقط به شماره‌ای فرستاده می‌شود که در «حساب من» ثبت شده است.'} />
             ) : (
               <>
                 <Form submit={register ? 'ساخت حساب' : 'ورود'} onSubmit={async () => {

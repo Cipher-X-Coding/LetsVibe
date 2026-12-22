@@ -2,8 +2,8 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { hash, verify } from '@node-rs/argon2';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { passwordResets, sessions, users, workspaces } from '../db/schema.js';
-import { acceptInvite } from '../workspaces/invites.js';
+import { invites, passwordResets, sessions, users, workspaces } from '../db/schema.js';
+import { acceptInvite, usable } from '../workspaces/invites.js';
 import { newToken, sha256 } from './crypto.js';
 import type { User } from './session.js';
 
@@ -95,6 +95,11 @@ export class AuthService {
       if (e instanceof ConflictException) return (await find())!;
       throw e;
     }
+  }
+
+  /** Whether an invite link can still be used. */
+  async invited(token: string): Promise<boolean> {
+    return (await this.db.select({ id: invites.workspaceId }).from(invites).where(usable(token))).length > 0;
   }
 
   async byPassword(email: string, password: string): Promise<User> {

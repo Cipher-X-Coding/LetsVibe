@@ -95,6 +95,14 @@ jobs:
           curl -ksf -b /tmp/jar https://127.0.0.1/api/auth/me
           # Without a session the server must refuse: sign-in is on.
           test "$(curl -ks -o /dev/null -w '%{http_code}' https://127.0.0.1/api/auth/me)" = 401
+          # Turning SMS sign-in on and off reaches the running server.
+          curl -ksf https://127.0.0.1/api/config | grep -q '"sms":false'
+          printf 'testkey\n123456\n\n' | sh deploy/sms.sh
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/config | grep -q '"sms":true' && break; sleep 2; done
+          curl -ksf https://127.0.0.1/api/config | grep -q '"sms":true'
+          sh deploy/sms.sh off
+          for i in $(seq 60); do curl -ksf https://127.0.0.1/api/config | grep -q '"sms":false' && break; sleep 2; done
+          curl -ksf https://127.0.0.1/api/config | grep -q '"sms":false'
           # Data survives an update.
           sh deploy/setup.sh
           for i in $(seq 60); do curl -ksf https://127.0.0.1/api/health && break; sleep 2; done
