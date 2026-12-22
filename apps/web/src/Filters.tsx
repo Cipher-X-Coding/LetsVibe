@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, type Store, type Workspace } from './api';
 import { DatePicker, jalaliText } from './DatePicker';
-import { Status, useLoad } from './ui';
+import { Icon } from './icons';
+import { Popover, Status, useLoad } from './ui';
 
 const PRESETS = {
   today: 'امروز', yesterday: 'دیروز', '7d': '۷ روز', '30d': '۳۰ روز',
@@ -40,7 +41,7 @@ export function useLive<T>(load: () => Promise<T>) {
 }
 
 // Kept while moving between pages.
-const chosen = { preset: 'month' as Preset, from: '', to: '', compare: 'previous' as 'previous' | 'year', store: '' };
+const chosen = { preset: '30d' as Preset, from: '', to: '', compare: 'previous' as 'previous' | 'year', store: '' };
 
 export function usePeriod() {
   const [value, setValue] = useState({ ...chosen, currency: '' });
@@ -66,32 +67,56 @@ export function CurrencySelect({ data, onChange }: { data?: { currency: string; 
   );
 }
 
-export function PeriodControls({ period, data, noCompare }: {
-  period: ReturnType<typeof usePeriod>; data?: { currency: string; currencies: string[] }; noCompare?: boolean;
+const COMPARE = { previous: 'دورهٔ قبل', year: 'سال قبل' };
+
+function Option({ chosen, onClick, children }: { chosen: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="option" aria-pressed={chosen} onClick={onClick}>
+      {children}{chosen && <Icon name="check" size={16} />}
+    </button>
+  );
+}
+
+/** The period, what it is compared with, and the page's actions, in one row. */
+export function PeriodControls({ period, data, noCompare, actions }: {
+  period: ReturnType<typeof usePeriod>; data?: { currency: string; currencies: string[] }; noCompare?: boolean; actions?: ReactNode;
 }) {
   const { preset, from, to, compare, set } = period;
+  const chosenRange = preset === 'custom' && period.ready ? range({ from, to }) : PRESETS[preset];
   return (
     <>
-      <div className="pills" role="group" aria-label="بازهٔ زمانی">
-        {(Object.keys(PRESETS) as Preset[]).map((p) => (
-          <button type="button" key={p} aria-pressed={preset === p} onClick={() => set({ preset: p })}>{PRESETS[p]}</button>
-        ))}
-      </div>
-      {preset === 'custom' && (
-        <div className="controls">
-          <DatePicker label="از" value={from} onChange={(v) => set({ from: v })} />
-          <DatePicker label="تا" value={to} onChange={(v) => set({ to: v })} />
-          {from && to && from > to && <span className="error">تاریخ شروع بعد از تاریخ پایان است.</span>}
-        </div>
-      )}
-      <div className="controls">
+      <div className="toolbar">
+        <Popover icon="calendar" label={chosenRange} title="بازهٔ زمانی">
+          {(close) => (
+            <>
+              <div className="options">
+                {(Object.keys(PRESETS) as Preset[]).map((p) => (
+                  <Option key={p} chosen={preset === p} onClick={() => { set({ preset: p }); if (p !== 'custom') close(); }}>{PRESETS[p]}</Option>
+                ))}
+              </div>
+              {preset === 'custom' && (
+                <div className="custom">
+                  <DatePicker label="از" value={from} onChange={(v) => set({ from: v })} />
+                  <DatePicker label="تا" value={to} onChange={(v) => set({ to: v })} />
+                  {from && to && from > to && <span className="error">تاریخ شروع بعد از تاریخ پایان است.</span>}
+                </div>
+              )}
+            </>
+          )}
+        </Popover>
         {!noCompare && (
-          <div className="pills" role="group" aria-label="مقایسه با">
-            <button type="button" aria-pressed={compare === 'previous'} onClick={() => set({ compare: 'previous' })}>دورهٔ قبل</button>
-            <button type="button" aria-pressed={compare === 'year'} onClick={() => set({ compare: 'year' })}>سال قبل</button>
-          </div>
+          <Popover icon="compare" label={`مقایسه با ${COMPARE[compare]}`} title="مقایسه با">
+            {(close) => (
+              <div className="options">
+                {(Object.keys(COMPARE) as (keyof typeof COMPARE)[]).map((c) => (
+                  <Option key={c} chosen={compare === c} onClick={() => { set({ compare: c }); close(); }}>{COMPARE[c]}</Option>
+                ))}
+              </div>
+            )}
+          </Popover>
         )}
         <CurrencySelect data={data} onChange={(currency) => set({ currency })} />
+        {actions && <div className="actions">{actions}</div>}
       </div>
       {!period.ready && <p className="muted">تاریخ شروع و پایان را انتخاب کنید.</p>}
     </>
@@ -110,7 +135,7 @@ export function StorePage({ workspace, title, children }: {
   const id = all ? 'all' : store?.id;
   return (
     <>
-      <div className="row">
+      <div className="row head">
         <h1>{title}</h1>
         {data && data.length > 1 && (
           <select className="narrow" aria-label="فروشگاه" value={id} onChange={(e) => { chosen.store = e.target.value; setSelected(e.target.value); }}>

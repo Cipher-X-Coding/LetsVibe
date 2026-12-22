@@ -1,4 +1,5 @@
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Icon, type IconName } from './icons';
 
 export function Field(props: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   const { label, ...input } = props;
@@ -54,7 +55,7 @@ export function useLoad<T>(load: () => Promise<T>) {
 
 export function Status({ error, loading }: { error: string; loading: boolean }) {
   if (error) return <p className="error" role="alert">{error}</p>;
-  return loading ? <p className="muted">در حال بارگذاری…</p> : null;
+  return loading ? <div className="skeleton" role="status"><span className="sr-only">در حال بارگذاری…</span></div> : null;
 }
 
 export const Logo = () => (
@@ -77,7 +78,32 @@ export function ThemeToggle() {
   }
   return (
     <button type="button" className="ghost" onClick={toggle}>
+      <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       {theme === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره'}
     </button>
+  );
+}
+
+/** A button that opens a small panel; on phones the panel is a sheet at the bottom of the screen. */
+export function Popover({ icon, label, title, className, children }: {
+  icon?: IconName; label: ReactNode; title: string; className?: string; children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => { if (!root.current!.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+  return (
+    <div className={`popover ${className ?? ''}`} ref={root} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>
+      <button type="button" className="trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {icon && <Icon name={icon} />}
+        <span>{label}</span>
+        <Icon name="chevron" size={14} />
+      </button>
+      {open && <div className="panel" role="dialog" aria-label={title}>{children(() => setOpen(false))}</div>}
+    </div>
   );
 }

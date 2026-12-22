@@ -54,7 +54,9 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
 
   return (
     <>
-      <PeriodControls period={period} data={data} />
+      <PeriodControls period={period} data={data} actions={ready && shown && (
+        <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
+      )} />
       <div className="pills" role="group" aria-label="تفکیک بر اساس">
         {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
           <button type="button" key={d} aria-pressed={by === d} onClick={() => { setBy(d); setLimit(PAGE); setOpen([]); }}>{DIMENSIONS[d].label}</button>
@@ -63,7 +65,6 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       <Status error={error} loading={ready && !shown} />
       {ready && shown && (
         <>
-          <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
           <h2 className="print-only">فروش به تفکیک {names.label}</h2>
           <p className="muted">{range(shown.period)} · مقایسه با {range(shown.comparedPeriod)}</p>
           <div className="card scroll">
