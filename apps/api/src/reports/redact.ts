@@ -24,8 +24,8 @@ export function redactReport(r: Result<ReportService['report']>) {
 
 export function redactBreakdown(r: Result<BreakdownService['breakdown']>) {
   type Row = (typeof r.rows)[number];
-  const row = (x: Row): { key: string; name: string; quantity: number; previousQuantity: number; children?: unknown[] } => ({
-    key: x.key, name: x.name, quantity: x.quantity, previousQuantity: x.previousQuantity,
+  const row = (x: Row): { key: string; name: string; quantity: number; previousQuantity: number; items?: number; children?: unknown[] } => ({
+    key: x.key, name: x.name, quantity: x.quantity, previousQuantity: x.previousQuantity, items: x.items,
     children: x.children && [...x.children].sort(byQuantity).map(row),
   });
   const byQuantity = (a: { quantity: number }, b: { quantity: number }) => b.quantity - a.quantity;

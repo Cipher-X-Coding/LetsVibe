@@ -62,6 +62,8 @@ export const stores = pgTable('stores', {
   /** Order statuses that count as a sale, and the Iranian unit to show; null follows the store. */
   saleStatuses: text('sale_statuses').array().notNull().default(['processing', 'completed']),
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
+  /** The owner's names for sets of payment gateways, such as online and in person. */
+  paymentGroups: jsonb('payment_groups').$type<{ name: string; gateways: string[] }[]>().notNull().default([]),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),

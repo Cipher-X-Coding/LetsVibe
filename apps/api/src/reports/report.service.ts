@@ -13,6 +13,7 @@ export interface ReportStore {
   timezone: string;
   saleStatuses: string[];
   displayUnit: 'IRT' | 'IRR' | null;
+  paymentGroups?: { name: string; gateways: string[] }[];
 }
 export interface ReportQuery {
   preset: Preset;
