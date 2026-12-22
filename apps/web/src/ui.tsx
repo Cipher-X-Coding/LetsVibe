@@ -68,11 +68,17 @@ export const Logo = () => (
   </span>
 );
 
+/** Also colours the title bar of the installed app, to match the page. */
+export function applyTheme(theme: string) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'dark' ? '#1a1c22' : '#ffffff');
+}
+
 export function ThemeToggle() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme!);
   function toggle() {
     const next = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
+    applyTheme(next);
     try { localStorage.setItem('theme', next); } catch { /* storage may be blocked in an iframe */ }
     setTheme(next);
   }

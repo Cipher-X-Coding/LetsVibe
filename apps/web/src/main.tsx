@@ -16,12 +16,14 @@ import { Stores, StorePageSettings } from './pages/Stores';
 import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
 import { Icon, type IconName } from './icons';
-import { Logo, Popover, ThemeToggle } from './ui';
+import { InstallButton } from './install';
+import { applyTheme, Logo, Popover, ThemeToggle } from './ui';
 
 let saved: string | null = null;
 try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked in an iframe */ }
-document.documentElement.dataset.theme =
-  saved ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+applyTheme(saved ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+// Absent over plain HTTP; a browser may also refuse it, and the site works without it.
+void navigator.serviceWorker?.register('/sw.js').catch(() => {});
 
 function App() {
   const [me, setMe] = useState<Me | null>();
@@ -98,12 +100,14 @@ function App() {
         </nav>
         <div className="bottom">
           <span className="who"><b>{me.user.name}</b><span className="muted">{workspace.name}</span></span>
+          <InstallButton />
           {session}
         </div>
       </aside>
       <header className="topbar">
         <Logo />
         {chooser}
+        <InstallButton />
       </header>
       <nav className="tabbar" aria-label="بخش‌ها">
         {links(reports)}

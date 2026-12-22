@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api';
+import { InstallButton } from '../install';
 import { Field, Form, Logo, Status, ThemeToggle, useLoad } from '../ui';
 import { MobileCode } from './MobileCode';
 
@@ -66,6 +67,7 @@ export function Auth({ onDone, note, invite, onJoined }: {
             )}
           </>
         )}
+        <InstallButton />
         <ThemeToggle />
       </div>
     </main>

@@ -84,6 +84,10 @@ jobs:
           curl -ksf https://127.0.0.1/api/health
           curl -ksf https://127.0.0.1/stores | grep -q 'id="root"'
           curl -ksf -o /tmp/plugin.zip https://127.0.0.1/ravand-plugin.zip
+          # What a browser needs to install the app.
+          curl -ksfI https://127.0.0.1/manifest.webmanifest | grep -qi '^content-type: application/manifest+json'
+          curl -ksfI https://127.0.0.1/sw.js | grep -qi '^content-type: .*javascript'
+          curl -ksfI https://127.0.0.1/icon-512.png | grep -qi '^content-type: image/png'
           unzip -t /tmp/plugin.zip
           post() { curl -ks -o /tmp/out -w '%{http_code}' -b /tmp/jar -c /tmp/jar -H 'x-ravand: 1' -H 'content-type: application/json' -d "$2" "https://127.0.0.1/api/$1"; }
           test "$(post auth/register '{"name":"مالک","email":"a@example.com","password":"password123"}')" -lt 300 || { cat /tmp/out; exit 1; }
@@ -118,7 +122,7 @@ jobs:
           if ! bash /tmp/smoke.sh > /tmp/smoke.log 2>&1; then
             cat /tmp/smoke.log
             dc="docker compose -f deploy/compose.yml"
-            { grep '^+' /tmp/smoke.log | tail -6; $dc ps -a --format '{{.Service}} {{.Status}}';
+            { grep '^+' /tmp/smoke.log | tail -6; grep -v '^+' /tmp/smoke.log | tail -3; grep -o 'bind host port.*' /tmp/smoke.log | cut -c1-200; sudo ss -ltnp '( sport = :80 or sport = :443 )'; $dc ps -a --format '{{.Service}} {{.Status}}';
               $dc logs --tail=8 api db; $dc logs web | grep -E '"level":"(error|warn)"' | tail -4; } > /tmp/why.log 2>&1 || true
             echo "::error title=End-to-end failed::$(cut -c1-250 /tmp/why.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             exit 1
