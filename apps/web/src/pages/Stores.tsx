@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, type Store, type Workspace } from '../api';
 import { Icon } from '../icons';
-import { Status, useLoad } from '../ui';
-import { CombinedSettings, Section, StoreSettings } from './StoreSettings';
+import { Section, Status, useLoad } from '../ui';
+import { CombinedSettings, StoreSettings } from './StoreSettings';
 
 const number = (n: number) => n.toLocaleString('fa-IR');
 const dateTime = (v: string) => new Date(v).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });

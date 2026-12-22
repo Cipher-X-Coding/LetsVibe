@@ -115,3 +115,16 @@ const watch = (changed: () => void) => {
 };
 /** A phone-sized screen, where wide tables are laid out differently. */
 export const useNarrow = () => useSyncExternalStore(watch, () => narrow.matches);
+
+/** A settings block: what it is about on one side, its fields in a card on the other. */
+export function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <section className="section">
+      <div>
+        <h2>{title}</h2>
+        <p className="muted">{hint}</p>
+      </div>
+      <div className="card">{children}</div>
+    </section>
+  );
+}

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, type Workspace } from '../api';
-import { Form, Status, useLoad } from '../ui';
+import { Form, Section, Status, useLoad } from '../ui';
 
 const STATUSES: Record<string, string> = {
   pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
@@ -9,19 +9,6 @@ const STATUSES: Record<string, string> = {
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
   paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;
-}
-
-/** A settings block: what it is about on one side, its fields in a card on the other. */
-export function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return (
-    <section className="section">
-      <div>
-        <h2>{title}</h2>
-        <p className="muted">{hint}</p>
-      </div>
-      <div className="card">{children}</div>
-    </section>
-  );
 }
 
 export function StoreSettings({ path }: { path: string }) {
