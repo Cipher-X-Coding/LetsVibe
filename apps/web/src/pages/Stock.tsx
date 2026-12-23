@@ -6,6 +6,7 @@ import { same } from '../Search';
 import { Glide, Select, Status, Help } from '../ui';
 import { ClearanceList } from './Clearance';
 import { ArrivalList } from './Arrivals';
+import { RestockList } from './Restock';
 
 const WINDOWS = [[7, 'سرعت فروش ۷ روز اخیر'], [30, 'سرعت فروش ۳۰ روز اخیر'], [90, 'سرعت فروش ۹۰ روز اخیر']] as const;
 const TABS = { soon: 'رو به اتمام', out: 'تمام‌شده', enough: 'کافی', idle: 'بدون فروش', uncounted: 'بدون تعداد' } as const;
@@ -88,15 +89,17 @@ function View({ path, all }: { path: string; all: boolean }) {
 }
 
 function Sections({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
-  const [tab, setTab] = useState<'days' | 'arrivals' | 'idle'>('days');
+  const [tab, setTab] = useState<'days' | 'buy' | 'arrivals' | 'idle'>('days');
   return (
     <>
       <Glide className="pills" role="group" aria-label="بخش‌های موجودی">
         <button type="button" aria-pressed={tab === 'days'} onClick={() => setTab('days')}>روز باقی‌مانده</button>
+        <button type="button" aria-pressed={tab === 'buy'} onClick={() => setTab('buy')}>پیشنهاد خرید</button>
         <button type="button" aria-pressed={tab === 'arrivals'} onClick={() => setTab('arrivals')}>سرعت فروش</button>
         <button type="button" aria-pressed={tab === 'idle'} onClick={() => setTab('idle')}>کالای راکد</button>
       </Glide>
-      {tab === 'idle' ? <ClearanceList path={path} all={all} />
+      {tab === 'buy' ? <RestockList path={path} all={all} />
+        : tab === 'idle' ? <ClearanceList path={path} all={all} />
         : tab === 'arrivals' ? <ArrivalList workspace={workspace} path={path} all={all} />
           : <View path={path} all={all} />}
     </>
