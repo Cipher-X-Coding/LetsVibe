@@ -4,7 +4,7 @@ import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, t
 import { ExportBar } from '../Export';
 import { Icon } from '../icons';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Glide, Select, Status, useNarrow } from '../ui';
+import { Glide, Select, Status, useNarrow, Help } from '../ui';
 import { GatewayReport, TogetherReport } from './Orders';
 import { ProductReport } from './Products';
 
@@ -213,7 +213,16 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       {ready && shown && (
         <>
           <h2 className="print-only">فروش به تفکیک {names.label}</h2>
+          <div className="lead">
           <p className="muted">{range(shown.period)} · مقایسه با {range(shown.comparedPeriod)}</p>
+          {(groups.length > 0 || by === 'attribute' || by === 'category') && (
+            <Help>
+              {groups.length > 0 && <p>ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است. برای دیدن سهم هر درگاه، روی عدد بزنید.</p>}
+              {by === 'attribute' && <p>فقط کالاهای متغیر شمرده می‌شوند{!hide && '؛ سهم هر مقدار از فروش کالاهایی است که همین ویژگی را دارند'}. سفارش‌های قبل از افزونهٔ ۰٫۵ بعد از «ارسال دوبارهٔ سفارش‌های قبلی» در تنظیمات افزونه دیده می‌شوند.</p>}
+              {by === 'category' && <p>محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
+            </Help>
+          )}
+        </div>
           {by === 'attribute' && shown.rows.length > 1 && (
             <Glide className="pills no-print" role="group" aria-label="ویژگی">
               {shown.rows.map((r) => (
@@ -286,9 +295,6 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             )}
           </div>
           {!hide && narrow && listed.length > 0 && <p className="muted">مبلغ‌ها: {names.amount} ({money})</p>}
-          {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است. برای دیدن سهم هر درگاه، روی عدد بزنید.</p>}
-          {by === 'attribute' && <p className="muted">فقط کالاهای متغیر شمرده می‌شوند{!hide && '؛ سهم هر مقدار از فروش کالاهایی است که همین ویژگی را دارند'}. سفارش‌های قبل از افزونهٔ ۰٫۵ بعد از «ارسال دوبارهٔ سفارش‌های قبلی» در تنظیمات افزونه دیده می‌شوند.</p>}
-          {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
           {split && (
             <Split product={split.row.name} group={groups[split.index]!} gateways={split.row.gateways![split.index]!}
               amount={hide ? undefined : amount} money={money} done={() => setSplit(undefined)} />

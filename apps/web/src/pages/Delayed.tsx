@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api, currencyName, type Delayed } from '../api';
 import { number, useLive } from '../Filters';
-import { Select, Status } from '../ui';
+import { Select, Status, Help } from '../ui';
 
 const DAYS = [[2, 'دست‌کم ۲ روز پیش'], [3, 'دست‌کم ۳ روز پیش'], [5, 'دست‌کم ۵ روز پیش'], [7, 'دست‌کم یک هفته پیش']] as const;
 const PAGE = 30;
@@ -17,11 +17,11 @@ export function DelayedList({ path, all }: { path: string; all: boolean }) {
     <>
       <div className="toolbar">
         <Select label="پرداخت‌شده" icon="calendar" prefix="پرداخت‌شده " value={days} options={DAYS} onChange={(v) => { setDays(v); setLimit(PAGE); }} />
+        <Help><p>سفارش‌هایی که پولشان گرفته شده و هنوز «تکمیل‌شده» نیستند. قدیمی‌ترها بالاترند.</p></Help>
       </div>
       <Status error={error} loading={!data} />
       {data && (
         <>
-          <p className="muted">سفارش‌هایی که پولشان گرفته شده و هنوز «تکمیل‌شده» نیستند. قدیمی‌ترها بالاترند.</p>
           {data.unused.length > 0 && (
             <p className="notice">در {number(data.within)} روز اخیر هیچ سفارشی {all && `از «${data.unused.join('»، «')}» `}«تکمیل‌شده» نشده است. اگر بعد از ارسال وضعیت را عوض نمی‌کنید، این فهرست درست نیست.</p>
           )}

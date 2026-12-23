@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, currencyName, type Clearance } from '../api';
 import { number, useLive } from '../Filters';
 import { same } from '../Search';
-import { Select, Status } from '../ui';
+import { Select, Status, Help } from '../ui';
 
 const WINDOWS = [[30, 'بدون فروش در ۳۰ روز'], [60, 'بدون فروش در ۶۰ روز'], [90, 'بدون فروش در ۹۰ روز']] as const;
 const PAGE = 30;
@@ -29,10 +29,13 @@ export function ClearanceList({ path, all }: { path: string; all: boolean }) {
       {data && data.missing.length > 0 && <p className="notice">موجودی {all ? `«${data.missing.join('»، «')}»` : 'این فروشگاه'} هنوز نرسیده است.</p>}
       {data && (
         <>
+          <div className="lead">
           <p className="muted">
             {number(data.rows.length)} کالا موجود است و در {number(data.window)} روز اخیر فروشی نداشته.
             {data.tied !== undefined && data.tied > 0 && <> حدود <b>{amount(data.tied)}</b> (به قیمت خرید) در آن‌ها خوابیده است.</>}
           </p>
+          <Help><p>کالای تازه‌اضافه‌شده هم ممکن است در این فهرست باشد. قیمت، آخرین مبلغی است که واقعاً پرداخت شده؛ تخفیف با قیمت خرید و بیشترین کارمزد درگاه حساب می‌شود.</p></Help>
+          </div>
           <div className="card">
             {data.rows.length === 0 ? <p className="muted">کالای راکدی نیست.</p> : (
               <>
@@ -69,9 +72,6 @@ export function ClearanceList({ path, all }: { path: string; all: boolean }) {
               </>
             )}
           </div>
-          <p className="muted">
-            کالای تازه‌اضافه‌شده هم ممکن است در این فهرست باشد. قیمت، آخرین مبلغی است که واقعاً پرداخت شده؛ تخفیف با قیمت خرید و بیشترین کارمزد درگاه حساب می‌شود.
-          </p>
         </>
       )}
     </>

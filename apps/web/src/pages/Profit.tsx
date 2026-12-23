@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
-import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Select, Status } from '../ui';
+import { amountIn, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
+import { Select, Status, Help } from '../ui';
 
 const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
 const PAGE = 30;
@@ -21,7 +21,7 @@ function View({ path }: { path: string }) {
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
 
-  const tile = (title: string, value: string, now: number, before: number) => (
+  const tile = (title: string, value: ReactNode, now: number, before: number) => (
     <div className="kpi">
       <span className="muted">{title}</span>
       <b>{value}</b>
@@ -47,31 +47,44 @@ function View({ path }: { path: string }) {
         : data!.products.filter((p) => p.unknownQuantity > 0).sort((a, b) => b.unknownSales - a.unknownSales);
     return (
       <>
-        <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+        <div className="lead">
+          <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+          <Help>
+            <p>سود ناخالصِ کالاهای فروخته‌شده در این بازه: مبلغ فروش (بعد از تخفیف، بدون مالیات و هزینهٔ ارسال) منهای قیمت خرید. مرجوعی از همان فروش کم شده است.</p>
+            {current.feeAll > 0 && (
+              <p>کارمزد درگاه‌ها هم از سود کم شده است: {amount(current.fee)} {money}.
+                {Math.round(current.feeAll - current.fee) > 0 && ` کل کارمزد این بازه ${amount(current.feeAll)} ${money} است؛ سهم کالاهای بدون قیمت خرید از سود کم نشده.`}</p>
+            )}
+            <p>کارمزد از مبلغ پرداختی هر سفارش (با ارسال و مالیات، منهای مرجوعی) حساب می‌شود. درصد هر درگاه را مالک در «فروشگاه‌ها»، تنظیمات فروشگاه، وارد می‌کند.</p>
+          </Help>
+        </div>
         {data!.group !== null && <p className="muted">فقط سفارش‌هایی که با درگاه‌های «{data!.groups.find((g) => g.key === data!.group)?.name}» پرداخت شده‌اند.</p>}
         <div className="card trend">
           <div className="metrics">
-            {tile(`${current.feeAll > 0 ? 'سود بعد از کارمزد' : 'سود ناخالص'} (${money})`, amount(current.profit), current.profit, previous.profit)}
+            {tile(`${current.feeAll > 0 ? 'سود بعد از کارمزد' : 'سود ناخالص'} (${money})`, <Figure value={current.profit} currency={data!.currency} />, current.profit, previous.profit)}
             {tile('حاشیهٔ سود', `${number(current.margin, 1)}٪`, current.margin, previous.margin)}
-            {tile(`فروش حساب‌شده (${money})`, amount(current.costedSales), current.costedSales, previous.costedSales)}
-            {tile(`قیمت خرید آن (${money})`, amount(current.cost), current.cost, previous.cost)}
+            {tile(`فروش حساب‌شده (${money})`, <Figure value={current.costedSales} currency={data!.currency} />, current.costedSales, previous.costedSales)}
+            {tile(`قیمت خرید آن (${money})`, <Figure value={current.cost} currency={data!.currency} />, current.cost, previous.cost)}
           </div>
-          <p className="muted">سود ناخالصِ کالاهای فروخته‌شده در این بازه: مبلغ فروش (بعد از تخفیف، بدون مالیات و هزینهٔ ارسال) منهای قیمت خرید. مرجوعی از همان فروش کم شده است.</p>
-          {current.feeAll > 0 && (
-            <p className="muted">کارمزد درگاه‌ها هم از سود کم شده است: {amount(current.fee)} {money}.
-              {Math.round(current.feeAll - current.fee) > 0 && ` کل کارمزد این بازه ${amount(current.feeAll)} ${money} است؛ سهم کالاهای بدون قیمت خرید از سود کم نشده.`}</p>
-          )}
         </div>
 
         {(current.unknownQuantity > 0 || current.estimatedShare > 0 || current.zeroQuantity > 0 || current.bareRefunds > 0) && (
-          <div className="card">
-            {current.unknownQuantity > 0 && (
-              <p>{number(current.unknownQuantity)} عدد ({amount(current.unknownSales)} {money} فروش) قیمت خرید ندارد و در سود نیامده است.
-                {!current.costedSales && ' اگر قیمت خرید در سایت ثبت شده، افزونهٔ ۰٫۶٫۰ را نصب و «ارسال دوبارهٔ سفارش‌های قبلی» را بزنید.'}</p>
-            )}
-            {current.estimatedShare > 0 && <p>{number(current.estimatedShare, 1)}٪ فروشِ حساب‌شده «برآوردی» است: سفارش قدیمی بوده و با قیمت خرید فعلی محاسبه شده.</p>}
-            {current.zeroQuantity > 0 && <p>{number(current.zeroQuantity)} عدد قیمت خرید «صفر» دارد؛ اگر صفر واقعی نیست، آن را در سایت درست کنید.</p>}
-            {current.bareRefunds > 0 && <p>{amount(current.bareRefunds)} {money} مبلغ برگشتیِ بدون کالا از سود کل کم شده است.</p>}
+          <div className="card warnings">
+            <ul>
+              {current.unknownQuantity > 0 && (
+                <li>{number(current.unknownQuantity)} عدد قیمت خرید ندارد.
+                  {!current.costedSales && ' اگر قیمت خرید در سایت ثبت شده، افزونهٔ ۰٫۶٫۰ را نصب و «ارسال دوبارهٔ سفارش‌های قبلی» را بزنید.'}</li>
+              )}
+              {current.estimatedShare > 0 && <li>{number(current.estimatedShare, 1)}٪ فروش «برآوردی» است.</li>}
+              {current.zeroQuantity > 0 && <li>{number(current.zeroQuantity)} عدد قیمت خرید «صفر» دارد.</li>}
+              {current.bareRefunds > 0 && <li>{amount(current.bareRefunds)} {money} برگشتیِ بدون کالا</li>}
+            </ul>
+            <Help>
+              {current.unknownQuantity > 0 && <p>کالای بدون قیمت خرید ({amount(current.unknownSales)} {money} فروش) در سود نیامده است.</p>}
+              {current.estimatedShare > 0 && <p>«برآوردی» یعنی سفارش قدیمی بوده و با قیمت خرید فعلی محاسبه شده.</p>}
+              {current.zeroQuantity > 0 && <p>اگر قیمت خرید واقعاً صفر نیست، آن را در سایت درست کنید.</p>}
+              {current.bareRefunds > 0 && <p>مبلغی که بدون مشخص کردن کالا برگشت داده شده، از سود کل کم شده است.</p>}
+            </Help>
           </div>
         )}
 
@@ -110,7 +123,6 @@ function View({ path }: { path: string }) {
                   </li>
                 ))}
               </ul>
-              <p className="muted">کارمزد از مبلغ پرداختی هر سفارش (با ارسال و مالیات، منهای مرجوعی) حساب می‌شود. درصد هر درگاه را مالک در «فروشگاه‌ها»، تنظیمات فروشگاه، وارد می‌کند.</p>
             </div>
           </>
         )}

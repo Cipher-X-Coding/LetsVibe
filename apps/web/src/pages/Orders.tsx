@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { api, currencyName, type GatewaySuccess, type Together } from '../api';
 import { amountIn, Change, number, range, useLive } from '../Filters';
-import { Status } from '../ui';
+import { Status, Help } from '../ui';
 
 interface Props { path: string; ready: boolean; query: string; hide: boolean }
 
@@ -33,7 +33,7 @@ export function GatewayReport({ path, ready, query, hide }: Props) {
       {ready && data && (
         <>
           <h2 className="print-only">موفقیت درگاه‌ها</h2>
-          <p className="muted">{range(data.period)} · مقایسه با {range(data.comparedPeriod)}</p>
+          <div className="lead"><p className="muted">{range(data.period)} · مقایسه با {range(data.comparedPeriod)}</p><Help><p>درصد موفق از سفارش‌های ثبت‌شده در این بازه است و «در انتظار»ها در آن حساب نمی‌شوند. ووکامرس برای هر سفارش فقط درگاهِ آخرین تلاش را نگه می‌دارد.</p></Help></div>
           <div className="card">
             {data.rows.length === 0 ? <p className="muted">در این بازه سفارشی نیست.</p> : (
               <ul className="rows">
@@ -42,7 +42,6 @@ export function GatewayReport({ path, ready, query, hide }: Props) {
               </ul>
             )}
           </div>
-          <p className="muted">درصد موفق از سفارش‌های ثبت‌شده در این بازه است و «در انتظار»ها در آن حساب نمی‌شوند. ووکامرس برای هر سفارش فقط درگاهِ آخرین تلاش را نگه می‌دارد.</p>
         </>
       )}
     </>

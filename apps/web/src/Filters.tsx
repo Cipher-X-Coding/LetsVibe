@@ -14,6 +14,23 @@ export const number = (v: number, decimals = 2) => v.toLocaleString('fa-IR', { m
 /** Toman and Rial are not written with fractions. */
 export const amountIn = (currency: string | undefined) => (v: number) => number(v, currency === 'IR' ? 0 : 2);
 
+/** Millions and billions in words, so a figure is read at a glance; smaller ones in full. */
+export const brief = (v: number, currency?: string) => {
+  const size = Math.abs(v);
+  if (size >= 1e9) return `${number(v / 1e9, 2)} میلیارد`;
+  if (size >= 1e6) return `${number(v / 1e6, 1)} میلیون`;
+  return amountIn(currency)(v);
+};
+
+/** A short figure that shows itself in full when tapped. */
+export function Figure({ value, currency }: { value: number; currency?: string }) {
+  const [full, setFull] = useState(false);
+  const short = brief(value, currency);
+  const long = amountIn(currency)(value);
+  if (short === long) return <>{long}</>;
+  return <button type="button" className="figure-exact" title={long} onClick={() => setFull(!full)}>{full ? long : short}</button>;
+}
+
 export function Change({ now, before, lowerIsBetter }: { now: number; before: number; lowerIsBetter?: boolean }) {
   if (!before) return <span className="muted change">—</span>;
   const change = ((now - before) / Math.abs(before)) * 100;
