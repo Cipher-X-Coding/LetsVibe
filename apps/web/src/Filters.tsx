@@ -31,7 +31,7 @@ export function Figure({ value, currency }: { value: number; currency?: string }
   const short = brief(value, currency);
   const long = amountIn(currency)(value);
   if (short === long) return <>{long}</>;
-  return <button type="button" className="figure-exact" title={long} onClick={() => setFull(!full)}>{full ? long : short}</button>;
+  return <button type="button" className="figure-exact" data-copy={value} title={long} onClick={() => setFull(!full)}>{full ? long : short}</button>;
 }
 
 export function Change({ now, before, lowerIsBetter }: { now: number; before: number; lowerIsBetter?: boolean }) {
@@ -60,14 +60,24 @@ export function useLive<T>(load: () => Promise<T>) {
   return result;
 }
 
-// Kept while moving between pages.
+// Kept while moving between pages, and on this device for the next visit.
 const chosen = { preset: '30d' as Preset, from: '', to: '', compare: 'previous' as 'previous' | 'year', store: '' };
+try {
+  const kept = JSON.parse(localStorage.getItem('filters') ?? '{}') as Partial<Record<keyof typeof chosen, string>>;
+  if (kept.preset && Object.hasOwn(PRESETS, kept.preset)) chosen.preset = kept.preset as Preset;
+  if (kept.compare === 'year') chosen.compare = kept.compare;
+  for (const key of ['from', 'to', 'store'] as const) if (typeof kept[key] === 'string') chosen[key] = kept[key];
+} catch { /* storage may be blocked in an iframe, or hold something else */ }
+const keep = () => {
+  try { localStorage.setItem('filters', JSON.stringify(chosen)); } catch { /* as above */ }
+};
 
 export function usePeriod() {
   const [value, setValue] = useState({ ...chosen, currency: '' });
   const set = useCallback((next: Partial<typeof value>) => setValue((v) => {
     const merged = { ...v, ...next };
     Object.assign(chosen, { preset: merged.preset, from: merged.from, to: merged.to, compare: merged.compare });
+    keep();
     return merged;
   }), []);
   const { preset, from, to, compare, currency } = value;
@@ -150,7 +160,7 @@ export function StorePage({ workspace, title, children }: {
       <div className="row head">
         <h1>{title}</h1>
         {data && data.length > 1 && (
-          <Select label="فروشگاه" icon="stores" value={id ?? ''} onChange={(v) => { chosen.store = v; setSelected(v); }}
+          <Select label="فروشگاه" icon="stores" value={id ?? ''} onChange={(v) => { chosen.store = v; keep(); setSelected(v); }}
             options={[['all', 'همهٔ فروشگاه‌ها'] as const, ...data.map((x) => [x.id, x.name] as const)]} />
         )}
       </div>

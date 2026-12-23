@@ -4,6 +4,7 @@ import { Fragment, StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, type Me, type Section } from './api';
+import { holdToCopy } from './copy';
 import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
 import { BreakdownPage } from './pages/Breakdown';
@@ -32,6 +33,7 @@ try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked
 applyTheme(saved ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 // Absent over plain HTTP; a browser may also refuse it, and the site works without it.
 void navigator.serviceWorker?.register('/sw.js').catch(() => {});
+holdToCopy();
 
 function App() {
   const [me, setMe] = useState<Me | null>();
@@ -107,7 +109,11 @@ function App() {
   const used = [...reports, ...work];
   const daily = used.length >= 4 ? used.slice(0, 4) : [...used, manage[0]!];
   const links = (list: Item[], onClick?: () => void) => list.map(([to, label, icon]) => (
-    <NavLink key={to} to={to} end={to === '/'} onClick={onClick}><Icon name={icon} /><span>{label}</span></NavLink>
+    // Tapping the page one is already on goes back to its top.
+    <NavLink key={to} to={to} end={to === '/'} onClick={() => {
+      if (to === location.pathname) window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      onClick?.();
+    }}><Icon name={icon} /><span>{label}</span></NavLink>
   ));
   const grouped = (shown: (item: Item) => boolean, onClick?: () => void) => groups.map(([title, list]) => {
     const rest = list.filter(shown);

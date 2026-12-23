@@ -132,6 +132,15 @@ export function Popover({ icon, label, name, title, className, children }: {
     return () => document.removeEventListener('pointerdown', outside);
   }, [open, close]);
 
+  // Android's back button closes the sheet instead of leaving the page.
+  useEffect(() => {
+    const Watcher = (window as { CloseWatcher?: new () => { onclose: () => void; destroy: () => void } }).CloseWatcher;
+    if (!open || !Watcher) return;
+    const watcher = new Watcher();
+    watcher.onclose = close;
+    return () => watcher.destroy();
+  }, [open, close]);
+
   function keys(e: React.KeyboardEvent) {
     if (state === 'closed') return;
     if (e.key === 'Escape') { e.stopPropagation(); return dismiss(); }
