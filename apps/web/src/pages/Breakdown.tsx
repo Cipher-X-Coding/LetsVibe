@@ -6,6 +6,7 @@ import { Icon } from '../icons';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Glide, Select, Status, useNarrow } from '../ui';
 import { GatewayReport, TogetherReport } from './Orders';
+import { ProductReport } from './Products';
 
 const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: string }> = {
   product: { label: 'محصول', amount: 'فروش خالص', quantity: 'تعداد' },
@@ -20,7 +21,7 @@ const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: s
 type Sort = 'amount' | 'quantity' | 'items' | 'change' | `group:${number}`;
 const PAGE = 50;
 /** Reports about whole orders, shown as tabs beside the breakdowns. */
-const ORDER_TABS = { success: 'موفقیت درگاه', together: 'خرید با هم' };
+const ORDER_TABS = { insight: 'تحلیل محصول', success: 'موفقیت درگاه', together: 'خرید با هم' };
 type Tab = Dimension | keyof typeof ORDER_TABS;
 
 /** «مشکی» rather than «کیف - مشکی» under the product's own heading; names across stores end with the store's. */
@@ -69,7 +70,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const hide = workspace.hideAmounts;
   const period = usePeriod();
   const [tab, setTab] = useState<Tab>('product');
-  const extra = tab === 'success' || tab === 'together';
+  const extra = tab === 'insight' || tab === 'success' || tab === 'together';
   const by: Dimension = extra ? 'product' : tab;
   const [sort, setSort] = useState<Sort>(hide ? 'quantity' : 'amount');
   const [open, setOpen] = useState<string[]>([]);
@@ -193,9 +194,10 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       )} />
       <Glide className="pills" role="group" aria-label="تفکیک بر اساس">
         {([...Object.keys(DIMENSIONS), ...Object.keys(ORDER_TABS)] as Tab[]).map((d) => (
-          <button type="button" key={d} aria-pressed={tab === d} onClick={() => { if (focus) setParams({}, { replace: true }); setTab(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{d === 'success' || d === 'together' ? ORDER_TABS[d] : DIMENSIONS[d].label}</button>
+          <button type="button" key={d} aria-pressed={tab === d} onClick={() => { if (focus) setParams({}, { replace: true }); setTab(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{d === 'insight' || d === 'success' || d === 'together' ? ORDER_TABS[d] : DIMENSIONS[d].label}</button>
         ))}
       </Glide>
+      {tab === 'insight' && <ProductReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'success' && <GatewayReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'together' && <TogetherReport path={path} ready={ready} query={query} hide={hide} />}
       <Status error={extra ? '' : error} loading={ready && !extra && !shown} />

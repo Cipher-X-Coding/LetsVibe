@@ -122,4 +122,87 @@ export class OrderInsightService {
       rows: pairs.sort((x, y) => y.orders - x.orders || y.ofA - x.ofA).slice(0, 50),
     };
   }
+
+  /**
+   * How much of what was sold in the range came back, whenever it came back. A fully refunded order counts
+   * whole even without refunded lines; an amount refunded on its own names no product and is only counted.
+   */
+  async returns(list: ReportStore[], query: ReportQuery, clock = new Date()) {
+    const scope = await this.reports.scope(list, query, clock);
+    const several = list.length > 1;
+    const products = new Map<string, Returned & { key: string; variations: Map<string, Returned> }>();
+    const attributes = new Map<string, { name: string; values: Map<string, Returned> }>();
+    const total = { sold: 0, returned: 0 };
+    let unattributed = 0;
+    const count = (into: { sold: number; returned: number }, sold: number, returned: number) => {
+      into.sold += sold;
+      into.returned += returned;
+    };
+    for (const s of scope.stores) {
+      const { sold } = this.reports.counted(s.store, s.tz, s.range, scope.currency);
+      const [lines, bare] = await Promise.all([
+        // Refunded lines name a product and variation, not an order line, so both sides are summed to that first.
+        this.db.execute<{ id: string; variation: string; name: string; product: string; attributes: { name: string; value: string }[]; sold: string; returned: string }>(sql`
+          with lines as (
+            select o.order_id, o.status, i.product_id, i.variation_id, max(i.name) as name,
+              max(coalesce(nullif(i.product_name, ''), i.name)) as product, (jsonb_agg(i.attributes))->0 as attributes, sum(i.quantity) as sold
+            from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+            where ${sold} group by o.order_id, o.status, i.product_id, i.variation_id, case when i.product_id = 0 then i.name end),
+          back as (
+            select r.order_id, (e->>'productId')::bigint as product_id, (e->>'variationId')::bigint as variation_id,
+              sum((e->>'quantity')::numeric) as quantity
+            from refunds r cross join lateral jsonb_array_elements(r.items) e where r.store_id = ${s.store.id} group by 1, 2, 3)
+          select l.product_id as id, l.variation_id as variation, l.name, l.product, l.attributes, l.sold,
+            case when l.status = 'refunded' then l.sold else least(l.sold, coalesce(b.quantity, 0)) end as returned
+          from lines l left join back b on b.order_id = l.order_id and b.product_id = l.product_id and b.variation_id = l.variation_id
+          order by l.order_id`),
+        this.db.execute<{ orders: string }>(sql`
+          select count(distinct o.order_id) as orders from orders o join refunds r on r.store_id = o.store_id and r.order_id = o.order_id
+          where ${sold} and o.status <> 'refunded' and jsonb_array_length(r.items) = 0 and r.total > 0`),
+      ]);
+      unattributed += Number(bare.rows[0]!.orders);
+      const suffix = several ? ` — ${s.store.name}` : '';
+      // Later orders come last, so a renamed product ends up with its current name.
+      for (const r of lines.rows) {
+        const quantity = Number(r.sold);
+        const returned = Number(r.returned);
+        count(total, quantity, returned);
+        const key = `${s.store.id}:${Number(r.id) || r.product}`;
+        const product = products.get(key) ?? { key, name: '', sold: 0, returned: 0, variations: new Map<string, Returned>() };
+        product.name = r.product + suffix;
+        count(product, quantity, returned);
+        products.set(key, product);
+        if (Number(r.variation)) {
+          const variation = product.variations.get(r.variation) ?? { name: '', sold: 0, returned: 0 };
+          variation.name = r.name.startsWith(`${r.product} - `) ? r.name.slice(r.product.length + 3) : r.name;
+          count(variation, quantity, returned);
+          product.variations.set(r.variation, variation);
+        }
+        for (const a of r.attributes ?? []) {
+          const name = normalize(a.name);
+          const value = normalize(a.value);
+          const attribute = attributes.get(matching(name)) ?? { name, values: new Map<string, Returned>() };
+          const found = attribute.values.get(matching(value)) ?? { name: value, sold: 0, returned: 0 };
+          count(found, quantity, returned);
+          attribute.values.set(matching(value), found);
+          attributes.set(matching(name), attribute);
+        }
+      }
+    }
+    const rated = (r: Returned) => ({ name: r.name, sold: r.sold, returned: r.returned, rate: percent(r.returned, r.sold) });
+    const worst = (a: Returned, b: Returned) => b.returned - a.returned || percent(b.returned, b.sold) - percent(a.returned, a.sold);
+    return {
+      period: describe(scope.stores[0]!.range),
+      currency: scope.currency,
+      currencies: scope.currencies,
+      total: { ...total, rate: percent(total.returned, total.sold) },
+      /** Orders with money given back that names no product. */
+      unattributed,
+      products: [...products.values()].filter((p) => p.returned > 0).sort(worst).slice(0, 100)
+        .map((p) => ({ key: p.key, ...rated(p), variations: [...p.variations.values()].sort(worst).map(rated) })),
+      attributes: [...attributes.values()].map((a) => ({ name: a.name, values: [...a.values.values()].sort(worst).map(rated) })),
+    };
+  }
 }
+
+interface Returned { name: string; sold: number; returned: number }

@@ -98,6 +98,12 @@ interface GatewayFigures { paid: number; failed: number; cancelled: number; wait
 export interface GatewaySuccess extends Money {
   period: Period; comparedPeriod: Period; total: GatewayFigures; rows: (GatewayFigures & { name: string })[];
 }
+interface ReturnedFigures { name: string; sold: number; returned: number; rate: number }
+export interface Returns {
+  period: Period; total: Omit<ReturnedFigures, 'name'>; unattributed: number;
+  products: (ReturnedFigures & { key: string; variations: ReturnedFigures[] })[];
+  attributes: { name: string; values: ReturnedFigures[] }[];
+}
 export interface Together {
   period: Period; orders: number; multiple: number; multipleShare: number;
   rows: { key: string; a: string; b: string; orders: number; ofA: number; ofB: number }[];
