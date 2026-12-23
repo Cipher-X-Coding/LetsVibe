@@ -534,6 +534,8 @@ div.search-row:hover { background: none; }
 .follow-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
 .follow-actions .button { text-decoration: none; border: 1px solid var(--primary); color: var(--accent); border-radius: 8px; padding: .35rem .9rem; font-weight: 600; }
 .follow-actions input:not([type=checkbox]) { flex: 1 1 14rem; width: auto; }
+.follow-actions .counted { display: flex; align-items: center; gap: .5rem; margin: 0; }
+.follow-actions .counted input:not([type=checkbox]) { flex: none; width: 6rem; }
 .choices { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .6rem; }
 .choices button { border-radius: 99px; font-size: .85rem; padding: .15rem .8rem; }
 .choices button[aria-pressed=true] { background: var(--soft); border-color: var(--primary); color: var(--accent); font-weight: 700; }

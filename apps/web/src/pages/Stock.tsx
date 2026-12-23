@@ -5,6 +5,7 @@ import { number, StorePage, useLive } from '../Filters';
 import { same } from '../Search';
 import { Glide, Select, Status, Help } from '../ui';
 import { ClearanceList } from './Clearance';
+import { ArrivalList } from './Arrivals';
 
 const WINDOWS = [[7, 'سرعت فروش ۷ روز اخیر'], [30, 'سرعت فروش ۳۰ روز اخیر'], [90, 'سرعت فروش ۹۰ روز اخیر']] as const;
 const TABS = { soon: 'رو به اتمام', out: 'تمام‌شده', enough: 'کافی', idle: 'بدون فروش', uncounted: 'بدون تعداد' } as const;
@@ -86,19 +87,22 @@ function View({ path, all }: { path: string; all: boolean }) {
   );
 }
 
-function Sections({ path, all }: { path: string; all: boolean }) {
-  const [idle, setIdle] = useState(false);
+function Sections({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
+  const [tab, setTab] = useState<'days' | 'arrivals' | 'idle'>('days');
   return (
     <>
       <Glide className="pills" role="group" aria-label="بخش‌های موجودی">
-        <button type="button" aria-pressed={!idle} onClick={() => setIdle(false)}>روز باقی‌مانده</button>
-        <button type="button" aria-pressed={idle} onClick={() => setIdle(true)}>کالای راکد</button>
+        <button type="button" aria-pressed={tab === 'days'} onClick={() => setTab('days')}>روز باقی‌مانده</button>
+        <button type="button" aria-pressed={tab === 'arrivals'} onClick={() => setTab('arrivals')}>سرعت فروش</button>
+        <button type="button" aria-pressed={tab === 'idle'} onClick={() => setTab('idle')}>کالای راکد</button>
       </Glide>
-      {idle ? <ClearanceList path={path} all={all} /> : <View path={path} all={all} />}
+      {tab === 'idle' ? <ClearanceList path={path} all={all} />
+        : tab === 'arrivals' ? <ArrivalList workspace={workspace} path={path} all={all} />
+          : <View path={path} all={all} />}
     </>
   );
 }
 
 export function StockPage({ workspace }: { workspace: Workspace }) {
-  return <StorePage workspace={workspace} title="موجودی">{(path, all) => <Sections path={path} all={all} />}</StorePage>;
+  return <StorePage workspace={workspace} title="موجودی">{(path, all) => <Sections workspace={workspace} path={path} all={all} />}</StorePage>;
 }

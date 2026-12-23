@@ -75,6 +75,8 @@ export const stores = pgTable('stores', {
   lastSyncAt: time('last_sync_at'),
   /** When the latest whole picture of the stock arrived. */
   stockAt: time('stock_at'),
+  /** Since when receipts of goods are being noticed. */
+  arrivalsSince: time('arrivals_since'),
   /** When the plugin last told of the unfinished carts, and how many of them had no phone number. */
   cartsAt: time('carts_at'),
   anonymousCarts: integer('anonymous_carts').notNull().default(0),
@@ -106,7 +108,22 @@ export const stock = pgTable('stock', {
   /** The address of its small picture in the shop; empty when there is none. */
   image: text('image').notNull().default(''),
   snapshotAt: bigint('snapshot_at', { mode: 'number' }).notNull(),
+  /** Pieces in orders that had been taken out of this stock when the picture was taken. */
+  held: numeric('held', { precision: 14, scale: 4 }),
 }, (t) => [primaryKey({ columns: [t.storeId, t.productId, t.variationId] })]);
+
+/** Goods received: noticed from the stock going up, or written down by a person. */
+export const arrivals = pgTable('arrivals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  storeId: uuid('store_id').notNull().references(() => stores.id, { onDelete: 'cascade' }),
+  productId: bigint('product_id', { mode: 'number' }).notNull(),
+  variationId: bigint('variation_id', { mode: 'number' }).notNull(),
+  at: time('at').notNull(),
+  received: numeric('received', { precision: 14, scale: 4 }).notNull(),
+  /** What was still there when these came. */
+  before: numeric('before', { precision: 14, scale: 4 }).notNull(),
+  manual: boolean('manual').notNull().default(false),
+}, (t) => [index('arrivals_item').on(t.storeId, t.productId, t.variationId)]);
 
 /** Carts that hold something and whose owner is known by a phone number; replaced as a whole each time. */
 export const carts = pgTable('carts', {

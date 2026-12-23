@@ -1,3 +1,4 @@
+import { noticeArrivals } from './arrivals.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
@@ -47,8 +48,10 @@ export class SyncService {
   /** Pages of one picture of the stock; the last one removes what the picture no longer has. */
   async applyStock(storeId: string, body: StockBody): Promise<void> {
     await this.db.transaction(async (tx) => {
+      const held = await noticeArrivals(tx, storeId, body);
       for (const { quantity, ...item } of body.items) {
-        const row = { ...item, storeId, snapshotAt: body.snapshotAt, quantity: quantity === null ? null : amount(quantity) };
+        const row = { ...item, storeId, snapshotAt: body.snapshotAt, quantity: quantity === null ? null : amount(quantity),
+          held: amount(held.get(`${item.productId}:${item.variationId}`) ?? 0) };
         await tx.insert(stock).values(row).onConflictDoUpdate({
           target: [stock.storeId, stock.productId, stock.variationId], set: row, setWhere: lt(stock.snapshotAt, body.snapshotAt),
         });

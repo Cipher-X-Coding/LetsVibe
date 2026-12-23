@@ -18,6 +18,7 @@ import { OrderInsightService } from './reports/orders.service.js';
 import { AlertService } from './reports/alerts.service.js';
 import { ClearanceService } from './reports/clearance.service.js';
 import { StockService } from './reports/stock.service.js';
+import { ArrivalService } from './reports/arrivals.service.js';
 import { ProfitService } from './reports/profit.service.js';
 import { BreakdownService } from './reports/breakdown.service.js';
 import { TimeService } from './reports/time.service.js';
@@ -49,7 +50,7 @@ class AppModule {
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, StockService, AlertService, ClearanceService, SearchService, FollowupService,
+        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, StockService, ArrivalService, AlertService, ClearanceService, SearchService, FollowupService,
       ],
     };
   }
