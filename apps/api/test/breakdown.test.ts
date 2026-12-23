@@ -342,6 +342,9 @@ describe('customers', () => {
     const r = await profit();
     assert.deepEqual([r.current.sales, r.current.costedSales, r.current.cost, r.current.profit, r.current.unknownSales, r.current.unknownQuantity, r.current.zeroQuantity, r.current.bareRefunds],
       [750, 250, 130, 110, 500, 1, 1, 10]);
+    // The days add up to the whole.
+    assert.equal(r.series.reduce((sum, d) => sum + d.profit, 0), r.current.profit);
+    assert.equal(r.series.reduce((sum, d) => sum + d.cost, 0), r.current.cost);
     assert.deepEqual(r.products.map((p) => [p.name, p.profit, p.cost, p.unknownQuantity]),
       [['کالا 3', 50, 0, 0], ['کالا 1', 70, 130, 0], ['کالا 2', 0, 0, 1]].sort((a, b) => (b[1] as number) - (a[1] as number)));
 

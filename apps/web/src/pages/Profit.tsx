@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
+import { Spark, whole } from '../Chart';
 import { amountIn, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Select, Status, Help } from '../ui';
 
@@ -21,11 +22,12 @@ function View({ path }: { path: string }) {
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
 
-  const tile = (title: string, value: ReactNode, now: number, before: number) => (
+  const tile = (title: string, value: ReactNode, now: number, before: number, trend: number[]) => (
     <div className="kpi">
       <span className="muted">{title}</span>
       <b>{value}</b>
       <span className="versus"><Change now={now} before={before} /></span>
+      <Spark values={trend} />
     </div>
   );
   const figures = (f: ProfitFigures) => (f.costedSales ? (
@@ -42,6 +44,7 @@ function View({ path }: { path: string }) {
 
   const body = () => {
     const { current, previous } = data!;
+    const days = whole(data!.series, data!.period.to);
     const listed = sort === 'most' ? data!.products.filter((p) => p.costedSales)
       : sort === 'thin' ? data!.products.filter((p) => p.costedSales).sort((a, b) => a.margin - b.margin)
         : data!.products.filter((p) => p.unknownQuantity > 0).sort((a, b) => b.unknownSales - a.unknownSales);
@@ -61,10 +64,10 @@ function View({ path }: { path: string }) {
         {data!.group !== null && <p className="muted">فقط سفارش‌هایی که با درگاه‌های «{data!.groups.find((g) => g.key === data!.group)?.name}» پرداخت شده‌اند.</p>}
         <div className="card trend">
           <div className="metrics">
-            {tile(`${current.feeAll > 0 ? 'سود بعد از کارمزد' : 'سود ناخالص'} (${money})`, <Figure value={current.profit} currency={data!.currency} />, current.profit, previous.profit)}
-            {tile('حاشیهٔ سود', `${number(current.margin, 1)}٪`, current.margin, previous.margin)}
-            {tile(`فروش حساب‌شده (${money})`, <Figure value={current.costedSales} currency={data!.currency} />, current.costedSales, previous.costedSales)}
-            {tile(`قیمت خرید آن (${money})`, <Figure value={current.cost} currency={data!.currency} />, current.cost, previous.cost)}
+            {tile(`${current.feeAll > 0 ? 'سود بعد از کارمزد' : 'سود ناخالص'} (${money})`, <Figure value={current.profit} currency={data!.currency} />, current.profit, previous.profit, days.map((d) => d.profit))}
+            {tile('حاشیهٔ سود', `${number(current.margin, 1)}٪`, current.margin, previous.margin, days.map((d) => (d.costedSales ? (d.profit / d.costedSales) * 100 : 0)))}
+            {tile(`فروش حساب‌شده (${money})`, <Figure value={current.costedSales} currency={data!.currency} />, current.costedSales, previous.costedSales, days.map((d) => d.costedSales))}
+            {tile(`قیمت خرید آن (${money})`, <Figure value={current.cost} currency={data!.currency} />, current.cost, previous.cost, days.map((d) => d.cost))}
           </div>
         </div>
 
@@ -88,8 +91,9 @@ function View({ path }: { path: string }) {
           </div>
         )}
 
+        <div className="pair">
         {data!.group === null && data!.groups.length > 0 && (
-          <>
+          <section>
             <h2>سود به تفکیک دستهٔ درگاه</h2>
             <div className="card">
               <ul className="rows">
@@ -102,11 +106,11 @@ function View({ path }: { path: string }) {
                 ))}
               </ul>
             </div>
-          </>
+          </section>
         )}
 
         {data!.gateways.length > 0 && (
-          <>
+          <section>
             <h2>سود هر درگاه</h2>
             <div className="card">
               <ul className="rows">
@@ -124,8 +128,9 @@ function View({ path }: { path: string }) {
                 ))}
               </ul>
             </div>
-          </>
+          </section>
         )}
+        </div>
 
         <h2>محصولات</h2>
         <div className="pills no-print" role="group" aria-label="ترتیب">
