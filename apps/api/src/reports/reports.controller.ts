@@ -129,6 +129,13 @@ export class ReportsController {
     });
   }
 
+  /** Pieces only, so there is nothing to hide from members who may not see amounts. */
+  @Get('stores/:sid/returns')
+  async returns(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list } = await this.scope(wid, sid, user, 'breakdown');
+    return this.insights.returns(list, parse(reportQuery, query), new Date());
+  }
+
   @Get('stores/:sid/gateway-success')
   async gatewaySuccess(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');

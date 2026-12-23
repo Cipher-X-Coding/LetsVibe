@@ -296,6 +296,27 @@ describe('customers', () => {
     assert.ok(!/sales/i.test(JSON.stringify(redactCustomers(r))));
   });
 
+  it('counts how much of what was sold came back, by product and size', async () => {
+    const store = await newStore('https://returns.example');
+    const line = (variation: number, size: string, quantity: number) =>
+      ({ product: 1, variation, parent: 'کفش', name: `کفش - ${size}`, total: 100 * quantity, quantity, attributes: { سایز: size } });
+    await load(store, [
+      { id: 1, paid: at(23), lines: [line(11, '۴۰', 2), line(12, '۴۱', 1)], refunds: [{ at: at(24), net: 100, lines: [{ product: 1, variation: 11, total: 100, quantity: 1 }] }] },
+      // Refunded whole by changing its status: no refunded lines.
+      { id: 2, paid: at(23), status: 'refunded', lines: [line(12, '۴۱', 1)], refunds: [{ at: at(24), net: 100 }] },
+      // Money given back without naming a product.
+      { id: 3, paid: at(23), lines: [line(11, '۴۰', 2)], refunds: [{ at: at(24), net: 10 }] },
+      // Returned after the range ended, but sold in it.
+      { id: 4, paid: at(23), lines: [line(11, '۴۰', 1)], refunds: [{ at: '2027-03-01T10:00:00+03:30', net: 100, lines: [{ product: 1, variation: 11, total: 100, quantity: 1 }] }] },
+    ]);
+    const { report } = services();
+    const r = await new OrderInsightService(server.db, report).returns([store], query(), NOW);
+    assert.deepEqual([r.total.sold, r.total.returned, r.unattributed], [7, 3, 1]);
+    assert.deepEqual(r.products.map((p) => [p.name, p.sold, p.returned, p.variations.map((v) => [v.name, v.sold, v.returned])]),
+      [['کفش', 7, 3, [['۴۰', 5, 2], ['۴۱', 2, 1]]]]);
+    assert.deepEqual(r.attributes.map((a) => [a.name, a.values.map((v) => [v.name, v.rate])]), [['سایز', [['۴۰', 40], ['۴۱', 50]]]]);
+  });
+
   it('counts which gateways lose orders, and what is bought together', async () => {
     const store = await newStore('https://gateways.example');
     const line = (product: number, name: string) => ({ product, name, total: 100, quantity: 1 });
