@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
+import { gatewayGroups, matching } from './breakdown.service.js';
 import { dayNumber, isoDay, monthStart, previousMonth } from './jalali.js';
 import type { Moment, Range } from './periods.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
@@ -25,7 +26,8 @@ export type SegmentKey = (typeof SEGMENTS)[number]['key'];
 /** Days between a customer's first and second purchase; each bucket ends at its number. */
 const GAPS = [7, 30, 60, 90, 180, Infinity];
 
-interface Purchase { day: number; second: number; amount: number }
+/** `group` is the gateway group the order was paid through; empty when its gateway is in none. */
+interface Purchase { day: number; second: number; amount: number; group: string }
 export interface Customer {
   store: string;
   key: string;
@@ -33,11 +35,19 @@ export interface Customer {
   orders: Purchase[];
   /** The days they bought on: several orders on one day are one purchase. */
   days: number[];
+  /** The gateway group of their first purchase: where they came from. Each customer is in one. */
+  group: string;
 }
 
 const stamp = (m: Moment) => m.day * 86_400 + m.second;
 const within = (p: Purchase, r: Range) => stamp(p) >= stamp(r.from) && stamp(p) < stamp(r.to);
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+/** The wait in the middle, or null when there are none. */
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length ? Math.round(sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2) : null;
+};
 
 export const segmentOf = (customer: Customer, today: number) =>
   SEGMENTS.find((s) => s.fits(customer.days.length, today - customer.days.at(-1)!))!.key;
@@ -54,21 +64,22 @@ export class CustomerService {
     const scope = await this.reports.scope(list, query, clock, unitOfAll);
     const stores = await Promise.all(scope.stores.map(async (s) => {
       const { orders, rial, saleTime } = this.reports.counted(s.store, s.tz, s.range, scope.currency);
-      const { rows } = await this.db.execute<{ key: string; at: string; amount: string }>(sql`
-        select o.customer_key as key, to_char(${saleTime} at time zone ${s.tz}, 'YYYY-MM-DD HH24:MI:SS') as at,
+      const groupOf = gatewayGroups(s.store);
+      const { rows } = await this.db.execute<{ key: string; at: string; amount: string; method: string }>(sql`
+        select o.customer_key as key, o.payment_method as method, to_char(${saleTime} at time zone ${s.tz}, 'YYYY-MM-DD HH24:MI:SS') as at,
           (o.total - coalesce((select sum(r.total) from refunds r where r.store_id = o.store_id and r.order_id = o.order_id), 0)) * ${rial} as amount
         from orders o where ${orders} order by ${saleTime}, o.order_id`);
       const customers = new Map<string, Customer>();
       const unknown: Purchase[] = [];
       for (const row of rows) {
         const [h, m, sec] = row.at.slice(11).split(':').map(Number);
-        const purchase = { day: dayNumber(row.at.slice(0, 10)), second: h! * 3600 + m! * 60 + sec!, amount: Number(row.amount) };
+        const purchase = { day: dayNumber(row.at.slice(0, 10)), second: h! * 3600 + m! * 60 + sec!, amount: Number(row.amount), group: matching(groupOf(row.method) ?? '') };
         if (!row.key) {
           unknown.push(purchase);
           continue;
         }
         let customer = customers.get(row.key);
-        if (!customer) customers.set(row.key, (customer = { store: s.store.id, key: row.key, orders: [], days: [] }));
+        if (!customer) customers.set(row.key, (customer = { store: s.store.id, key: row.key, orders: [], days: [], group: purchase.group }));
         customer.orders.push(purchase);
         if (customer.days.at(-1) !== purchase.day) customer.days.push(purchase.day);
       }
@@ -77,18 +88,28 @@ export class CustomerService {
     return { scope, stores };
   }
 
-  async customers(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+  /**
+   * With `group` (a key of `groups`, empty for gateways in no group) the report is of the customers who
+   * came in through it, with all their purchases however they paid. An unknown key means everyone.
+   */
+  async customers(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
     const today = Math.max(...stores.map((s) => s.now.day));
-    const everyone = stores.flatMap((s) => s.customers);
+    const all = stores.flatMap((s) => s.customers);
+    const names = new Map(list.flatMap((s) => s.paymentGroups ?? []).map((g) => [matching(g.name), g.name]));
+    // Customers in no group get their own column, only when there are any.
+    if (names.size && all.some((c) => c.group === '')) names.set('', 'بدون دسته');
+    const chosen = group !== undefined && names.has(group) ? group : null;
+    const picked = (c: { group: string }) => chosen === null || c.group === chosen;
+    const everyone = all.filter(picked);
 
     /** New: their first purchase ever falls in the range. Returning: they had bought before it. */
     const split = (pick: 'range' | 'earlier') => {
       const sum = { new: { customers: 0, orders: 0, sales: 0 }, returning: { customers: 0, orders: 0, sales: 0 }, unknown: { orders: 0, sales: 0 } };
       for (const s of stores) {
         const range = s[pick];
-        for (const c of s.customers) {
+        for (const c of s.customers.filter(picked)) {
           const inside = c.orders.filter((o) => within(o, range));
           if (!inside.length) continue;
           const side = within(c.orders[0]!, range) ? sum.new : sum.returning;
@@ -96,7 +117,7 @@ export class CustomerService {
           side.orders += inside.length;
           side.sales += inside.reduce((t, o) => t + o.amount, 0);
         }
-        for (const o of s.unknown.filter((o) => within(o, range))) {
+        for (const o of s.unknown.filter((o) => picked(o) && within(o, range))) {
           sum.unknown.orders++;
           sum.unknown.sales += o.amount;
         }
@@ -145,8 +166,34 @@ export class CustomerService {
       segment.sales += c.orders.reduce((t, o) => t + o.amount, 0);
       segment.ago += today - c.days.at(-1)!;
     }
-    waits.sort((a, b) => a - b);
-    const middle = waits.length >> 1;
+
+    /** The groups side by side, always of all customers, whichever one is picked. */
+    const groups = [...names].map(([key, name]) => {
+      const sum = { customers: 0, again: 0, waits: [] as number[], newCustomers: 0, returningCustomers: 0, sales: 0 };
+      for (const s of stores) {
+        for (const c of s.customers) {
+          if (c.group !== key) continue;
+          sum.customers++;
+          if (c.days.length > 1) {
+            sum.again++;
+            sum.waits.push(c.days[1]! - c.days[0]!);
+          }
+          if (c.orders.some((o) => within(o, s.range))) sum[within(c.orders[0]!, s.range) ? 'newCustomers' : 'returningCustomers']++;
+          sum.sales += c.orders.reduce((t, o) => t + o.amount, 0);
+        }
+      }
+      return {
+        key, name,
+        customers: sum.customers,
+        share: percent(sum.customers, all.length),
+        again: percent(sum.again, sum.customers),
+        medianDays: median(sum.waits),
+        newCustomers: sum.newCustomers,
+        returningCustomers: sum.returningCustomers,
+        sales: money(sum.sales),
+        salesPerCustomer: money(sum.customers ? sum.sales / sum.customers : 0),
+      };
+    });
 
     const { range, earlier } = scope.stores[0]!;
     const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
@@ -157,7 +204,9 @@ export class CustomerService {
       period: describe(range),
       comparedPeriod: describe(earlier),
       /** The first sale the server has; anyone who bought only before it looks new. */
-      since: everyone.length ? isoDay(first) : null,
+      since: all.length ? isoDay(all.reduce((min, c) => Math.min(min, c.days[0]!), today)) : null,
+      group: chosen,
+      groups,
       current: split('range'),
       previous: split('earlier'),
       trend: trend.map((t) => ({ ...t, newSales: money(t.newSales), returningSales: money(t.returningSales) })),
@@ -167,7 +216,7 @@ export class CustomerService {
       bought,
       secondPurchase: {
         customers: waits.length,
-        medianDays: waits.length ? Math.round((waits.length % 2 ? waits[middle]! : (waits[middle - 1]! + waits[middle]!) / 2)) : null,
+        medianDays: median(waits),
         /** Upper limits in days; the last has none. */
         buckets: gaps.map((customers, i) => ({ upTo: Number.isFinite(GAPS[i]) ? GAPS[i]! : null, customers, share: percent(customers, waits.length) })),
       },
@@ -179,9 +228,11 @@ export class CustomerService {
   }
 
   /** The people of one segment with their details, for the owner to contact. Stores must send details. */
-  async members(list: ReportStore[], segment: SegmentKey, query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+  async members(list: ReportStore[], segment: SegmentKey, query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const today = Math.max(...stores.map((s) => s.now.day));
+    const known = new Set(['', ...list.flatMap((s) => s.paymentGroups ?? []).map((g) => matching(g.name))]);
+    const chosen = group !== undefined && known.has(group) ? group : null;
     const people: { name: string; mobile: string; email: string; purchases: number; sales: number; last: string }[] = [];
     for (const s of stores) {
       const { rows } = await this.db.execute<{ key: string; customer: { name: string; mobile: string; email: string } }>(sql`
@@ -191,7 +242,7 @@ export class CustomerService {
       const details = new Map(rows.map((r) => [r.key, r.customer]));
       for (const c of s.customers) {
         const found = details.get(c.key);
-        if (!found || segmentOf(c, today) !== segment) continue;
+        if (!found || (chosen !== null && c.group !== chosen) || segmentOf(c, today) !== segment) continue;
         people.push({
           name: found.name, mobile: found.mobile, email: found.email, purchases: c.days.length,
           sales: Math.round((c.orders.reduce((t, o) => t + o.amount, 0) / scope.factor) * 100) / 100,

@@ -47,6 +47,12 @@ function add(a: Record<string, number> = {}, b: Record<string, number> = {}) {
 export const normalize = (text: string) => text.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
 /** Rows are matched with and without the half-space, but shown as written. */
 export const matching = (name: string) => name.replace(/[\s\u200c]+/g, ' ');
+/** The group a store's owner put a gateway in, matched as gateway rows are. */
+export function gatewayGroups(store?: ReportStore) {
+  const groups = new Map((store?.paymentGroups ?? [])
+    .flatMap((g) => g.gateways.map((gateway) => [matching(gateway), g.name] as const)));
+  return (method: string) => groups.get(matching(normalize(method) || 'نامشخص'));
+}
 const variationParent = (name: string) => name.replace(/ - [^-]*$/, '');
 
 interface PaymentRow {
@@ -191,13 +197,6 @@ export class BreakdownService {
     return (await this.db.execute<Record<string, string | number | null>>(statement)).rows;
   }
 
-  /** The group a store's owner put a gateway in, matched as gateway rows are. */
-  private grouping(store?: ReportStore) {
-    const groups = new Map((store?.paymentGroups ?? [])
-      .flatMap((g) => g.gateways.map((gateway) => [matching(gateway), g.name] as const)));
-    return (method: string) => groups.get(matching(normalize(method) || 'نامشخص'));
-  }
-
   private async rows(store: ReportStore, tz: SQL, range: Range, currency: string, by: Dimension, several: boolean) {
     const { rial, saleTime, sold, refunded } = this.reports.counted(store, tz, range, currency);
     const seen = sql`extract(epoch from max(${saleTime}))`;
@@ -251,7 +250,7 @@ export class BreakdownService {
           parent: { key: parentKey, name: parentName + suffix },
         };
       };
-      const groupOf = this.grouping(store);
+      const groupOf = gatewayGroups(store);
       const pieces = (method: unknown, quantity: number, amount: number) => {
         if (by !== 'product') return {};
         const group = matching(groupOf(String(method)) ?? '');
@@ -338,7 +337,7 @@ export class BreakdownService {
         const [province, city] = raw.split('|').map((part) => normalize(part));
         return `${city || 'نامشخص'}${province ? ` (${province})` : ''}`;
       };
-      const groupOf = this.grouping(by === 'payment' ? store : undefined);
+      const groupOf = gatewayGroups(by === 'payment' ? store : undefined);
       const row = (raw: string, figures: Partial<Row>) => {
         const name = label(raw);
         const group = groupOf(name);

@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import { api, currencyName, type Customers, type Workspace } from '../api';
+import { api, currencyName, type CustomerGroup, type Customers, type Workspace } from '../api';
 import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Status } from '../ui';
+import { Select, Status } from '../ui';
 
 const monthName = (iso: string) => new Date(`${iso}T12:00:00Z`)
   .toLocaleDateString('fa-IR-u-ca-persian', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -17,7 +17,10 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const hide = workspace.hideAmounts;
   const period = usePeriod();
   const { ready, query } = period;
-  const load = useCallback(async () => (ready ? api<Customers>(`${path}/customers?${query}`) : undefined), [path, ready, query]);
+  // The gateway group looked at; null is everyone.
+  const [group, setGroup] = useState<string | null>(null);
+  const asked = group === null ? query : `${query}&group=${encodeURIComponent(group)}`;
+  const load = useCallback(async () => (ready ? api<Customers>(`${path}/customers?${asked}`) : undefined), [path, ready, asked]);
   const { data, error } = useLive(load);
   const [failed, setFailed] = useState('');
   const amount = amountIn(data?.currency);
@@ -42,6 +45,16 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     return (
       <>
         <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+        {data!.groups.length > 0 && (
+          <div className="no-print">
+            <Select label="دستهٔ درگاه" value={data!.group === null ? 'all' : `g:${data!.group}`}
+              options={[['all', 'همهٔ دسته‌ها'], ...data!.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
+              onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))} />
+          </div>
+        )}
+        {data!.group !== null && (
+          <p className="muted">فقط مشتریانی که اولین خریدشان از «{data!.groups.find((g) => g.key === data!.group)?.name}» بوده؛ همهٔ خریدهای بعدی‌شان هم، با هر درگاهی، حساب شده است.</p>
+        )}
         <div className="card trend">
           <div className="metrics">
             {tile('مشتریان تازه', number(current.new.customers), current.new.customers, previous.new.customers)}
@@ -58,6 +71,39 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
           <>
             <p className="muted">بخش‌های زیر از همهٔ سفارش‌هایی است که به روند رسیده ({data!.since && `از ${jalaliText(data!.since)}`}) و به بازهٔ بالا بستگی ندارد.</p>
 
+            {data!.group === null && data!.groups.length > 0 && (
+              <>
+                <h2>مقایسهٔ دسته‌ها</h2>
+                <div className="card scroll">
+                  <table>
+                    <thead>
+                      <tr><th />{data!.groups.map((g) => <th key={g.key}>{g.name}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {([
+                        ['مشتری', (g) => number(g.customers)],
+                        ['سهم از مشتریان', (g) => `${number(g.share, 1)}٪`],
+                        ['دوباره خریده‌اند', (g) => `${number(g.again, 1)}٪`],
+                        ['نیمی تا خرید دوم', (g) => (g.medianDays === null ? '—' : `${number(g.medianDays)} روز`)],
+                        ['تازه در این بازه', (g) => number(g.newCustomers)],
+                        ['برگشتی در این بازه', (g) => number(g.returningCustomers)],
+                        ...(hide ? [] : [
+                          [`کل خرید (${money})`, (g: CustomerGroup) => amount(g.sales!)],
+                          [`خرید هر مشتری (${money})`, (g: CustomerGroup) => amount(g.salesPerCustomer!)],
+                        ] as const),
+                      ] as readonly (readonly [string, (g: CustomerGroup) => string])[]).map(([title, value]) => (
+                        <tr key={title}>
+                          <th scope="row">{title}</th>
+                          {data!.groups.map((g) => <td key={g.key}>{value(g)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="muted">هر مشتری فقط در یک دسته است: دسته‌ای که اولین خریدش از آن بوده. دسته‌ها همان «دسته‌بندی درگاه‌ها» در تنظیمات فروشگاه‌اند.</p>
+                </div>
+              </>
+            )}
+
             <h2>گروه‌های مشتریان</h2>
             <div className="card">
               <ul className="rows">
@@ -73,7 +119,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
                       <button type="button" className="link no-print" onClick={async () => {
                         try {
                           setFailed('');
-                          await download(`/api/${path}/customers/export?${query}&segment=${s.key}`);
+                          await download(`/api/${path}/customers/export?${asked}&segment=${s.key}`);
                         } catch (e) {
                           setFailed((e as Error).message);
                         }
