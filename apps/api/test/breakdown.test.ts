@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { stores, users, workspaces } from '../src/db/schema.js';
 import { AlertService } from '../src/reports/alerts.service.js';
+import { ClearanceService } from '../src/reports/clearance.service.js';
 import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
 import { CustomerService } from '../src/reports/customers.service.js';
 import { OrderInsightService } from '../src/reports/orders.service.js';
@@ -678,7 +679,7 @@ describe('alerts', () => {
   const NOON = new Date('2026-12-23T12:00:00+03:30');
   const make = () => {
     const { report } = services();
-    return new AlertService(server.db, report, new StockService(server.db));
+    return new AlertService(server.db, report, new StockService(server.db), new FollowupService(server.db));
   };
 
   it('warns about a quiet day, a failing gateway and silence, and says nothing of a usual day', async () => {
@@ -703,5 +704,37 @@ describe('alerts', () => {
     assert.deepEqual((await make().alerts([silent], true, NOON)).alerts.map((a) => a.title), ['داده از سایت نمی‌رسد']);
     // At eight in the morning nothing is expected yet.
     assert.deepEqual((await make().alerts([store], false, new Date('2026-12-23T08:00:00+03:30'))).alerts, []);
+  });
+});
+
+describe('late orders and idle stock', () => {
+  it('lists paid orders left waiting, and what to do with stock that does not sell', async () => {
+    const store = await newStore('https://late.example');
+    const hat = { product: 1, name: 'کلاه', total: 200, quantity: 1, cost: 40 };
+    const mug = { product: 2, name: 'ماگ', total: 100, quantity: 1, cost: 40 };
+    await load(store, [
+      // The hat and the mug were bought together long ago; the mug still sells.
+      { id: 1, buyer: 'a', paid: '2026-07-01T10:00:00+03:30', status: 'completed', lines: [hat, mug] },
+      { id: 2, buyer: 'b', paid: at(23), status: 'completed', lines: [mug] },
+      { id: 3, buyer: 'c', paid: '2026-12-18T10:00:00+03:30', status: 'processing', lines: [mug] },
+    ]);
+    const followups = new FollowupService(server.db);
+    const late = await followups.delayed([store], 3, true, new Date('2026-12-25T12:00:00+03:30'));
+    assert.deepEqual([late.rows.map((r) => [r.name, r.days]), late.unused], [[['c', 7]], []]);
+    const watch = new AlertService(server.db, services().report, new StockService(server.db), followups);
+    const warned = async (lookup: boolean) => (await watch.alerts([store], false, new Date('2026-12-25T12:00:00+03:30'), lookup)).alerts.map((x) => x.to);
+    // Only those who may look orders up are told of the late ones.
+    assert.deepEqual([await warned(true), await warned(false)], [['/followups?list=late'], []]);
+
+    const item = (productId: number, name: string, quantity: number) =>
+      ({ productId, variationId: 0, productName: name, name: '', quantity, status: 'instock' });
+    await new SyncService(server.db).applyStock(store.id, stockBody.parse({ snapshotAt: 1, done: true, items: [item(1, 'کلاه', 10), item(2, 'ماگ', 50)] }));
+    const idle = new ClearanceService(server.db, new StockService(server.db));
+    const fresh = { ...store, stockAt: NOW };
+    const found = await idle.clearance([fresh], 60, { amounts: true, costs: true }, NOW);
+    assert.deepEqual(found.rows.map((r) => [r.product, r.tied, r.discount, r.partner]),
+      [['کلاه', 400, { max: 80, suggested: 30 }, { name: 'ماگ', together: 1 }]]);
+    const hidden = await idle.clearance([fresh], 60, { amounts: true, costs: false }, NOW);
+    assert.deepEqual([hidden.rows[0]!.cost, hidden.tied, hidden.rows[0]!.price], [undefined, undefined, 200]);
   });
 });

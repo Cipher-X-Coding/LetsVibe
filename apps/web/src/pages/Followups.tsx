@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router';
+import { DelayedList } from './Delayed';
 import { Fragment, useCallback, useState } from 'react';
 import { api, currencyName, ORDER_STATUSES, type Amount, type Followup, type Followups, type Workspace } from '../api';
 import { download } from '../Export';
@@ -117,6 +119,21 @@ function View({ workspace, path, all }: { workspace: Workspace; path: string; al
   );
 }
 
+function Sections(props: { workspace: Workspace; path: string; all: boolean }) {
+  // The dashboard's warning about late orders opens its list directly.
+  const [params, setParams] = useSearchParams();
+  const late = params.get('list') === 'late';
+  return (
+    <>
+      <Glide className="pills" role="group" aria-label="نوع سفارش">
+        <button type="button" aria-pressed={!late} onClick={() => setParams({}, { replace: true })}>خرید ناتمام</button>
+        <button type="button" aria-pressed={late} onClick={() => setParams({ list: 'late' }, { replace: true })}>معطل ارسال</button>
+      </Glide>
+      {late ? <DelayedList path={props.path} all={props.all} /> : <View {...props} />}
+    </>
+  );
+}
+
 export function FollowupsPage({ workspace }: { workspace: Workspace }) {
-  return <StorePage workspace={workspace} title="پیگیری سفارش‌ها">{(path, all) => <View workspace={workspace} path={path} all={all} />}</StorePage>;
+  return <StorePage workspace={workspace} title="پیگیری سفارش‌ها">{(path, all) => <Sections workspace={workspace} path={path} all={all} />}</StorePage>;
 }

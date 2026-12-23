@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
+import { FollowupService } from '../followups/followups.service.js';
 import { matching, normalize } from './breakdown.service.js';
 import { dayNumber, isoDay } from './jalali.js';
 import { ReportService, type ReportStore } from './report.service.js';
@@ -42,10 +43,11 @@ export class AlertService {
     @Inject(DB) private readonly db: Db,
     @Inject(ReportService) private readonly reports: ReportService,
     @Inject(StockService) private readonly stocks: StockService,
+    @Inject(FollowupService) private readonly followups: FollowupService,
   ) {}
 
   /** `details` adds what belongs to the breakdown section: gateways and stock. */
-  async alerts(list: Watched[], details: boolean, clock = new Date()) {
+  async alerts(list: Watched[], details: boolean, clock = new Date(), lookup = false) {
     const { stores } = await this.reports.scope(list, { preset: 'today', compare: 'previous' }, clock);
     const found: Alert[] = [];
     for (const { store: base, tz, now } of stores) {
@@ -106,12 +108,24 @@ export class AlertService {
         }
       }
 
+      if (lookup) await this.delayed(store, clock, add);
+
       if (!details) continue;
       await this.gateways(store, sales, clock, add);
       await this.stock(store, clock, add);
     }
     const order = { bad: 0, warn: 1, good: 2 };
     return { since: isoDay(stores[0]!.now.day), alerts: found.sort((a, b) => order[a.level] - order[b.level]) };
+  }
+
+  /** Paid orders left waiting, in a shop that does mark orders completed. */
+  private async delayed(store: Watched, clock: Date, add: (key: string, level: Alert['level'], title: string, detail: string, to: string) => void) {
+    const { rows, unused } = await this.followups.delayed([store], 3, false, clock);
+    // A month old and still waiting is more likely forgotten than late.
+    const late = rows.filter((r) => r.days <= 30);
+    if (!unused.length && late.length) {
+      add('delayed', 'warn', `${fa(late.length)} سفارش بیش از ۳ روز معطل مانده`, `قدیمی‌ترین ${fa(late[0]!.days)} روز پیش پرداخت شده است.`, '/followups?list=late');
+    }
   }
 
   /** A gateway losing far more orders in the last two days than in the month before. */
