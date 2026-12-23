@@ -27,6 +27,11 @@ import { ReportService } from './report.service.js';
 import { TimeService } from './time.service.js';
 
 const day = z.iso.date('تاریخ معتبر نیست');
+/** How long an order of goods takes to come, and how long it should then last. */
+const buying = z.object({
+  lead: z.coerce.number().int().min(1).max(180).default(7),
+  cover: z.coerce.number().int().min(7).max(180).default(30),
+});
 const reportQuery = z.object({
   preset: z.enum(PRESETS).default('month'),
   from: day.optional(),
@@ -239,6 +244,29 @@ export class ReportsController {
     const { list } = await this.scope(wid, sid, user, 'breakdown');
     const { window } = parse(z.object({ window: z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)])).default(30) }), query);
     return this.stocks.stock(list, window);
+  }
+
+  /** What to buy; pieces only, like the stock. */
+  @Get('stores/:sid/restock')
+  async restock(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list } = await this.scope(wid, sid, user, 'breakdown');
+    const { lead, cover } = parse(buying, query);
+    return this.stocks.restock(list, lead, cover);
+  }
+
+  @Get('stores/:sid/restock/export')
+  async restockFile(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list } = await this.scope(wid, sid, user, 'breakdown');
+    const { lead, cover } = parse(buying, query);
+    const { rows } = await this.stocks.restock(list, lead, cover);
+    const body = await toXlsx([{ name: 'پیشنهاد خرید', rows: [
+      ['کالا', 'رنگ یا سایز', 'تعداد پیشنهادی', 'موجودی', 'فروش روزانه', 'روز تا تمام شدن', 'فروشگاه'],
+      ...rows.map((r) => [r.product, r.variation, r.suggested, r.quantity, r.perDay, r.daysLeft, r.storeName]),
+    ] }]);
+    return new StreamableFile(body, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="ravand-restock.xlsx"',
+    });
   }
 
   /** Pieces and days only, like the stock. */

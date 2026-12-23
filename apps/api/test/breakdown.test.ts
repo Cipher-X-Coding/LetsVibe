@@ -718,6 +718,25 @@ describe('troubled customers', () => {
   });
 });
 
+describe('what to buy', () => {
+  it('suggests enough for the wait and after it, and does not hold empty days against a thing', async () => {
+    const store = await newStore('https://restock.example');
+    const line = (product: number, quantity: number) => ({ product, name: 'x', total: 1, quantity });
+    await load(store, [
+      // Product 1 sells a piece a day; product 2 sold twenty over ten days and has been gone since.
+      { id: 1, paid: '2026-11-01T13:00:00+03:30', lines: [line(1, 1)] },
+      { id: 2, paid: at(20), lines: [line(1, 30)] },
+      { id: 3, paid: '2026-12-01T13:00:00+03:30', lines: [line(2, 10)] },
+      { id: 4, paid: '2026-12-11T13:00:00+03:30', lines: [line(2, 10), line(3, 1)] },
+    ]);
+    await new SyncService(server.db).applyStock(store.id, { snapshotAt: 1, done: true, items: [[1, 5], [2, 0], [3, 0]].map(([productId, quantity]) =>
+      ({ productId: productId!, variationId: 0, productName: `کالا ${productId}`, name: '', quantity: quantity!, status: quantity ? 'instock' : 'outofstock', image: '' })) });
+    const found = await new StockService(server.db).restock([store], 7, 30, NOW);
+    // Product 3 has sold once: no pace to speak of.
+    assert.deepEqual(found.rows.map((r) => [r.product, r.sold, r.days, r.suggested, r.orderIn]), [['کالا 2', 20, 10, 74, -7], ['کالا 1', 30, 30, 32, -2]]);
+  });
+});
+
 describe('deliveries', () => {
   it('notices goods coming in, not sales or cancellations, and tells how fast each delivery sells', async () => {
     const store = await newStore('https://arrivals.example');

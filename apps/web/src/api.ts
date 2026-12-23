@@ -189,6 +189,13 @@ export interface Results extends Outcome {
   sources: (Outcome & { key: Source })[]; users: (Outcome & { key: string })[];
   wins: { store: string; storeName: string; person: string; name: string; mobile: string; source: Source; by: string; contacted: string; bought: string; money?: Amount }[];
 }
+export interface Restock {
+  lead: number; cover: number;
+  rows: {
+    store: string; storeName: string; key: string; product: string; variation: string; quantity: number;
+    sold: number; days: number; perDay: number; daysLeft: number; orderIn: number; suggested: number;
+  }[];
+}
 export interface Delivery {
   id: string; store: string; storeName: string; key: string; productId: number; variationId: number; product: string; variation: string;
   at: string; received: number | null; before: number | null; manual: boolean; estimated: boolean; over: boolean;
