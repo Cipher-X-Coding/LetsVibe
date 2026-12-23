@@ -27,7 +27,7 @@ export const SECTION_LABELS: Record<Section, string> = {
   time: 'تحلیل زمانی',
   export: 'خروجی گزارش',
   profit: 'سود و قیمت خرید',
-  lookup: 'جست‌وجوی سفارش و مشتری (نام و شماره)',
+  lookup: 'سفارش و مشتری با نام و شماره (جست‌وجو و پیگیری)',
 };
 export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[]; hideAmounts: boolean }
 export interface Me {
@@ -139,3 +139,13 @@ export const ORDER_STATUSES: Record<string, string> = {
   pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
   completed: 'تکمیل‌شده', cancelled: 'لغوشده', failed: 'ناموفق', refunded: 'مستردشده',
 };
+
+export interface Followup {
+  store: string; storeName: string; person: string; name: string; mobile: string; attempts: number; last: string; status: string;
+  gateway: string; items: { name: string; quantity: number }[]; money?: Amount;
+  followed?: { at: string; by: string; note: string }; bought?: { at: string; money?: Amount };
+}
+export interface Followups {
+  days: number; noContact: number; waiting: Followup[]; followed: Followup[];
+  totals: { waiting: number; followed: number; bought: number; waitingMoney?: Amount[]; boughtMoney?: Amount[] };
+}
