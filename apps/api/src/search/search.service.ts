@@ -38,7 +38,7 @@ const refunded = sql`coalesce((select sum(r.total) from refunds r where r.store_
 const phone = sql`regexp_replace(regexp_replace(translate(coalesce(o.customer->>'mobile', ''), ${TRANSLATE_FROM}, ${TRANSLATE_TO}), '[^0-9]', '', 'g'), '^(0098|98|0)', '')`;
 
 /** The unit a store's money is shown in, and how to get there from each order's own. */
-function units(store: ReportStore, unitOfAll?: 'IRT' | 'IRR') {
+export function units(store: ReportStore, unitOfAll?: 'IRT' | 'IRR') {
   const iranian = group(store.currency) === 'IR';
   const shown = iranian ? (unitOfAll ?? store.displayUnit ?? store.currency) : store.currency;
   const rate = iranian

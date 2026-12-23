@@ -76,6 +76,16 @@ export const stores = pgTable('stores', {
   createdAt: createdAt(),
 }, (t) => [unique('stores_workspace_id').on(t.workspaceId, t.id), unique('stores_workspace_url').on(t.workspaceId, t.url)]);
 
+/** Someone has been contacted about an order they did not complete. */
+export const followups = pgTable('followups', {
+  storeId: uuid('store_id').notNull().references(() => stores.id, { onDelete: 'cascade' }),
+  /** The person: their phone's digits, or failing that the order (`o:<id>`). */
+  person: text('person').notNull(),
+  at: time('at').notNull(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  note: text('note').notNull().default(''),
+}, (t) => [primaryKey({ columns: [t.storeId, t.person] })]);
+
 export const connectCodes = pgTable('connect_codes', {
   codeHash: text('code_hash').primaryKey(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),

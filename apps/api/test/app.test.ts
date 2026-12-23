@@ -282,6 +282,12 @@ describe('search', () => {
     assert.equal((await open(member)).status, 403);
     assert.equal((await open(owner.c)).status, 404);
     assert.equal((await member('GET', `workspaces/${owner.workspace}/search?q=ab`)).status, 200);
+    const followups = (c: typeof member) => c('GET', `workspaces/${owner.workspace}/stores/all/followups`);
+    assert.equal((await followups(member)).status, 403);
+    assert.equal((await followups(owner.c)).status, 200);
+    const marks = `workspaces/${owner.workspace}/stores/${store!.id}/followups`;
+    assert.equal((await owner.c('POST', marks, { person: '9120000000' })).status, 200);
+    assert.equal((await owner.c('DELETE', `${marks}/9120000000`)).status, 200);
     const stranger = await signup('search-stranger@example.com');
     assert.equal((await stranger.c('GET', `workspaces/${owner.workspace}/search?q=ab`)).status, 404);
   });

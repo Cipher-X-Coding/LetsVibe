@@ -12,6 +12,7 @@ import { OCCASIONS, occurrences } from '../src/reports/occasions.js';
 import { redactBreakdown, redactCustomers, redactGateways } from '../src/reports/redact.js';
 import { ReportService, type ReportQuery } from '../src/reports/report.service.js';
 import { TimeService } from '../src/reports/time.service.js';
+import { FollowupService } from '../src/followups/followups.service.js';
 import { SearchService, type Sight } from '../src/search/search.service.js';
 import { parseQuery } from '../src/search/text.js';
 import { syncBody } from '../src/sync/payload.js';
@@ -583,5 +584,38 @@ describe('search', () => {
     const goods: Sight = { catalog: true, people: false, amounts: true };
     assert.deepEqual(await titles('علی', goods), {});
     assert.ok(!JSON.stringify(await search.detail(store, 'product', '7', goods)).includes('رضايي'));
+  });
+});
+
+describe('follow-ups', () => {
+  it('lists who did not finish and has not bought since, and counts who comes back after a call', async () => {
+    const store = await newStore('https://followups.example');
+    const lines = [{ product: 1, name: 'کیف', total: 100, quantity: 1 }];
+    const order = (id: number, day: number, buyer: string, status = 'completed') => ({ id, paid: at(day), buyer, status, lines });
+    await load(store, [
+      order(1, 23, '1111111', 'failed'), order(2, 24, '1111111', 'cancelled'),
+      // Paid on the next try, without being called.
+      order(3, 23, '2222222', 'failed'), order(4, 24, '2222222'),
+      order(5, 23, '3333333', 'pending'),
+      // No phone at all.
+      order(6, 23, '', 'failed'),
+    ]);
+    const service = new FollowupService(server.db);
+    const list = () => service.list([store], 30, true, NOW);
+    const first = await list();
+    assert.deepEqual(first.waiting.map((f) => [f.mobile, f.attempts, f.status]), [['0912-1111111', 2, 'cancelled'], ['0912-3333333', 1, 'pending']]);
+    assert.deepEqual([first.noContact, first.totals.waitingMoney], [1, [{ amount: 200, currency: 'IRT' }]]);
+
+    const [called, other] = first.waiting;
+    const [user] = await server.db.insert(users).values({ name: 'همکار', email: 'follow@example.com' }).returning();
+    await service.mark(store.id, called!.person, user!.id, 'فردا', new Date(at(25)));
+    await service.mark(store.id, other!.person, user!.id, '', new Date(at(25)));
+    await load(store, [order(7, 26, '1111111')]);
+    const after = await list();
+    assert.deepEqual([after.waiting.length, after.totals.followed, after.totals.bought, after.totals.boughtMoney], [0, 2, 1, [{ amount: 100, currency: 'IRT' }]]);
+    assert.equal(after.followed.find((f) => f.person === called!.person)!.followed!.by, 'همکار');
+    await service.unmark(store.id, other!.person);
+    assert.deepEqual((await list()).waiting.map((f) => f.person), [other!.person]);
+    assert.ok(!JSON.stringify(await service.list([store], 30, false, NOW)).includes('amount'));
   });
 });

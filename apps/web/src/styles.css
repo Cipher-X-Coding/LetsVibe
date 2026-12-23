@@ -519,3 +519,6 @@ div.search-row:hover { background: none; }
 }
 .search-body > h2 { margin: .75rem .5rem 0; }
 .search-body > h2 + p { margin: 0 .5rem .5rem; }
+.follow-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+.follow-actions .button { text-decoration: none; border: 1px solid var(--primary); color: var(--accent); border-radius: 8px; padding: .35rem .9rem; font-weight: 600; }
+.follow-actions input:not([type=checkbox]) { flex: 1 1 14rem; width: auto; }

@@ -7,6 +7,7 @@ import { api, ApiError, type Me, type Section } from './api';
 import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
 import { BreakdownPage } from './pages/Breakdown';
+import { FollowupsPage } from './pages/Followups';
 import { CustomersPage } from './pages/Customers';
 import { ProfitPage } from './pages/Profit';
 import { Dashboard } from './pages/Dashboard';
@@ -68,6 +69,7 @@ function App() {
     can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
     profit && ['/profit', 'سود', 'profit'],
     can('breakdown') && ['/customers', 'مشتریان', 'customers'],
+    can('lookup') && ['/followups', 'پیگیری سفارش‌ها', 'followups'],
     can('time') && ['/time', 'تحلیل زمانی', 'time'],
     ['/stores', 'فروشگاه‌ها', 'stores'],
   ].filter(Boolean) as [string, string, IconName][];
@@ -79,7 +81,7 @@ function App() {
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
     '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
-    '/profit': 'قیمت خرید حاشیه کارمزد', '/customers': 'مشتری بازگشت وفاداری', '/time': 'ساعت روز هفته مناسبت',
+    '/profit': 'قیمت خرید حاشیه کارمزد', '/customers': 'مشتری بازگشت وفاداری', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده', '/time': 'ساعت روز هفته مناسبت',
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
     '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
   };
@@ -147,6 +149,7 @@ function App() {
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
           {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
           {can('breakdown') && <Route path="/customers" element={<CustomersPage workspace={workspace} />} />}
+          {can('lookup') && <Route path="/followups" element={<FollowupsPage workspace={workspace} />} />}
           {profit && <Route path="/profit" element={<ProfitPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
