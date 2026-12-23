@@ -235,7 +235,7 @@ export function Glide({ as: Tag = 'div', className = '', children, ...rest }: Re
   return <Tag ref={root as React.Ref<HTMLDivElement>} className={`glide ${className}`} {...rest}>{children}</Tag>;
 }
 
-const narrow = matchMedia('(max-width: 720px)');
+const narrow = matchMedia('(max-width: 860px)');
 const watch = (changed: () => void) => {
   narrow.addEventListener('change', changed);
   return () => narrow.removeEventListener('change', changed);

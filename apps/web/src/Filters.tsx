@@ -68,8 +68,8 @@ export function CurrencySelect({ data, onChange }: { data?: { currency: string; 
 const COMPARE = { previous: 'دورهٔ قبل', year: 'سال قبل' };
 
 /** The period, what it is compared with, and the page's actions, in one row. */
-export function PeriodControls({ period, data, noCompare, actions }: {
-  period: ReturnType<typeof usePeriod>; data?: { currency: string; currencies: string[] }; noCompare?: boolean; actions?: ReactNode;
+export function PeriodControls({ period, data, noCompare, actions, extra }: {
+  period: ReturnType<typeof usePeriod>; data?: { currency: string; currencies: string[] }; noCompare?: boolean; actions?: ReactNode; extra?: ReactNode;
 }) {
   const { preset, from, to, compare, set } = period;
   const chosenRange = preset === 'custom' && period.ready ? range({ from, to }) : PRESETS[preset];
@@ -106,6 +106,7 @@ export function PeriodControls({ period, data, noCompare, actions }: {
           </Popover>
         )}
         <CurrencySelect data={data} onChange={(currency) => set({ currency })} />
+        {extra}
         {actions && <div className="actions">{actions}</div>}
       </div>
       {!period.ready && <p className="muted">تاریخ شروع و پایان را انتخاب کنید.</p>}

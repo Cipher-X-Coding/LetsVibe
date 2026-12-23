@@ -45,13 +45,6 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     return (
       <>
         <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
-        {data!.groups.length > 0 && (
-          <div className="no-print picker">
-            <Select label="دستهٔ درگاه" value={data!.group === null ? 'all' : `g:${data!.group}`}
-              options={[['all', 'همهٔ دسته‌ها'], ...data!.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
-              onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))} />
-          </div>
-        )}
         {data!.group !== null && (
           <p className="muted">فقط مشتریانی که اولین خریدشان از «{data!.groups.find((g) => g.key === data!.group)?.name}» بوده؛ همهٔ خریدهای بعدی‌شان هم، با هر درگاهی، حساب شده است.</p>
         )}
@@ -222,7 +215,11 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
 
   return (
     <>
-      <PeriodControls period={period} data={data} />
+      <PeriodControls period={period} data={data} extra={data && data.groups.length > 0 && (
+        <Select label="دستهٔ درگاه" value={data.group === null ? 'all' : `g:${data.group}`}
+              options={[['all', 'همهٔ دسته‌ها'], ...data.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
+              onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))} />
+      )} />
       <Status error={error} loading={ready && !data} />
       {ready && data && body()}
     </>

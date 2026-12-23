@@ -1,6 +1,6 @@
 import '@fontsource-variable/vazirmatn';
 import './styles.css';
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { Fragment, StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, type Me, type Section } from './api';
@@ -65,23 +65,28 @@ function App() {
   // Profit is money throughout, so hidden amounts hide the page.
   const profit = can('profit') && !workspace.hideAmounts;
   const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : profit ? '/profit' : '/stores';
-  // The first group is what people open every day; on a phone it is the bottom bar.
-  const reports = [
+  // Three groups: figures to read, things to act on, and what is set up once.
+  type Item = [string, string, IconName];
+  const items = (list: (false | Item)[]) => list.filter(Boolean) as Item[];
+  const reports = items([
     dashboard && ['/', 'داشبورد', 'dashboard'],
     can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
     profit && ['/profit', 'سود', 'profit'],
     can('breakdown') && ['/customers', 'مشتریان', 'customers'],
+    can('time') && ['/time', 'تحلیل زمانی', 'time'],
+  ]);
+  const work = items([
     can('lookup') && ['/followups', 'پیگیری سفارش‌ها', 'followups'],
     can('breakdown') && ['/stock', 'موجودی', 'stock'],
-    can('time') && ['/time', 'تحلیل زمانی', 'time'],
     profit && ['/discount', 'ماشین‌حساب تخفیف', 'discount'],
+  ]);
+  const manage = items([
     ['/stores', 'فروشگاه‌ها', 'stores'],
-  ].filter(Boolean) as [string, string, IconName][];
-  const manage = [
     workspace.role === 'owner' && ['/members', 'کاربران و دسترسی‌ها', 'members'],
     me.isAdmin && ['/server', 'پشتیبان‌ها', 'server'],
     !me.authDisabled && ['/account', 'حساب من', 'account'],
-  ].filter(Boolean) as [string, string, IconName][];
+  ]);
+  const groups = [['گزارش‌ها', reports], ['کارها', work], ['تنظیمات', manage]] as const;
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
     '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
@@ -89,17 +94,22 @@ function App() {
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
     '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
   };
-  const pages: PageLink[] = [...reports, ...manage].map(([to, label, icon]) => ({ to, label, icon, words: words[to] ?? '' }));
+  const pages: PageLink[] = [...reports, ...work, ...manage].map(([to, label, icon]) => ({ to, label, icon, words: words[to] ?? '' }));
   const finder = (
     <button type="button" className="finder" onClick={() => setSearching(true)}>
       <Icon name="search" /><span>جست‌وجو</span><kbd>Ctrl K</kbd>
     </button>
   );
-  // A phone's bar has room for four; stores are set up once, so they move under «بیشتر» first.
-  const daily = reports.length > 4 ? reports.filter(([to]) => to !== '/stores').slice(0, 4) : reports;
-  const links = (items: [string, string, IconName][], onClick?: () => void) => items.map(([to, label, icon]) => (
+  // A phone's bar has room for four; stores are set up once, so they are there only when little else is.
+  const used = [...reports, ...work];
+  const daily = used.length >= 4 ? used.slice(0, 4) : [...used, manage[0]!];
+  const links = (list: Item[], onClick?: () => void) => list.map(([to, label, icon]) => (
     <NavLink key={to} to={to} end={to === '/'} onClick={onClick}><Icon name={icon} /><span>{label}</span></NavLink>
   ));
+  const grouped = (shown: (item: Item) => boolean, onClick?: () => void) => groups.map(([title, list]) => {
+    const rest = list.filter(shown);
+    return rest.length > 0 && <Fragment key={title}><span className="heading">{title}</span>{links(rest, onClick)}</Fragment>;
+  });
   const chooser = me.workspaces.length > 1 && (
     <Select label="فضای کاری" value={workspace.id} onChange={setSelected}
       options={me.workspaces.map((w) => [w.id, w.name] as const)} />
@@ -123,9 +133,7 @@ function App() {
         {chooser}
         {finder}
         <Glide as="nav" aria-label="بخش‌ها">
-          {links(reports)}
-          {manage.length > 0 && <span className="heading">مدیریت</span>}
-          {links(manage)}
+          {grouped(() => true)}
         </Glide>
         <div className="bottom">
           <span className="who"><b>{me.user.name}</b><span className="muted">{workspace.name}</span></span>
@@ -142,7 +150,7 @@ function App() {
       <nav className="tabbar" aria-label="بخش‌ها">
         {links(daily)}
         <Popover key={location.pathname} icon="more" label="بیشتر" title="بیشتر" className="end">
-          {(close) => <div className="options">{links(reports.filter((r) => !daily.includes(r)), close)}{links(manage, close)}{session}</div>}
+          {(close) => <div className="options menu">{grouped((item) => !daily.includes(item), close)}{session}</div>}
         </Popover>
       </nav>
       <Search key={workspace.id} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
