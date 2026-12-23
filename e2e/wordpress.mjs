@@ -154,6 +154,11 @@ try {
   assert.deepEqual(await stocked(simple), []);
   step('stock arrives, and what is gone is removed');
 
+  php(`wc_update_product_stock(${own}, 10); Ravand_Stock::start();`);
+  const arrived = (await db.query('select received, before from arrivals where product_id = $1 and variation_id = $2', [shared, own])).rows;
+  assert.deepEqual(arrived.map((r) => [Number(r.received), Number(r.before)]), [[7, 3]]);
+  step('goods coming in are noticed');
+
   // A signed-in customer leaves something in the cart.
   const shopper = Number(php(`
     $u = wp_create_user("09350000000", "password-123", "s${Date.now()}@example.com");

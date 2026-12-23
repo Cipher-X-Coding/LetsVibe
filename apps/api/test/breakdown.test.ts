@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { eq } from 'drizzle-orm';
 import { stores, users, workspaces } from '../src/db/schema.js';
 import { AlertService } from '../src/reports/alerts.service.js';
 import { ClearanceService } from '../src/reports/clearance.service.js';
@@ -14,6 +15,7 @@ import { OCCASIONS, occurrences } from '../src/reports/occasions.js';
 import { redactBreakdown, redactCustomers, redactGateways } from '../src/reports/redact.js';
 import { ReportService, type ReportQuery } from '../src/reports/report.service.js';
 import { TimeService } from '../src/reports/time.service.js';
+import { ArrivalService } from '../src/reports/arrivals.service.js';
 import { FollowupService } from '../src/followups/followups.service.js';
 import { SearchService, type Sight } from '../src/search/search.service.js';
 import { parseQuery } from '../src/search/text.js';
@@ -713,6 +715,53 @@ describe('troubled customers', () => {
     const { report } = services();
     const found = await new CustomerService(server.db, report).troubled([store], query(), NOW);
     assert.deepEqual(found.people.map((p) => [p.name, p.returned, p.cancelled, p.kept]), [['often', 1, 1, 1]]);
+  });
+});
+
+describe('deliveries', () => {
+  it('notices goods coming in, not sales or cancellations, and tells how fast each delivery sells', async () => {
+    const store = await newStore('https://arrivals.example');
+    const sync = new SyncService(server.db);
+    let shot = 0;
+    const picture = (quantity: number, extra: [number, number][] = []) => sync.applyStock(store.id, {
+      snapshotAt: ++shot, done: true,
+      items: [[1, quantity] as [number, number], ...extra].map(([productId, n]) =>
+        ({ productId, variationId: 0, productName: `کالا ${productId}`, name: '', quantity: n, status: 'instock', image: '' })),
+    });
+    const service = new ArrivalService(server.db);
+    const report = async () => {
+      const [fresh] = await server.db.select().from(stores).where(eq(stores.id, store.id));
+      return service.report([fresh!], new Date(Date.now() + 20 * 86_400_000));
+    };
+    const soon = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const sale = (id: number, quantity: number, days: number, status = 'completed') =>
+      ({ id, paid: soon(days), status, lines: [{ product: 1, name: 'کالا 1', total: 100, quantity }] });
+
+    await picture(5);
+    // The first pictures are the starting point, not a delivery.
+    await picture(5);
+    assert.deepEqual((await report()).rows, []);
+    await load(store, [sale(1, 2, 0, 'processing')]);
+    await picture(3);
+    // Cancelled: the pieces go back on the shelf.
+    await server.db.$client.query("update orders set status = 'cancelled' where store_id = $1 and order_id = 1", [store.id]);
+    await picture(5);
+    assert.deepEqual((await report()).rows, []);
+    // Twenty come in, and something new appears.
+    await picture(25, [[2, 4]]);
+    const rows = async () => (await report()).rows.filter((r) => !r.estimated).map((r) => [r.productId, r.received, r.before, r.sold]).sort();
+    assert.deepEqual(await rows(), [[1, 20, 5, 0], [2, 4, 0, 0]]);
+
+    await load(store, [sale(2, 13, 2), sale(3, 12, 9)]);
+    await picture(0, [[2, 4]]);
+    const first = (await report()).rows.find((r) => r.productId === 1)!;
+    assert.deepEqual([first.sold, first.percent, first.daysToFirst, first.daysToHalf, first.daysToMost, first.soldOut], [25, 100, 2, 2, 9, true]);
+
+    await service.save(store, { id: first.id, date: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' }), received: 45, before: 5 });
+    const fixed = (await report()).rows.find((r) => r.productId === 1)!;
+    assert.deepEqual([fixed.received, fixed.percent, fixed.manual], [45, 50, true]);
+    await service.remove(store.id, first.id);
+    assert.deepEqual((await report()).rows.filter((r) => r.productId === 1).map((r) => [r.estimated, r.sold]), [[true, 25]]);
   });
 });
 

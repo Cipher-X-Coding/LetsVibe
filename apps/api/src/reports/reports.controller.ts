@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Delete, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put,
+  Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put,
   Query, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -17,6 +17,7 @@ import { CustomerService, SEGMENTS } from './customers.service.js';
 import { ExportService, jalaliDate } from './export.service.js';
 import { OrderInsightService } from './orders.service.js';
 import { StockService } from './stock.service.js';
+import { ArrivalService } from './arrivals.service.js';
 import { ProfitService } from './profit.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
@@ -93,6 +94,7 @@ export class ReportsController {
     @Inject(TimeService) private readonly time: TimeService,
     @Inject(ProfitService) private readonly profits: ProfitService,
     @Inject(StockService) private readonly stocks: StockService,
+    @Inject(ArrivalService) private readonly deliveries: ArrivalService,
     @Inject(AlertService) private readonly watch: AlertService,
     @Inject(ClearanceService) private readonly idle: ClearanceService,
     @Inject(ExportService) private readonly exports: ExportService,
@@ -237,6 +239,37 @@ export class ReportsController {
     const { list } = await this.scope(wid, sid, user, 'breakdown');
     const { window } = parse(z.object({ window: z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)])).default(30) }), query);
     return this.stocks.stock(list, window);
+  }
+
+  /** Pieces and days only, like the stock. */
+  @Get('stores/:sid/arrivals')
+  async arrivals(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
+    const { list } = await this.scope(wid, sid, user, 'breakdown');
+    return this.deliveries.report(list);
+  }
+
+  @Post('stores/:sid/arrivals') @HttpCode(200)
+  async saveArrival(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
+    const store = await this.ownStore(wid, sid, user);
+    const pieces = z.number().finite().max(1e9);
+    const input = parse(z.object({
+      id: uuid.optional(), productId: z.number().int().optional(), variationId: z.number().int().optional(),
+      date: day, received: pieces.positive('تعداد ورودی را بنویسید'), before: pieces.min(0).default(0),
+    }).refine((v) => v.id || (v.productId !== undefined && v.variationId !== undefined), 'کالا مشخص نیست'), body);
+    await this.deliveries.save(store, input);
+    return { ok: true };
+  }
+
+  @Delete('stores/:sid/arrivals/:id')
+  async removeArrival(@Param('wid') wid: string, @Param('sid') sid: string, @Param('id') id: string, @CurrentUser() user: User) {
+    await this.deliveries.remove((await this.ownStore(wid, sid, user)).id, parse(uuid, id));
+    return { ok: true };
+  }
+
+  private async ownStore(wid: string, sid: string, user: User) {
+    const { list, viewer } = await this.scope(wid, parse(uuid, sid), user, 'breakdown');
+    if (!viewer.owner) throw new ForbiddenException('اصلاح محموله‌ها فقط برای مالک است');
+    return list[0]!;
   }
 
   /** Profit is money throughout, so there is no redacted form of it. */
