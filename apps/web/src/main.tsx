@@ -153,7 +153,7 @@ function App() {
           {(close) => <div className="options menu">{grouped((item) => !daily.includes(item), close)}{session}</div>}
         </Popover>
       </nav>
-      <Search key={workspace.id} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
+      <Search key={`search-${workspace.id}`} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
         <div className="page" key={location.pathname}>
         <Routes>

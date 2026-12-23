@@ -163,6 +163,15 @@ export function Popover({ icon, label, name, title, className, children }: {
   );
 }
 
+/** An explanation kept behind a small question mark, so pages show figures and not prose. */
+export function Help({ children }: { children: ReactNode }) {
+  return (
+    <Popover className="help no-print" title="راهنما" name="راهنما" label="؟">
+      {() => <div className="about">{children}</div>}
+    </Popover>
+  );
+}
+
 /** A row of a dropdown; the chosen one is ticked. */
 export function Option({ chosen, onClick, children }: { chosen: boolean; onClick: () => void; children: ReactNode }) {
   return (

@@ -4,7 +4,7 @@ import { ask } from '../ask';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { ExportBar } from '../Export';
 import { amountIn, Change, CurrencySelect, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Glide, Field, Form, Status, useNarrow } from '../ui';
+import { Glide, Field, Form, Status, useNarrow, Help } from '../ui';
 
 const DAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -164,7 +164,7 @@ function OccasionsView({ path, workspace }: { path: string; workspace: Workspace
       {data && (
         <>
           <h2 className="print-only">فروش مناسبت‌ها</h2>
-          <p className="muted">آخرین نوبت هر مناسبت. تغییرها بر پایهٔ میانگین روزانهٔ {hide ? 'تعداد سفارش' : 'فروش خالص'} است؛ مناسبتِ در جریان فقط تا همین لحظه مقایسه می‌شود.</p>
+          <div className="lead"><p className="muted">آخرین نوبت هر مناسبت</p><Help><p>آخرین نوبت هر مناسبت. تغییرها بر پایهٔ میانگین روزانهٔ {hide ? 'تعداد سفارش' : 'فروش خالص'} است؛ مناسبتِ در جریان فقط تا همین لحظه مقایسه می‌شود.</p></Help></div>
           <div className="occasions">
           {data.occasions.map((o) => {
             const id = o.id ?? o.key;

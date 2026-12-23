@@ -4,7 +4,7 @@ import { Fragment, useCallback, useState } from 'react';
 import { api, currencyName, ORDER_STATUSES, type Amount, type Followup, type Followups, type Workspace } from '../api';
 import { download } from '../Export';
 import { number, StorePage, useLive } from '../Filters';
-import { Glide, Select, Status } from '../ui';
+import { Glide, Select, Status, Help } from '../ui';
 
 const DAYS = [[7, '۷ روز اخیر'], [30, '۳۰ روز اخیر'], [90, '۹۰ روز اخیر']] as const;
 const PAGE = 30;
@@ -86,6 +86,10 @@ function View({ workspace, path, all }: { workspace: Workspace; path: string; al
             try { await download(`/api/${path}/followups/export?days=${days}`); } catch (e) { setFailed((e as Error).message); }
           }}>خروجی اکسل</button>
         )}
+        <Help>
+          <p>کسانی که سفارشی ناموفق، لغوشده یا پرداخت‌نشده دارند و بعد از آن خرید نکرده‌اند. خریدِ تا ۱۴ روز بعد از پیگیری، «خرید بعد از پیگیری» حساب می‌شود.</p>
+          {!!data && data.noContact > 0 && <p>{number(data.noContact)} سفارش شماره ندارد و در فهرست نیست.</p>}
+        </Help>
       </div>
       {failed && <p className="error" role="alert">{failed}</p>}
       <Status error={error} loading={!data} />
@@ -97,8 +101,6 @@ function View({ workspace, path, all }: { workspace: Workspace; path: string; al
               {tile('پیگیری‌شده', data.totals.followed)}
               {tile('خرید بعد از پیگیری', data.totals.bought, sums(data.totals.boughtMoney))}
             </div>
-            <p className="muted">کسانی که سفارشی ناموفق، لغوشده یا پرداخت‌نشده دارند و بعد از آن خرید نکرده‌اند. خریدِ تا ۱۴ روز بعد از پیگیری، «خرید بعد از پیگیری» حساب می‌شود.
-              {data.noContact > 0 && ` ${number(data.noContact)} سفارش شماره ندارد و در فهرست نیست.`}</p>
           </div>
           <Glide className="pills" role="group" aria-label="فهرست">
             {([['waiting', 'منتظر پیگیری'], ['followed', 'پیگیری‌شده']] as const).map(([key, label]) => (

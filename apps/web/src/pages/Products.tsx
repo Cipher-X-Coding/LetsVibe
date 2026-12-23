@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Returns } from '../api';
 import { amountIn, Change, number, range, useLive } from '../Filters';
-import { Status } from '../ui';
+import { Status, Help } from '../ui';
 
 interface Props { path: string; ready: boolean; query: string; hide: boolean }
 
@@ -63,7 +63,7 @@ function SalesView({ path, ready, query, hide, view }: Props & { view: 'share' |
   return (
     <>
       <Status error={error} loading={false} />
-      <p className="muted">{range(data.period)}{view === 'falling' && ` · مقایسه با ${range(data.comparedPeriod)}`}</p>
+      <div className="lead"><p className="muted">{range(data.period)}{view === 'falling' && ` · مقایسه با ${range(data.comparedPeriod)}`}</p>{view === 'falling' && <Help><p>محصولاتی که در دورهٔ قبل دست‌کم {number(ENOUGH)} عدد فروخته‌اند و تعدادشان {number(DROP * 100)}٪ یا بیشتر کم شده. تمام‌شدن موجودی هم می‌تواند دلیلش باشد.</p></Help>}</div>
       {view === 'share' && (
         <div className="card">
           <ul className="rows">
@@ -106,7 +106,6 @@ function SalesView({ path, ready, query, hide, view }: Props & { view: 'share' |
         )}
         {listed.length > limit && <button type="button" className="link no-print" onClick={() => setLimit(limit + PAGE)}>بیشتر</button>}
       </div>
-      {view === 'falling' && <p className="muted">محصولاتی که در دورهٔ قبل دست‌کم {number(ENOUGH)} عدد فروخته‌اند و تعدادشان {number(DROP * 100)}٪ یا بیشتر کم شده. تمام‌شدن موجودی هم می‌تواند دلیلش باشد.</p>}
     </>
   );
 }
@@ -126,9 +125,15 @@ function ReturnsView({ path, ready, query }: Props) {
   return (
     <>
       <Status error={error} loading={false} />
+      <div className="lead">
       <p className="muted">
         {range(data.period)} · از {number(data.total.sold)} عدد فروخته‌شده، {number(data.total.returned)} عدد ({number(data.total.rate, 1)}٪) برگشته است.
       </p>
+      <Help>
+        <p>مرجوعیِ کالاهایی است که در این بازه فروخته شده‌اند، هر وقت که برگشته باشند؛ پس عدد بازه‌های تازه هنوز بالا می‌رود.</p>
+        {data.unattributed > 0 && <p>{number(data.unattributed)} سفارش فقط مبلغ برگشتی دارد و معلوم نیست کدام کالا بوده؛ برای دیده‌شدن، در ووکامرس تعداد مرجوعی را روی همان کالا بنویسید.</p>}
+      </Help>
+      </div>
       <div className="card">
         {data.products.length === 0 ? <p className="muted">از فروش این بازه کالایی مرجوع نشده است.</p> : (
           <ul className="rows">
@@ -166,10 +171,6 @@ function ReturnsView({ path, ready, query }: Props) {
           </div>
         </section>
       ))}
-      <p className="muted">
-        مرجوعیِ کالاهایی است که در این بازه فروخته شده‌اند، هر وقت که برگشته باشند؛ پس عدد بازه‌های تازه هنوز بالا می‌رود.
-        {data.unattributed > 0 && ` ${number(data.unattributed)} سفارش فقط مبلغ برگشتی دارد و معلوم نیست کدام کالا بوده؛ برای دیده‌شدن، در ووکامرس تعداد مرجوعی را روی همان کالا بنویسید.`}
-      </p>
     </>
   );
 }

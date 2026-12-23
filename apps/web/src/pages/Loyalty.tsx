@@ -4,7 +4,7 @@ import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
 import { amountIn, number, useLive } from '../Filters';
 import { same } from '../Search';
-import { Status } from '../ui';
+import { Status, Help } from '../ui';
 
 const PAGE = 30;
 const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
@@ -26,7 +26,7 @@ export function SlippingList({ workspace, path, query }: Props) {
   return (
     <>
       <Status error={error || failed} loading={false} />
-      <p className="muted">مشتریانی که دست‌کم دو بار خریده‌اند و حالا بیش از دو برابرِ فاصلهٔ معمولشان (و دست‌کم ۴۵ روز) است که نیامده‌اند، تا یک سال. پرخریدترها بالاترند.</p>
+      <div className="lead"><p className="muted">مشتریان همیشگی که مدتی است نیامده‌اند</p><Help><p>مشتریانی که دست‌کم دو بار خریده‌اند و حالا بیش از دو برابرِ فاصلهٔ معمولشان (و دست‌کم ۴۵ روز) است که نیامده‌اند، تا یک سال. پرخریدترها بالاترند.</p></Help></div>
       {data.withoutDetails > 0 && (
         <p className="muted">{number(data.withoutDetails)} مشتری دیگر هم این وضع را دارند، ولی نام و شماره‌شان به روند نرسیده است (ارسال مشخصات مشتری در تنظیمات افزونه).</p>
       )}
@@ -79,10 +79,14 @@ export function FirstProductList({ workspace, path, query }: Props) {
   return (
     <>
       <Status error={error} loading={false} />
+      <div className="lead">
       <p className="muted">
         کسانی که اولین خریدشان این محصول را داشته، چند درصدشان تا {number(data.days)} روز بعد دوباره خریده‌اند.
         {data.customers > 0 && <> میانگین همهٔ مشتریان: <b>{number(data.rate, 1)}٪</b>.</>}
       </p>
+      <Help><p>فقط کسانی شمرده می‌شوند که اولین خریدشان دست‌کم {number(data.days)} روز پیش بوده. سبدی که چند محصول دارد برای هر کدام حساب می‌شود، و محصولی با کمتر از {number(data.fewest)} خریدار نمی‌آید.
+        با تعداد کم، درصدها قطعی نیستند.</p></Help>
+      </div>
       <div className="card">
         {data.products.length === 0 ? (
           <p className="muted">هنوز داده کافی نیست: برای هر محصول دست‌کم {number(data.fewest)} مشتری لازم است که اولین خریدشان بیش از {number(data.days)} روز پیش بوده باشد.</p>
@@ -105,10 +109,6 @@ export function FirstProductList({ workspace, path, query }: Props) {
           </>
         )}
       </div>
-      <p className="muted">
-        فقط کسانی شمرده می‌شوند که اولین خریدشان دست‌کم {number(data.days)} روز پیش بوده. سبدی که چند محصول دارد برای هر کدام حساب می‌شود، و محصولی با کمتر از {number(data.fewest)} خریدار نمی‌آید.
-        با تعداد کم، درصدها قطعی نیستند.
-      </p>
     </>
   );
 }

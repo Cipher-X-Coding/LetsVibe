@@ -4,7 +4,8 @@ import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
 import { api, type Alerts, currencyName, type Report, type Metrics, type Workspace } from '../api';
 import { Chart } from '../Chart';
 import { ExportBar } from '../Export';
-import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
+import { amountIn, brief, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
+import { Icon } from '../icons';
 import { Counting, Select, Status } from '../ui';
 
 const UNITS = { '': 'خودکار', day: 'روزانه', week: 'هفتگی', month: 'ماهانه', year: 'سالانه' };
@@ -71,7 +72,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
   const show = (key: Key, v: number) => (COUNTS.includes(key) ? number(v) : `${amount(v)} ${money}`);
   const lower = (key: Key) => key === 'refunds' || key === 'discount';
   const value = (key: Key) => (
-    <><Counting value={data.totals[key]} format={amount} />{!COUNTS.includes(key) && <small> {money}</small>}</>
+    <><Counting value={data.totals[key]} format={COUNTS.includes(key) ? number : (v) => brief(v, data.currency)} />{!COUNTS.includes(key) && <small> {money}</small>}</>
   );
 
   return (
@@ -83,9 +84,13 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
             <button type="button" key={key} className="kpi" aria-pressed={metric === key} onClick={() => setMetric(key)}>
               <span className="muted">{title}</span>
               <b>{value(key)}</b>
+              {/* The chosen card also says its figure to the last digit. */}
+              {metric === key && !COUNTS.includes(key) && brief(data.totals[key], data.currency) !== amount(data.totals[key]) && (
+                <span className="muted exact">دقیق: {amount(data.totals[key])}</span>
+              )}
               <span className="versus">
                 <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
-                <span className="muted">قبلی {amount(data.previousTotals[key])}</span>
+                <span className="muted">قبلی {COUNTS.includes(key) ? number(data.previousTotals[key]) : brief(data.previousTotals[key], data.currency)}</span>
               </span>
             </button>
           ))}
@@ -97,7 +102,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
               {data.paymentGroups.map((g) => (
                 <li key={g.key}>
                   <span className="muted">{g.name}</span>
-                  <b>{hide ? <Counting value={g.quantity} format={number} /> : <><Counting value={g.amount!} format={amount} /> <small>{money}</small></>}</b>
+                  <b>{hide ? <Counting value={g.quantity} format={number} /> : <><Figure value={g.amount!} currency={data.currency} /> <small>{money}</small></>}</b>
                   <span className="versus">
                     <Change now={hide ? g.quantity : g.amount!} before={hide ? g.previousQuantity : g.previousAmount!} />
                     <span className="muted">
@@ -147,14 +152,13 @@ function Warnings({ path, all }: { path: string; all: boolean }) {
   if (!data.alerts.length) return <p className="muted no-print">امروز هشداری نیست.</p>;
   return (
     <section className="card alerts no-print" aria-label="هشدارها">
-      <h2>هشدارها</h2>
       <ul>
         {data.alerts.map((a) => (
           <li key={a.key} className={a.level}>
-            <Link to={a.to}>
-              <b>{a.title}{all && <span className="muted"> · {a.storeName}</span>}</b>
-              <span className="muted">{a.detail}</span>
-            </Link>
+            <details>
+              <summary><b>{a.title}{all && <span className="muted"> · {a.storeName}</span>}</b><Icon name="chevron" size={14} /></summary>
+              <p className="muted">{a.detail} <Link to={a.to}>دیدن</Link></p>
+            </details>
           </li>
         ))}
       </ul>

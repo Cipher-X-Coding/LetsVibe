@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { api, currencyName, type CustomerGroup, type Customers, type Workspace } from '../api';
 import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
-import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Glide, Select, Status } from '../ui';
+import { amountIn, Figure, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
+import { Glide, Select, Status, Help } from '../ui';
 import { FirstProductList, SlippingList } from './Loyalty';
 
 type Tab = 'overview' | 'slipping' | 'first';
@@ -33,7 +33,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
 
-  const tile = (title: string, value: string, now: number, before: number) => (
+  const tile = (title: string, value: ReactNode, now: number, before: number) => (
     <div className="kpi">
       <span className="muted">{title}</span>
       <b>{value}</b>
@@ -51,7 +51,13 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     const strongest = Math.max(1, ...joined.flatMap((c) => c.returned));
     return (
       <>
-        <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+        <div className="lead">
+          <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+          <Help>
+            <p>«تازه» یعنی اولین خریدش در همین بازه بوده و «برگشتی» یعنی قبل از آن هم خریده است.</p>
+            {current.unknown.orders > 0 && <p>{number(current.unknown.orders)} سفارش بدون موبایل و ایمیل است و شمرده نشده.</p>}
+          </Help>
+        </div>
         {data!.group !== null && (
           <p className="muted">فقط مشتریانی که اولین خریدشان از «{data!.groups.find((g) => g.key === data!.group)?.name}» بوده؛ همهٔ خریدهای بعدی‌شان هم، با هر درگاهی، حساب شده است.</p>
         )}
@@ -61,15 +67,13 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             {tile('مشتریان برگشتی', number(current.returning.customers), current.returning.customers, previous.returning.customers)}
             {tile(hide ? 'سهم برگشتی‌ها از سفارش' : 'سهم برگشتی‌ها از فروش', `${number(returningShare(current), 1)}٪`, returningShare(current), returningShare(previous))}
             {hide ? tile('سفارش برگشتی‌ها', number(current.returning.orders), current.returning.orders, previous.returning.orders)
-              : tile(`خرید برگشتی‌ها (${money})`, amount(current.returning.sales!), current.returning.sales!, previous.returning.sales!)}
+              : tile(`خرید برگشتی‌ها (${money})`, <Figure value={current.returning.sales!} currency={data!.currency} />, current.returning.sales!, previous.returning.sales!)}
           </div>
-          <p className="muted">«تازه» یعنی اولین خریدش در همین بازه بوده و «برگشتی» یعنی قبل از آن هم خریده است.
-            {current.unknown.orders > 0 && ` ${number(current.unknown.orders)} سفارش بدون موبایل و ایمیل است و شمرده نشده.`}</p>
         </div>
 
         {data!.total === 0 ? <div className="card"><p className="muted">هنوز مشتری‌ای با موبایل یا ایمیل ثبت نشده است.</p></div> : (
           <>
-            <p className="muted">بخش‌های زیر از همهٔ سفارش‌هایی است که به روند رسیده ({data!.since && `از ${jalaliText(data!.since)}`}) و به بازهٔ بالا بستگی ندارد.</p>
+            <p className="muted">بخش‌های زیر: همهٔ سفارش‌ها{data!.since && ` از ${jalaliText(data!.since)}`}، مستقل از بازهٔ بالا</p>
 
             {data!.group === null && data!.groups.length > 0 && (
               <>

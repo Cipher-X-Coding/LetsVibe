@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, type Stock, type StockRow, type Workspace } from '../api';
 import { number, StorePage, useLive } from '../Filters';
 import { same } from '../Search';
-import { Glide, Select, Status } from '../ui';
+import { Glide, Select, Status, Help } from '../ui';
 import { ClearanceList } from './Clearance';
 
 const WINDOWS = [[7, 'سرعت فروش ۷ روز اخیر'], [30, 'سرعت فروش ۳۰ روز اخیر'], [90, 'سرعت فروش ۹۰ روز اخیر']] as const;
@@ -44,10 +44,10 @@ function View({ path, all }: { path: string; all: boolean }) {
       )}
       {data && data.rows.length > 0 && (
         <>
-          <p className="muted period">
-            موجودی تقسیم بر میانگین فروش روزانه؛ «رو به اتمام» یعنی تا ۱۴ روز دیگر.
-            {data.updatedAt && ` آخرین دریافت موجودی: ${new Date(data.updatedAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' })}.`}
-          </p>
+          <div className="lead">
+            <p className="muted period">{data.updatedAt && `آخرین دریافت موجودی: ${new Date(data.updatedAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
+            <Help><p>موجودی تقسیم بر میانگین فروش روزانه؛ «رو به اتمام» یعنی تا ۱۴ روز دیگر.</p></Help>
+          </div>
           <Glide className="pills" role="group" aria-label="وضعیت موجودی">
             {(Object.keys(TABS) as StockRow['state'][]).map((key) => (
               <button type="button" key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setLimit(PAGE); }}>
