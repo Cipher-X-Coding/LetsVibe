@@ -13,7 +13,7 @@
 		header X-Frame-Options DENY
 		header Referrer-Policy no-referrer
 		header Strict-Transport-Security max-age=31536000
-		header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		# The installed app must notice updates to these.
 		@app path /sw.js /manifest.webmanifest
 		header @app Cache-Control no-cache

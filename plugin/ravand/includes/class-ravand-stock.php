@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 
 /**
- * Sends how much of each product and variation is in stock. It only reads the shop: each time a whole
+ * Sends how much of each product and variation is in stock, and the address of its picture. It only reads the shop: each time a whole
  * picture is sent in pages, and the server drops what was not in the latest one.
  */
 final class Ravand_Stock
@@ -110,6 +110,8 @@ final class Ravand_Stock
             // Null when the shop does not count this one; only in or out of stock is known then.
             'quantity' => true === $product->get_manage_stock() ? (float) $product->get_stock_quantity() : null,
             'status' => $product->get_stock_status(),
+            // A variation without its own picture answers with its product's.
+            'image' => (string) wp_get_attachment_image_url($product->get_image_id(), 'thumbnail'),
         );
     }
 

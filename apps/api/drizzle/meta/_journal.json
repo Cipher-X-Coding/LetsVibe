@@ -92,6 +92,13 @@
       "when": 1798034456906,
       "tag": "0012_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798046180125,
+      "tag": "0013_stock_image",
+      "breakpoints": true
     }
   ]
 }

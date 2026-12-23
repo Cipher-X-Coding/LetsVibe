@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { stock } from '../db/schema.js';
 import type { ReportStore } from './report.service.js';
@@ -23,6 +23,21 @@ export interface StockRow {
 @Injectable()
 export class StockService {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /**
+   * Pictures by `store:product:variation`, and by `store:product` for lists that add variations up.
+   * A variable product has no row of its own unless its variations share stock, so one of theirs stands in.
+   */
+  async images(storeIds: string[]): Promise<Record<string, string>> {
+    const rows = await this.db.select({ store: stock.storeId, product: stock.productId, variation: stock.variationId, image: stock.image })
+      .from(stock).where(and(inArray(stock.storeId, storeIds), ne(stock.image, ''))).orderBy(stock.variationId);
+    const found: Record<string, string> = {};
+    for (const r of rows) {
+      found[`${r.store}:${r.product}`] ??= r.image;
+      if (r.variation) found[`${r.store}:${r.product}:${r.variation}`] = r.image;
+    }
+    return found;
+  }
 
   async stock(stores: (ReportStore & { stockAt?: Date | null })[], window: number, clock = new Date()) {
     const since = new Date(clock.getTime() - window * DAY).toISOString();

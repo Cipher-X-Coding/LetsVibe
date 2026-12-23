@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useImages } from '../Thumb';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
 import { ExportBar } from '../Export';
 import { Icon } from '../icons';
@@ -144,9 +145,12 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     ['change', 'تغییر'],
   ];
   /** A row as a phone shows it: the main figure beside the name, the rest under it. */
+  const image = useImages(path);
+  /** Only products and their variations have pictures. */
+  const picture = (r: BreakdownRow) => (by === 'product' ? image(r.key) : null);
   const label = (r: BreakdownRow) => {
-    if (openable(r)) return <button type="button" className="sort">{r.name} <span className="muted count">{number(r.children!.length)} متغیر ‹</span></button>;
-    if (!r.children || by === 'product') return <span>{r.name}</span>;
+    if (openable(r)) return <button type="button" className="sort">{picture(r)}{r.name} <span className="muted count">{number(r.children!.length)} متغیر ‹</span></button>;
+    if (!r.children || by === 'product') return <span>{picture(r)}{r.name}</span>;
     return <button type="button" className="sort expand" aria-expanded={open.includes(r.key)} onClick={() => toggle(r.key)}><Icon name="chevron" size={14} /> {r.name}</button>;
   };
   const item = (r: BreakdownRow) => (

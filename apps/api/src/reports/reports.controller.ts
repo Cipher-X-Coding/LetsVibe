@@ -103,6 +103,13 @@ export class ReportsController {
     return this.watch.alerts(list, viewer.sections.includes('breakdown'), new Date(), viewer.sections.includes('lookup'));
   }
 
+  /** Product pictures for the lists. Any member may see them, of the stores they see. */
+  @Get('stores/:sid/images')
+  async images(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
+    const { list } = await this.scope(wid, sid, user);
+    return this.stocks.images(list.map((s) => s.id));
+  }
+
   /** Stock that has not sold lately. Costs belong to the profit section. */
   @Get('stores/:sid/clearance')
   async clearance(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
@@ -343,10 +350,10 @@ export class ReportsController {
   }
 
   /** The stores a report covers, after checking the user's section and store access. */
-  private async scope(wid: string, sid: string, user: User, section: Section) {
+  private async scope(wid: string, sid: string, user: User, section?: Section) {
     const workspaceId = parse(uuid, wid);
     const viewer = await this.access.rights(workspaceId, user.id);
-    if (!viewer.sections.includes(section)) throw new ForbiddenException('به این بخش دسترسی ندارید');
+    if (section && !viewer.sections.includes(section)) throw new ForbiddenException('به این بخش دسترسی ندارید');
     const visible = await this.access.visibleStores(workspaceId, user.id);
     const ids = visible.map((s) => s.id).filter((id) => sid === 'all' || id === sid);
     if (!ids.length) throw new NotFoundException('پیدا نشد');

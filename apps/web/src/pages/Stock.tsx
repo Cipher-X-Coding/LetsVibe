@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useImages } from '../Thumb';
 import { api, type Stock, type StockRow, type Workspace } from '../api';
 import { number, StorePage, useLive } from '../Filters';
 import { same } from '../Search';
@@ -17,6 +18,7 @@ const PAGE = 50;
 const goneOn = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' });
 
 function View({ path, all }: { path: string; all: boolean }) {
+  const image = useImages(path);
   const [window, setWindow] = useState<number>(30);
   const [tab, setTab] = useState<StockRow['state']>('soon');
   const [search, setSearch] = useState('');
@@ -40,7 +42,7 @@ function View({ path, all }: { path: string; all: boolean }) {
       </div>
       <Status error={error} loading={!data} />
       {data && data.missing.length > 0 && (
-        <p className="notice">موجودی {all ? `«${data.missing.join('»، «')}»` : 'این فروشگاه'} هنوز نرسیده است. افزونهٔ ۰٫۷٫۰ را در سایت نصب کنید و چند دقیقه صبر کنید.</p>
+        <p className="notice">موجودی {all ? `«${data.missing.join('»، «')}»` : 'این فروشگاه'} هنوز نرسیده است. افزونهٔ روند را در سایت نصب کنید و چند دقیقه صبر کنید.</p>
       )}
       {data && data.rows.length > 0 && (
         <>
@@ -62,7 +64,7 @@ function View({ path, all }: { path: string; all: boolean }) {
                 {listed.slice(0, limit).map((r) => (
                   <li key={r.key}>
                     <div className="top">
-                      <span><bdi>{r.product}</bdi>{r.variation && <> — <bdi>{r.variation}</bdi></>}{all && <span className="muted"> · {r.storeName}</span>}</span>
+                      <span>{image(r.key)}<bdi>{r.product}</bdi>{r.variation && <> — <bdi>{r.variation}</bdi></>}{all && <span className="muted"> · {r.storeName}</span>}</span>
                       <b>{figure(r)}</b>
                     </div>
                     <div className="meta">
