@@ -3,7 +3,10 @@ import { api, currencyName, type CustomerGroup, type Customers, type Workspace }
 import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Select, Status } from '../ui';
+import { Glide, Select, Status } from '../ui';
+import { FirstProductList, SlippingList } from './Loyalty';
+
+type Tab = 'overview' | 'slipping' | 'first';
 
 const monthName = (iso: string) => new Date(`${iso}T12:00:00Z`)
   .toLocaleDateString('fa-IR-u-ca-persian', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -23,6 +26,10 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const load = useCallback(async () => (ready ? api<Customers>(`${path}/customers?${asked}`) : undefined), [path, ready, asked]);
   const { data, error } = useLive(load);
   const [failed, setFailed] = useState('');
+  const [tab, setTab] = useState<Tab>('overview');
+  // Names and numbers are only for those who may look customers up.
+  const lookup = workspace.role === 'owner' || workspace.sections.includes('lookup');
+  const tabs: [Tab, string][] = [['overview', 'نمای کلی'], ...(lookup ? [['slipping', 'رو به رفتن'] as [Tab, string]] : []), ['first', 'محصول اول']];
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
 
@@ -213,15 +220,22 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     );
   };
 
-  return (
-    <>
-      <PeriodControls period={period} data={data} extra={data && data.groups.length > 0 && (
+  const filter = data && data.groups.length > 0 && (
         <Select label="دستهٔ درگاه" value={data.group === null ? 'all' : `g:${data.group}`}
               options={[['all', 'همهٔ دسته‌ها'], ...data.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
               onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))} />
-      )} />
+  );
+
+  return (
+    <>
+      <Glide className="pills" role="group" aria-label="بخش‌های مشتریان">
+        {tabs.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
+      </Glide>
+      {tab === 'overview' ? <PeriodControls period={period} data={data} extra={filter} /> : filter && <div className="toolbar">{filter}</div>}
       <Status error={error} loading={ready && !data} />
-      {ready && data && body()}
+      {ready && data && tab === 'overview' && body()}
+      {tab === 'slipping' && <SlippingList workspace={workspace} path={path} query={asked} />}
+      {tab === 'first' && <FirstProductList workspace={workspace} path={path} query={asked} />}
     </>
   );
 }

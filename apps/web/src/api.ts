@@ -94,6 +94,14 @@ export interface Customers extends Money {
   secondPurchase: { customers: number; medianDays: number | null; buckets: { upTo: number | null; customers: number; share: number }[] };
   segments: { key: string; name: string; rule: string; customers: number; share: number; sales?: number; daysSince: number }[];
 }
+export interface FirstProducts extends Money {
+  days: number; fewest: number; customers: number; rate: number;
+  products: { key: string; name: string; customers: number; returned: number; rate: number; medianDays: number | null; salesPerCustomer?: number }[];
+}
+export interface Slipping extends Money {
+  withoutDetails: number;
+  people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales?: number }[];
+}
 interface CustomerSide { customers: number; orders: number; sales?: number }
 export interface CustomerSplit { new: CustomerSide; returning: CustomerSide; unknown: { orders: number; sales?: number } }
 interface GatewayFigures { paid: number; failed: number; cancelled: number; waiting: number; lost?: number; rate: number | null; previousRate: number | null }
