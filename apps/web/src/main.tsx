@@ -14,6 +14,7 @@ import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
 import { Reset } from './pages/Reset';
 import { ServerPage } from './pages/Server';
+import { Search, type PageLink } from './Search';
 import { Stores, StorePageSettings } from './pages/Stores';
 import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
@@ -31,6 +32,7 @@ function App() {
   const [me, setMe] = useState<Me | null>();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
+  const [searching, setSearching] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -74,6 +76,19 @@ function App() {
     me.isAdmin && ['/server', 'پشتیبان‌ها', 'server'],
     !me.authDisabled && ['/account', 'حساب من', 'account'],
   ].filter(Boolean) as [string, string, IconName][];
+  // Pages are found by the search too, also by the words for what is on them.
+  const words: Record<string, string> = {
+    '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
+    '/profit': 'قیمت خرید حاشیه کارمزد', '/customers': 'مشتری بازگشت وفاداری', '/time': 'ساعت روز هفته مناسبت',
+    '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
+    '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
+  };
+  const pages: PageLink[] = [...reports, ...manage].map(([to, label, icon]) => ({ to, label, icon, words: words[to] ?? '' }));
+  const finder = (
+    <button type="button" className="finder" onClick={() => setSearching(true)}>
+      <Icon name="search" /><span>جست‌وجو</span><kbd>Ctrl K</kbd>
+    </button>
+  );
   // A phone's bar has room for four; stores are set up once, so they move under «بیشتر» first.
   const daily = reports.length > 4 ? reports.filter(([to]) => to !== '/stores').slice(0, 4) : reports;
   const links = (items: [string, string, IconName][], onClick?: () => void) => items.map(([to, label, icon]) => (
@@ -100,6 +115,7 @@ function App() {
       <aside>
         <Logo />
         {chooser}
+        {finder}
         <Glide as="nav" aria-label="بخش‌ها">
           {links(reports)}
           {manage.length > 0 && <span className="heading">مدیریت</span>}
@@ -114,6 +130,7 @@ function App() {
       <header className="topbar">
         <Logo />
         {chooser}
+        {finder}
         <InstallButton />
       </header>
       <nav className="tabbar" aria-label="بخش‌ها">
@@ -122,6 +139,7 @@ function App() {
           {(close) => <div className="options">{links(reports.filter((r) => !daily.includes(r)), close)}{links(manage, close)}{session}</div>}
         </Popover>
       </nav>
+      <Search key={workspace.id} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
         <div className="page" key={location.pathname}>
         <Routes>

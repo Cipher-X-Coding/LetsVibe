@@ -19,6 +19,8 @@ import { ProfitService } from './reports/profit.service.js';
 import { BreakdownService } from './reports/breakdown.service.js';
 import { TimeService } from './reports/time.service.js';
 import { ReportsController } from './reports/reports.controller.js';
+import { SearchController } from './search/search.controller.js';
+import { SearchService } from './search/search.service.js';
 import { ReportService } from './reports/report.service.js';
 import { StoresController } from './stores/stores.controller.js';
 import { PluginController } from './sync/plugin.controller.js';
@@ -37,12 +39,12 @@ class AppModule {
         skipIf: () => !rateLimit,
         errorMessage: 'تعداد درخواست‌ها زیاد است؛ کمی صبر کنید',
       })],
-      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, BackupsController],
+      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, SearchController, BackupsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService,
+        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, SearchService,
       ],
     };
   }

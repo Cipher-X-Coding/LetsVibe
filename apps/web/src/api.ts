@@ -20,13 +20,14 @@ export class ApiError extends Error {
   }
 }
 
-export type Section = 'overview' | 'breakdown' | 'time' | 'export' | 'profit';
+export type Section = 'overview' | 'breakdown' | 'time' | 'export' | 'profit' | 'lookup';
 export const SECTION_LABELS: Record<Section, string> = {
   overview: 'شاخص‌ها و روند',
   breakdown: 'تفکیک فروش',
   time: 'تحلیل زمانی',
   export: 'خروجی گزارش',
   profit: 'سود و قیمت خرید',
+  lookup: 'جست‌وجوی سفارش و مشتری (نام و شماره)',
 };
 export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[]; hideAmounts: boolean }
 export interface Me {
@@ -122,3 +123,19 @@ export interface Together {
   period: Period; orders: number; multiple: number; multipleShare: number;
   rows: { key: string; a: string; b: string; orders: number; ofA: number; ofB: number }[];
 }
+
+export type SearchKind = 'order' | 'customer' | 'product' | 'variation' | 'category' | 'coupon' | 'city' | 'province' | 'gateway' | 'shipping';
+export interface Amount { amount: number; currency: string }
+export interface SearchRef { kind: SearchKind; store: string; id: string }
+export interface SearchHit extends SearchRef { title: string; subtitle: string; status?: string; date?: string; money?: Amount; count?: number }
+export interface SearchResults { groups: { kind: SearchKind; total: number; guessed: boolean; hits: SearchHit[] }[] }
+export interface SearchCard {
+  kind: SearchKind; title: string; store: string;
+  facts: ({ label: string } & { text?: string; count?: number; money?: Amount; date?: string; status?: string })[];
+  lists: { title: string; rows: { title: string; subtitle?: string; status?: string; date?: string; money?: Amount; count?: number; ref?: SearchRef }[] }[];
+}
+
+export const ORDER_STATUSES: Record<string, string> = {
+  pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
+  completed: 'تکمیل‌شده', cancelled: 'لغوشده', failed: 'ناموفق', refunded: 'مستردشده',
+};

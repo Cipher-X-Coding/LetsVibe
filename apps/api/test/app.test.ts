@@ -271,6 +271,22 @@ describe('profit', () => {
   });
 });
 
+describe('search', () => {
+  it('shows people only to those granted it, and only in their own stores', async () => {
+    const owner = await signup('search-owner@example.com');
+    const [store] = await db.insert(stores).values({ workspaceId: owner.workspace, name: 's', url: 'https://search-access.example', currency: 'IRT', timezone: 'Asia/Tehran' }).returning();
+    const { body } = await owner.c('POST', `workspaces/${owner.workspace}/invites`, { label: 'همکار', sections: ['overview'], allStores: true, hideAmounts: false });
+    const member = client();
+    await member('POST', 'auth/register', { name: 'همکار', email: 'search-member@example.com', password: 'password123', invite: body.token });
+    const open = (c: typeof member) => c('GET', `workspaces/${owner.workspace}/search/item?kind=order&store=${store!.id}&id=1`);
+    assert.equal((await open(member)).status, 403);
+    assert.equal((await open(owner.c)).status, 404);
+    assert.equal((await member('GET', `workspaces/${owner.workspace}/search?q=ab`)).status, 200);
+    const stranger = await signup('search-stranger@example.com');
+    assert.equal((await stranger.c('GET', `workspaces/${owner.workspace}/search?q=ab`)).status, 404);
+  });
+});
+
 describe('account security', () => {
   const signIn = async (email: string, password: string) => {
     const c = client();

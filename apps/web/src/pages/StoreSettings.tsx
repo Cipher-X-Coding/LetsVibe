@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type Workspace } from '../api';
+import { api, ORDER_STATUSES as STATUSES, type Workspace } from '../api';
 import { Form, Section, Select, Status, useLoad } from '../ui';
 
-const STATUSES: Record<string, string> = {
-  pending: 'در انتظار پرداخت', processing: 'در حال انجام', 'on-hold': 'در انتظار بررسی',
-  completed: 'تکمیل‌شده', cancelled: 'لغوشده', failed: 'ناموفق',
-};
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
   paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;

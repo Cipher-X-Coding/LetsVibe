@@ -12,6 +12,8 @@ import { OCCASIONS, occurrences } from '../src/reports/occasions.js';
 import { redactBreakdown, redactCustomers, redactGateways } from '../src/reports/redact.js';
 import { ReportService, type ReportQuery } from '../src/reports/report.service.js';
 import { TimeService } from '../src/reports/time.service.js';
+import { SearchService, type Sight } from '../src/search/search.service.js';
+import { parseQuery } from '../src/search/text.js';
 import { syncBody } from '../src/sync/payload.js';
 import { SyncService } from '../src/sync/sync.service.js';
 import { testDb } from './helpers.js';
@@ -526,5 +528,60 @@ describe('time analysis', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('search', () => {
+  const owner: Sight = { catalog: true, people: true, amounts: true };
+
+  it('finds anything sent by a store, however it was typed, and opens its card', async () => {
+    const store = await newStore('https://search.example', { displayUnit: 'IRR' });
+    const line = (variation: number, colour: string) => ({
+      product: 7, variation, parent: 'تیشرت', name: `تیشرت - ${colour}`, total: 200, quantity: 2,
+      categories: ['پوشاک'], attributes: { رنگ: colour },
+    });
+    await load(store, [
+      { id: 5012, paid: at(23), buyer: 'علي رضايي', city: 'کرج', province: 'البرز', payment: 'اسنپ‌پی', coupons: [{ code: 'YALDA', discount: 20 }], lines: [line(71, 'مشکی')] },
+      { id: 5013, paid: at(24), buyer: 'علي رضايي', lines: [line(72, 'سفید')], refunds: [{ at: at(24), net: 50 }] },
+    ]);
+    const search = new SearchService(server.db);
+    const find = async (q: string, sight = owner) => (await search.search([store], parseQuery(q), sight, 5)).groups;
+    const titles = async (q: string, sight = owner) => Object.fromEntries((await find(q, sight)).map((g) => [g.kind, g.hits.map((h) => h.title)]));
+
+    // Persian letters for Arabic ones; customer and their orders under their own headings.
+    assert.deepEqual(await titles('علی رضایی'), { customer: ['علي رضايي'], order: ['سفارش 5013', 'سفارش 5012'] });
+    // Persian digits, and a phone number written another way.
+    assert.deepEqual((await titles('#۵۰۱۲')).order, ['سفارش 5012']);
+    assert.deepEqual((await titles('۰۹۱۲-علي')).customer, undefined);
+    assert.deepEqual(await titles('تی شرت مشکی'), { variation: ['تیشرت - مشکی'] });
+    assert.deepEqual((await titles('تیشرت')).product, ['تیشرت']);
+    assert.deepEqual((await titles('پوشاک')).category, ['پوشاک']);
+    assert.deepEqual((await titles('اسنپ پی')).gateway, ['اسنپ‌پی']);
+    assert.deepEqual((await titles('yalda')).coupon, ['yalda']);
+    assert.deepEqual((await titles('کرج')).city, ['کرج (البرز)']);
+    const typo = await find('تیشرب');
+    assert.deepEqual([typo[0]!.guessed, typo.some((g) => g.kind === 'product')], [true, true]);
+    assert.deepEqual(await find('%%'), []);
+    assert.deepEqual(await find('چیزی‌دیگر'), []);
+    // An order is found by what it came to, in the shown unit.
+    assert.deepEqual((await titles('2000')).order, ['سفارش 5013', 'سفارش 5012']);
+
+    const customer = (await find('رضایی'))[0]!.hits[0]!;
+    assert.deepEqual([customer.count, customer.money], [2, { amount: 3500, currency: 'IRR' }]);
+    for (const q of ['علی', 'تیشرت', 'مشکی', 'پوشاک', 'اسنپ', 'yalda', 'کرج', 'البرز', 'پست', '5012']) {
+      for (const g of await find(q)) {
+        for (const hit of g.hits) assert.ok(await search.detail(store, hit.kind, hit.id, owner), `${q} ${hit.kind}`);
+      }
+    }
+    assert.equal(await search.detail(store, 'order', '999', owner), null);
+
+    // Without amounts there is no money anywhere, and no finding by it; without lookup, no people.
+    const counts: Sight = { catalog: true, people: true, amounts: false };
+    assert.equal((await titles('2000', counts)).order, undefined);
+    assert.ok(!JSON.stringify([await find('علی', counts), await search.detail(store, 'order', '5012', counts),
+      await search.detail(store, 'customer', customer.id, counts)]).includes('"money"'));
+    const goods: Sight = { catalog: true, people: false, amounts: true };
+    assert.deepEqual(await titles('علی', goods), {});
+    assert.ok(!JSON.stringify(await search.detail(store, 'product', '7', goods)).includes('رضايي'));
   });
 });
