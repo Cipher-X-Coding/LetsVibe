@@ -9,6 +9,7 @@ import { Auth } from './pages/Auth';
 import { BreakdownPage } from './pages/Breakdown';
 import { FollowupsPage } from './pages/Followups';
 import { StockPage } from './pages/Stock';
+import { DiscountPage } from './pages/Discount';
 import { CustomersPage } from './pages/Customers';
 import { ProfitPage } from './pages/Profit';
 import { Dashboard } from './pages/Dashboard';
@@ -73,6 +74,7 @@ function App() {
     can('lookup') && ['/followups', 'پیگیری سفارش‌ها', 'followups'],
     can('breakdown') && ['/stock', 'موجودی', 'stock'],
     can('time') && ['/time', 'تحلیل زمانی', 'time'],
+    profit && ['/discount', 'ماشین‌حساب تخفیف', 'discount'],
     ['/stores', 'فروشگاه‌ها', 'stores'],
   ].filter(Boolean) as [string, string, IconName][];
   const manage = [
@@ -83,7 +85,7 @@ function App() {
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
     '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
-    '/profit': 'قیمت خرید حاشیه کارمزد', '/customers': 'مشتری بازگشت وفاداری', '/stock': 'انبار تمام ناموجود اتمام', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده', '/time': 'ساعت روز هفته مناسبت',
+    '/profit': 'قیمت خرید حاشیه کارمزد', '/customers': 'مشتری بازگشت وفاداری', '/discount': 'تخفیف کمپین قیمت سود حراج', '/stock': 'انبار تمام ناموجود اتمام', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده', '/time': 'ساعت روز هفته مناسبت',
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
     '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
   };
@@ -153,6 +155,7 @@ function App() {
           {can('breakdown') && <Route path="/customers" element={<CustomersPage workspace={workspace} />} />}
           {can('lookup') && <Route path="/followups" element={<FollowupsPage workspace={workspace} />} />}
           {can('breakdown') && <Route path="/stock" element={<StockPage workspace={workspace} />} />}
+          {profit && <Route path="/discount" element={<DiscountPage workspace={workspace} />} />}
           {profit && <Route path="/profit" element={<ProfitPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
