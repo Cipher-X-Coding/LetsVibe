@@ -122,7 +122,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
           {main.map(([key, title]) => (
             <button type="button" key={key} className="kpi" aria-pressed={metric === key} onClick={() => setMetric(key)}>
               <span className="muted">{title}</span>
-              <b>{value(key)}</b>
+              <b data-copy={hide && !COUNTS.includes(key) ? undefined : data.totals[key]}>{value(key)}</b>
               {/* The chosen card also says its figure to the last digit. */}
               {metric === key && !COUNTS.includes(key) && brief(data.totals[key], data.currency) !== amount(data.totals[key]) && (
                 <span className="muted exact">دقیق: {amount(data.totals[key])}</span>
@@ -177,7 +177,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
               {more.map(([key, title]) => (
                 <button type="button" key={key} className="line" aria-pressed={metric === key} onClick={() => setMetric(key)}>
                   <span>{title}</span>
-                  <b>{value(key)}</b>
+                  <b data-copy={data.totals[key]}>{value(key)}</b>
                   <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
                 </button>
               ))}

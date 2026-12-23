@@ -626,3 +626,10 @@ html { overscroll-behavior-y: contain; }
 .pull.busy .icon { animation: turning .7s linear infinite; }
 @keyframes turning { from { rotate: 0deg; } to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .pull.busy .icon { animation: none; } }
+
+/* Holding to copy: on touch screens the browser's own selection would get in the way. */
+@media (pointer: coarse) {
+  [data-copy], b, bdi, td, th[scope=row], dd, a[href^="tel:"], .top > :first-child, .search-row > span:first-child > span { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
+.held { background: var(--soft); outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+.toast { position: fixed; z-index: 50; left: 50%; translate: -50%; bottom: calc(5.5rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 2rem); padding: .5rem 1rem; border-radius: 10px; background: var(--text); color: var(--surface); box-shadow: var(--lift); font-size: .85rem; pointer-events: none; overflow-wrap: anywhere; }
