@@ -78,7 +78,13 @@ export interface Occasion {
 export interface Occasions extends Money { occasions: Occasion[] }
 
 /** Money fields are left out for members who may not see amounts. */
+export interface CustomerGroup {
+  key: string; name: string; customers: number; share: number; again: number; medianDays: number | null;
+  newCustomers: number; returningCustomers: number; sales?: number; salesPerCustomer?: number;
+}
 export interface Customers extends Money {
+  /** The gateway group the report is narrowed to, and all groups side by side. */
+  group: string | null; groups: CustomerGroup[];
   period: Period; comparedPeriod: Period; since: string | null; total: number; bought: number[];
   current: CustomerSplit; previous: CustomerSplit;
   trend: { month: string; newCustomers: number; returningCustomers: number; newSales?: number; returningSales?: number }[];

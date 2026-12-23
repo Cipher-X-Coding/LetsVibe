@@ -62,6 +62,7 @@ export function redactCustomers(r: Result<CustomerService['customers']>) {
     current: split(r.current),
     previous: split(r.previous),
     trend: r.trend.map(({ month, newCustomers, returningCustomers }) => ({ month, newCustomers, returningCustomers })),
+    groups: r.groups.map(({ sales: _sales, salesPerCustomer: _each, ...g }) => g),
     segments: r.segments.map(({ key, name, rule, customers, share, daysSince }) => ({ key, name, rule, customers, share, daysSince })),
   };
 }

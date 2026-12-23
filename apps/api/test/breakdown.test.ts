@@ -274,6 +274,28 @@ describe('customers', () => {
     assert.ok(!/sales/i.test(hidden));
   });
 
+  it('puts each customer in the gateway group of their first purchase', async () => {
+    const store = await newStore('https://channels.example');
+    const grouped = { ...store, paymentGroups: [{ name: 'حضوری', gateways: ['کارتخوان'] }, { name: 'آنلاین', gateways: ['زرین‌پال'] }] };
+    await load(store, [
+      sale(1, 'a', at(23), 100, { payment: 'کارتخوان' }),
+      // Came in at the shop, so this later online purchase stays with the shop.
+      sale(2, 'a', at(24), 300, { payment: 'زرین‌پال' }),
+      sale(3, 'b', at(24), 50, { payment: 'زرین‌پال' }),
+      sale(4, 'c', at(24), 70, { payment: 'کیف پول' }),
+    ]);
+    const r = await customers().customers([grouped], query(), NOW);
+    assert.deepEqual(r.groups.map((g) => [g.name, g.customers, g.again, g.medianDays, g.sales]),
+      [['حضوری', 1, 100, 1, 400], ['آنلاین', 1, 0, null, 50], ['بدون دسته', 1, 0, null, 70]]);
+    const shop = await customers().customers([grouped], query(), NOW, undefined, 'حضوری');
+    assert.deepEqual([shop.group, shop.total, shop.current.new.sales, shop.groups.length], ['حضوری', 1, 400, 3]);
+    assert.equal((await customers().customers([grouped], query(), NOW, undefined, '')).total, 1);
+    assert.equal((await customers().customers([grouped], query(), NOW, undefined, 'حذف‌شده')).total, 3);
+    const online = await customers().members([grouped], 'new', query(), NOW, undefined, 'آنلاین');
+    assert.deepEqual(online.people.map((p) => p.name), ['b']);
+    assert.ok(!/sales/i.test(JSON.stringify(redactCustomers(r))));
+  });
+
   it('counts which gateways lose orders, and what is bought together', async () => {
     const store = await newStore('https://gateways.example');
     const line = (product: number, name: string) => ({ product, name, total: 100, quantity: 1 });

@@ -53,6 +53,9 @@ const settings = z.object({
   groupsOnDashboard: z.boolean().optional(),
 });
 
+/** A gateway group to narrow the customers to; empty for gateways in no group. */
+const gatewayGroup = z.string().max(100).optional();
+
 const dates = {
   from: day.refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست'),
   to: day.refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست'),
@@ -103,7 +106,8 @@ export class ReportsController {
   @Get('stores/:sid/customers')
   async customers(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
-    const data = await this.people.customers(list, parse(reportQuery, query), new Date(), unit);
+    const { group } = parse(z.object({ group: gatewayGroup }), query);
+    const data = await this.people.customers(list, parse(reportQuery, query), new Date(), unit, group);
     return viewer.hideAmounts ? redactCustomers(data) : data;
   }
 
@@ -112,8 +116,8 @@ export class ReportsController {
   async customerList(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
     if (!viewer.owner) throw new ForbiddenException('فهرست مشتریان فقط برای مالک است');
-    const { segment } = parse(z.object({ segment: z.enum(SEGMENTS.map((s) => s.key)) }), query);
-    const { shownCurrency, people } = await this.people.members(list, segment, parse(reportQuery, query), new Date(), unit);
+    const { segment, group } = parse(z.object({ segment: z.enum(SEGMENTS.map((s) => s.key)), group: gatewayGroup }), query);
+    const { shownCurrency, people } = await this.people.members(list, segment, parse(reportQuery, query), new Date(), unit, group);
     const money = shownCurrency === 'IRT' ? 'تومان' : shownCurrency === 'IRR' ? 'ریال' : shownCurrency;
     const body = await toXlsx([{ name: SEGMENTS.find((s) => s.key === segment)!.name, rows: [
       ['نام', 'موبایل', 'ایمیل', 'دفعات خرید', `مبلغ خرید (${money})`, 'آخرین خرید'],
