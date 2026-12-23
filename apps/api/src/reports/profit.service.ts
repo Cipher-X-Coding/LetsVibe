@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { isoDay } from './jalali.js';
+import { gatewayGroups, matching } from './breakdown.service.js';
 import type { Range } from './periods.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
 
@@ -18,6 +19,7 @@ const addTo = (into: Sum, from: Sum) => { for (const f of FIELDS) into[f] += fro
 
 interface Item extends Sum { name: string }
 interface Product extends Item { key: string; variations: Map<string, Item> }
+interface Totals { total: Sum; bare: number }
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 
@@ -25,27 +27,36 @@ const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part /
  * Gross profit of the goods sold in a range: what the lines brought in (after discounts, without tax,
  * shipping or fees) less what they cost. What came back is taken off the line it was sold on, whenever it
  * came back. A line without a known cost is left out of profit and counted apart, never taken as free.
+ * Each order belongs to the owner's group of the gateway it was paid through, as in the other reports.
  */
 @Injectable()
 export class ProfitService {
   constructor(@Inject(DB) private readonly db: Db, @Inject(ReportService) private readonly reports: ReportService) {}
 
-  async profit(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+  async profit(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
     const scope = await this.reports.scope(list, query, clock, unitOfAll);
     const several = list.length > 1;
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
+
+    // Gateway groups of the same name are one group across stores; '' is every gateway in none.
+    const names = new Map(list.flatMap((s) => s.paymentGroups ?? []).map((g) => [matching(g.name), g.name]));
+    const chosen = group !== undefined && (names.has(group) || (names.size > 0 && group === '')) ? group : null;
 
     const collect = async (pick: 'range' | 'earlier') => {
       const total = empty();
       const products = new Map<string, Product>();
       let bare = 0;
+      /** Of every group, whichever one is picked. */
+      const groups = new Map<string, Totals>();
+      const inGroup = (key: string) => groups.get(key) ?? groups.set(key, { total: empty(), bare: 0 }).get(key)!;
       for (const s of scope.stores) {
         const { sold, rial } = this.reports.counted(s.store, s.tz, s[pick], scope.currency);
+        const groupOf = gatewayGroups(s.store);
         const [lines, amounts] = await Promise.all([
           // Refunded lines name a product and variation, not an order line, so both sides are summed to that first.
           this.db.execute<Record<string, string>>(sql`
             with lines as (
-              select o.order_id, o.status, ${rial} as factor, i.product_id, i.variation_id, max(i.name) as name,
+              select o.order_id, o.status, max(o.payment_method) as method, ${rial} as factor, i.product_id, i.variation_id, max(i.name) as name,
                 max(coalesce(nullif(i.product_name, ''), i.name)) as product,
                 sum(i.quantity) as quantity, sum(i.total * ${rial}) as sales,
                 coalesce(sum(i.quantity) filter (where i.unit_cost is not null), 0) as costed_quantity,
@@ -68,23 +79,31 @@ export class ProfitService {
                   else greatest(0, 1 - coalesce(b.total * l.factor, 0) / l.sales) end as money
               from lines l
               left join back b on b.order_id = l.order_id and b.product_id = l.product_id and b.variation_id = l.variation_id)
-            select product_id as id, variation_id as variation, max(name) as name, max(product) as product,
+            select method, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
               sum(quantity * pieces) as quantity, sum(sales * money) as sales,
               sum(costed_sales * money) as "costedSales", sum(cost * pieces) as cost,
               sum((quantity - costed_quantity) * pieces) as "unknownQuantity",
               sum(estimated_sales * money) as "estimatedSales", sum(zero_quantity * pieces) as "zeroQuantity"
-            from kept group by product_id, variation_id, case when product_id = 0 then name end
+            from kept group by method, product_id, variation_id, case when product_id = 0 then name end
             order by max(order_id)`),
           // Money given back without naming a product comes off the whole profit.
-          this.db.execute<{ amount: string }>(sql`
-            select coalesce(sum((r.total - r.tax - r.shipping) * ${rial}), 0) as amount
+          this.db.execute<{ method: string; amount: string }>(sql`
+            select o.payment_method as method, coalesce(sum((r.total - r.tax - r.shipping) * ${rial}), 0) as amount
             from orders o join refunds r on r.store_id = o.store_id and r.order_id = o.order_id
-            where ${sold} and o.status <> 'refunded' and jsonb_array_length(r.items) = 0`),
+            where ${sold} and o.status <> 'refunded' and jsonb_array_length(r.items) = 0
+            group by o.payment_method`),
         ]);
-        bare += Number(amounts.rows[0]!.amount);
+        for (const r of amounts.rows) {
+          const key = matching(groupOf(r.method) ?? '');
+          inGroup(key).bare += Number(r.amount);
+          if (chosen === null || chosen === key) bare += Number(r.amount);
+        }
         const suffix = several ? ` — ${s.store.name}` : '';
         for (const r of lines.rows) {
           const sum = Object.fromEntries(FIELDS.map((f) => [f, Number(r[f])])) as unknown as Sum;
+          const paid = matching(groupOf(r.method!) ?? '');
+          addTo(inGroup(paid).total, sum);
+          if (chosen !== null && chosen !== paid) continue;
           addTo(total, sum);
           const key = `${s.store.id}:${Number(r.id) || r.product}`;
           const product = products.get(key) ?? { ...empty(), key, name: '', variations: new Map<string, Item>() };
@@ -100,7 +119,7 @@ export class ProfitService {
           }
         }
       }
-      return { total, products, bare };
+      return { total, products, bare, groups };
     };
     const [current, before] = [await collect('range'), await collect('earlier')];
 
@@ -120,6 +139,15 @@ export class ProfitService {
         zeroQuantity: Math.round(s.zeroQuantity * 100) / 100,
       };
     };
+
+    // Gateways in no group get their own row, only when something was sold through them.
+    if (names.size && (current.groups.has('') || chosen === '')) names.set('', 'بدون دسته');
+    const nothing: Totals = { total: empty(), bare: 0 };
+    const groups = [...names].map(([key, name]) => {
+      const now = current.groups.get(key) ?? nothing;
+      const earlier = before.groups.get(key) ?? nothing;
+      return { key, name, ...figures(now.total, now.bare), previousProfit: figures(earlier.total, earlier.bare).profit };
+    });
 
     const products = [...current.products.values()]
       .filter((p) => p.quantity > 0 || p.sales !== 0)
@@ -143,6 +171,9 @@ export class ProfitService {
       comparedPeriod: describe(earlier),
       current: { ...figures(current.total, current.bare), bareRefunds: money(current.bare) },
       previous: { ...figures(before.total, before.bare), bareRefunds: money(before.bare) },
+      /** The gateway group the report is narrowed to (empty: gateways in none), and all groups side by side. */
+      group: chosen,
+      groups,
       products,
     };
   }

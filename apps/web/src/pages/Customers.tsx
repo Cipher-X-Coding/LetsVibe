@@ -46,7 +46,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       <>
         <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
         {data!.groups.length > 0 && (
-          <div className="no-print">
+          <div className="no-print picker">
             <Select label="دستهٔ درگاه" value={data!.group === null ? 'all' : `g:${data!.group}`}
               options={[['all', 'همهٔ دسته‌ها'], ...data!.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
               onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))} />

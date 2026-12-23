@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
-import { Status } from '../ui';
+import { Select, Status } from '../ui';
 
 const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
 const PAGE = 30;
@@ -10,7 +10,10 @@ const SORTS = { most: 'بیشترین سود', thin: 'کمترین حاشیه', 
 function View({ path }: { path: string }) {
   const period = usePeriod();
   const { ready, query } = period;
-  const load = useCallback(async () => (ready ? api<Profit>(`${path}/profit?${query}`) : undefined), [path, ready, query]);
+  // The gateway group looked at; null is everything.
+  const [group, setGroup] = useState<string | null>(null);
+  const asked = group === null ? query : `${query}&group=${encodeURIComponent(group)}`;
+  const load = useCallback(async () => (ready ? api<Profit>(`${path}/profit?${asked}`) : undefined), [path, ready, asked]);
   const { data, error } = useLive(load);
   const [sort, setSort] = useState<keyof typeof SORTS>('most');
   const [open, setOpen] = useState('');
@@ -45,6 +48,14 @@ function View({ path }: { path: string }) {
     return (
       <>
         <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+        {data!.groups.length > 0 && (
+          <div className="no-print picker">
+            <Select label="دستهٔ درگاه" value={data!.group === null ? 'all' : `g:${data!.group}`}
+              options={[['all', 'همهٔ دسته‌ها'], ...data!.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
+              onChange={(v) => { setGroup(v === 'all' ? null : v.slice(2)); setLimit(PAGE); }} />
+          </div>
+        )}
+        {data!.group !== null && <p className="muted">فقط سفارش‌هایی که با درگاه‌های «{data!.groups.find((g) => g.key === data!.group)?.name}» پرداخت شده‌اند.</p>}
         <div className="card trend">
           <div className="metrics">
             {tile(`سود ناخالص (${money})`, amount(current.profit), current.profit, previous.profit)}
@@ -65,6 +76,23 @@ function View({ path }: { path: string }) {
             {current.zeroQuantity > 0 && <p>{number(current.zeroQuantity)} عدد قیمت خرید «صفر» دارد؛ اگر صفر واقعی نیست، آن را در سایت درست کنید.</p>}
             {current.bareRefunds > 0 && <p>{amount(current.bareRefunds)} {money} مبلغ برگشتیِ بدون کالا از سود کل کم شده است.</p>}
           </div>
+        )}
+
+        {data!.group === null && data!.groups.length > 0 && (
+          <>
+            <h2>سود به تفکیک دستهٔ درگاه</h2>
+            <div className="card">
+              <ul className="rows">
+                {data!.groups.map((g) => (
+                  <li key={g.key}>
+                    <div className="top"><span>{g.name}</span><b>{value(g)}</b></div>
+                    {figures(g)}
+                    {g.previousProfit !== 0 && <div className="meta"><span className="muted">نسبت به دورهٔ قبل</span><Change now={g.profit} before={g.previousProfit} /></div>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
         )}
 
         <h2>محصولات</h2>
