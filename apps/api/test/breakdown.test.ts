@@ -4,9 +4,11 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { stores, users, workspaces } from '../src/db/schema.js';
 import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
+import { CustomerService } from '../src/reports/customers.service.js';
+import { OrderInsightService } from '../src/reports/orders.service.js';
 import { dayNumber, isoDay } from '../src/reports/jalali.js';
 import { OCCASIONS, occurrences } from '../src/reports/occasions.js';
-import { redactBreakdown } from '../src/reports/redact.js';
+import { redactBreakdown, redactCustomers, redactGateways } from '../src/reports/redact.js';
 import { ReportService, type ReportQuery } from '../src/reports/report.service.js';
 import { TimeService } from '../src/reports/time.service.js';
 import { syncBody } from '../src/sync/payload.js';
@@ -34,6 +36,7 @@ type Line = { product: number; variation?: number; name: string; parent?: string
 interface Fake {
   id: number; paid: string; lines: Line[]; province?: string; city?: string; payment?: string; shipping?: number;
   coupons?: { code: string; discount: number }[];
+  buyer?: string; status?: string;
   refunds?: { at: string; net: number; lines?: { product: number; variation?: number; total: number; quantity: number }[] }[];
 }
 
@@ -41,13 +44,13 @@ async function load(store: typeof stores.$inferSelect, orders: Fake[]) {
   const sync = new SyncService(server.db);
   for (let i = 0; i < orders.length; i += 100) {
     await sync.apply(store.id, syncBody.parse({
-      store: { name: store.name, currency: store.currency, timezone: store.timezone, piiEnabled: false },
+      store: { name: store.name, currency: store.currency, timezone: store.timezone, piiEnabled: true },
       snapshotAt: 1, deleted: [], pending: 0, importTotal: 0, importDone: 0,
       orders: orders.slice(i, i + 100).map((o) => ({
-        id: o.id, number: String(o.id), status: 'completed', currency: store.currency,
+        id: o.id, number: String(o.id), status: o.status ?? 'completed', currency: store.currency,
         total: o.lines.reduce((s, l) => s + l.total, 0) + (o.shipping ?? 0), totalTax: 0, shippingTotal: o.shipping ?? 0,
         shippingTax: 0, discountTotal: 0, feeTotal: 0, paymentMethod: o.payment ?? 'درگاه', shippingMethod: 'پست',
-        province: o.province ?? 'تهران', city: o.city ?? 'تهران', customerKey: '', customer: null,
+        province: o.province ?? 'تهران', city: o.city ?? 'تهران', customerKey: o.buyer ?? '', customer: o.buyer ? { name: o.buyer, mobile: `0912-${o.buyer}`, email: '', address: '' } : null,
         coupons: o.coupons ?? [], createdAt: o.paid, paidAt: o.paid,
         items: o.lines.map((l, j) => ({
           id: j + 1, productId: l.product, variationId: l.variation ?? 0, name: l.name, productName: l.parent ?? '',
@@ -224,6 +227,76 @@ describe('colours and sizes', () => {
     assert.equal(result.unallocatedRefunds, 0);
     const hidden = redactBreakdown(result);
     assert.ok(!JSON.stringify(hidden).includes('amount'));
+  });
+});
+
+describe('customers', () => {
+  const sale = (id: number, buyer: string, paid: string, total = 100, extra: Partial<Fake> = {}): Fake =>
+    ({ id, buyer, paid, lines: [{ product: 1, name: 'کالا', total, quantity: 1 }], ...extra });
+  const customers = () => {
+    const { report } = services();
+    return new CustomerService(server.db, report);
+  };
+
+  it('tells new from returning, the wait for a second purchase, months and segments', async () => {
+    const store = await newStore('https://people.example');
+    // The month of Dey 1405 starts on 22 December 2026.
+    await load(store, [
+      sale(1, 'a', '2026-09-01T10:00:00+03:30'),
+      sale(2, 'a', '2026-09-11T10:00:00+03:30'),
+      sale(3, 'a', at(23), 300),
+      sale(4, 'b', at(24)),
+      // Twice on one day is one purchase.
+      sale(5, 'b', at(24, 11)),
+      sale(6, 'c', '2025-01-10T10:00:00+03:30'),
+      sale(7, '', at(25), 50),
+      // Not a sale.
+      sale(8, 'd', at(25), 100, { status: 'cancelled' }),
+    ]);
+    const r = await customers().customers([store], query(), NOW);
+    assert.deepEqual(r.current, {
+      new: { customers: 1, orders: 2, sales: 200 }, returning: { customers: 1, orders: 1, sales: 300 }, unknown: { orders: 1, sales: 50 },
+    });
+    assert.equal(r.total, 3);
+    assert.deepEqual(r.bought, [2, 0, 1, 0]);
+    assert.deepEqual([r.secondPurchase.customers, r.secondPurchase.medianDays], [1, 10]);
+    assert.equal(r.secondPurchase.buckets[1]!.customers, 1);
+    assert.deepEqual(r.segments.filter((s) => s.customers).map((s) => [s.key, s.customers, s.sales]),
+      [['loyal', 1, 500], ['new', 1, 200], ['lost', 1, 100]]);
+    // a joined in Shahrivar and came back in Dey, four months later; nothing in between.
+    const shahrivar = r.cohorts.find((c) => c.month === '2026-08-23')!;
+    assert.deepEqual([shahrivar.customers, shahrivar.returned], [1, [0, 0, 0, 100]]);
+    assert.deepEqual(r.trend.at(-1), { month: '2026-12-22', newCustomers: 1, returningCustomers: 1, newSales: 200, returningSales: 300 });
+
+    const loyal = await customers().members([store], 'loyal', query(), NOW);
+    assert.deepEqual(loyal.people.map((p) => [p.name, p.mobile, p.purchases, p.sales]), [['a', '0912-a', 3, 500]]);
+    const hidden = JSON.stringify(redactCustomers(r));
+    assert.ok(!/sales/i.test(hidden));
+  });
+
+  it('counts which gateways lose orders, and what is bought together', async () => {
+    const store = await newStore('https://gateways.example');
+    const line = (product: number, name: string) => ({ product, name, total: 100, quantity: 1 });
+    const basket = [line(1, 'کیف'), line(2, 'کمربند')];
+    await load(store, [
+      { id: 1, paid: at(23), payment: 'ترب پی', lines: basket },
+      { id: 2, paid: at(23), payment: 'ترب پی', lines: basket },
+      { id: 3, paid: at(23), payment: 'ترب پی', status: 'failed', lines: [line(1, 'کیف')] },
+      { id: 4, paid: at(23), payment: 'ترب پی', status: 'cancelled', lines: [line(1, 'کیف')] },
+      { id: 5, paid: at(23), payment: 'ترب پی', status: 'pending', lines: [line(1, 'کیف')] },
+      { id: 6, paid: at(23), payment: 'اسنپ پی', lines: [line(1, 'کیف')] },
+    ]);
+    const { report } = services();
+    const insights = new OrderInsightService(server.db, report);
+    const g = await insights.gateways([store], query(), NOW);
+    assert.deepEqual(g.rows.map((r) => [r.name, r.paid, r.failed, r.cancelled, r.waiting, r.lost, r.rate]),
+      [['ترب پی', 2, 1, 1, 1, 200, 50], ['اسنپ پی', 1, 0, 0, 0, 0, 100]]);
+    assert.equal(g.total.rate, 60);
+    assert.ok(!JSON.stringify(redactGateways(g)).includes('lost'));
+
+    const t = await insights.together([store], query(), NOW);
+    assert.deepEqual([t.orders, t.multiple], [3, 2]);
+    assert.deepEqual(t.rows.map((r) => [r.a, r.b, r.orders, r.ofA, r.ofB]), [['کمربند', 'کیف', 2, 100, 66.7]]);
   });
 });
 

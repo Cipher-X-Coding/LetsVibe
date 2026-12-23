@@ -476,3 +476,7 @@ button.link:disabled { cursor: default; color: var(--muted); }
 button.badge.opens { font-weight: inherit; line-height: inherit; background: var(--soft); color: var(--accent); border-color: transparent; }
 button.figure.opens { border: 0; background: var(--soft); color: var(--accent); padding: 0 .6rem; border-radius: 8px; font-weight: 600; }
 dialog.split ul { margin-block: .5rem 1rem; }
+
+/* Customers */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 1rem; align-items: start; }
+.cohorts td span { display: block; min-width: 3.2rem; text-align: center; border-radius: 6px; padding: .1rem .3rem; background: color-mix(in srgb, var(--primary) var(--heat, 0%), transparent); }

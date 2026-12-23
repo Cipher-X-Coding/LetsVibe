@@ -6,7 +6,7 @@ import { Popover } from './ui';
 
 export const canExport = (w: Workspace) => w.role === 'owner' || w.sections.includes('export');
 
-async function download(url: string) {
+export async function download(url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? 'ساخت فایل انجام نشد');
   const link = document.createElement('a');

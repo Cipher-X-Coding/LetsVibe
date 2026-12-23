@@ -76,3 +76,23 @@ export interface Occasion {
   current: Figures | null; lastYear: (Figures & Period) | null; before: Figures | null;
 }
 export interface Occasions extends Money { occasions: Occasion[] }
+
+/** Money fields are left out for members who may not see amounts. */
+export interface Customers extends Money {
+  period: Period; comparedPeriod: Period; since: string | null; total: number; bought: number[];
+  current: CustomerSplit; previous: CustomerSplit;
+  trend: { month: string; newCustomers: number; returningCustomers: number; newSales?: number; returningSales?: number }[];
+  cohorts: { month: string; customers: number; returned: number[] }[];
+  secondPurchase: { customers: number; medianDays: number | null; buckets: { upTo: number | null; customers: number; share: number }[] };
+  segments: { key: string; name: string; rule: string; customers: number; share: number; sales?: number; daysSince: number }[];
+}
+interface CustomerSide { customers: number; orders: number; sales?: number }
+export interface CustomerSplit { new: CustomerSide; returning: CustomerSide; unknown: { orders: number; sales?: number } }
+interface GatewayFigures { paid: number; failed: number; cancelled: number; waiting: number; lost?: number; rate: number | null; previousRate: number | null }
+export interface GatewaySuccess extends Money {
+  period: Period; comparedPeriod: Period; total: GatewayFigures; rows: (GatewayFigures & { name: string })[];
+}
+export interface Together {
+  period: Period; orders: number; multiple: number; multipleShare: number;
+  rows: { key: string; a: string; b: string; orders: number; ofA: number; ofB: number }[];
+}

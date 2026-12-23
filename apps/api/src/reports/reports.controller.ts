@@ -11,9 +11,11 @@ import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
 import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from './breakdown.service.js';
-import { ExportService } from './export.service.js';
+import { CustomerService, SEGMENTS } from './customers.service.js';
+import { ExportService, jalaliDate } from './export.service.js';
+import { OrderInsightService } from './orders.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
-import { redactBreakdown, redactHeatmap, redactOccasions, redactReport } from './redact.js';
+import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
 import { ReportService } from './report.service.js';
@@ -71,6 +73,8 @@ export class ReportsController {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(ReportService) private readonly reports: ReportService,
     @Inject(BreakdownService) private readonly breakdowns: BreakdownService,
+    @Inject(CustomerService) private readonly people: CustomerService,
+    @Inject(OrderInsightService) private readonly insights: OrderInsightService,
     @Inject(TimeService) private readonly time: TimeService,
     @Inject(ExportService) private readonly exports: ExportService,
   ) {}
@@ -94,6 +98,44 @@ export class ReportsController {
     const { by } = parse(z.object({ by: z.enum(DIMENSIONS).default('product') }), query);
     const data = await this.breakdowns.breakdown(list, by, parse(reportQuery, query), new Date(), unit);
     return viewer.hideAmounts ? redactBreakdown(data) : data;
+  }
+
+  @Get('stores/:sid/customers')
+  async customers(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    const data = await this.people.customers(list, parse(reportQuery, query), new Date(), unit);
+    return viewer.hideAmounts ? redactCustomers(data) : data;
+  }
+
+  /** Names and phone numbers, so for the owner alone. */
+  @Get('stores/:sid/customers/export')
+  async customerList(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    if (!viewer.owner) throw new ForbiddenException('فهرست مشتریان فقط برای مالک است');
+    const { segment } = parse(z.object({ segment: z.enum(SEGMENTS.map((s) => s.key)) }), query);
+    const { shownCurrency, people } = await this.people.members(list, segment, parse(reportQuery, query), new Date(), unit);
+    const money = shownCurrency === 'IRT' ? 'تومان' : shownCurrency === 'IRR' ? 'ریال' : shownCurrency;
+    const body = await toXlsx([{ name: SEGMENTS.find((s) => s.key === segment)!.name, rows: [
+      ['نام', 'موبایل', 'ایمیل', 'دفعات خرید', `مبلغ خرید (${money})`, 'آخرین خرید'],
+      ...people.map((p) => [p.name, p.mobile, p.email, p.purchases, p.sales, jalaliDate(p.last)]),
+    ] }]);
+    return new StreamableFile(body, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="ravand-customers-${segment}.xlsx"`,
+    });
+  }
+
+  @Get('stores/:sid/gateway-success')
+  async gatewaySuccess(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    const data = await this.insights.gateways(list, parse(reportQuery, query), new Date(), unit);
+    return viewer.hideAmounts ? redactGateways(data) : data;
+  }
+
+  @Get('stores/:sid/together')
+  async together(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list } = await this.scope(wid, sid, user, 'breakdown');
+    return this.insights.together(list, parse(reportQuery, query));
   }
 
   @Get('stores/:sid/heatmap')

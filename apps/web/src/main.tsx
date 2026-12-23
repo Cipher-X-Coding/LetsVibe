@@ -7,6 +7,7 @@ import { api, ApiError, type Me, type Section } from './api';
 import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
 import { BreakdownPage } from './pages/Breakdown';
+import { CustomersPage } from './pages/Customers';
 import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
@@ -60,6 +61,7 @@ function App() {
   const reports = [
     dashboard && ['/', 'داشبورد', 'dashboard'],
     can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
+    can('breakdown') && ['/customers', 'مشتریان', 'customers'],
     can('time') && ['/time', 'تحلیل زمانی', 'time'],
     ['/stores', 'فروشگاه‌ها', 'stores'],
   ].filter(Boolean) as [string, string, IconName][];
@@ -68,6 +70,8 @@ function App() {
     me.isAdmin && ['/server', 'پشتیبان‌ها', 'server'],
     !me.authDisabled && ['/account', 'حساب من', 'account'],
   ].filter(Boolean) as [string, string, IconName][];
+  // A phone's bar has room for four; stores are set up once, so they move under «بیشتر» first.
+  const daily = reports.length > 4 ? reports.filter(([to]) => to !== '/stores') : reports;
   const links = (items: [string, string, IconName][], onClick?: () => void) => items.map(([to, label, icon]) => (
     <NavLink key={to} to={to} end={to === '/'} onClick={onClick}><Icon name={icon} /><span>{label}</span></NavLink>
   ));
@@ -109,9 +113,9 @@ function App() {
         <InstallButton />
       </header>
       <nav className="tabbar" aria-label="بخش‌ها">
-        {links(reports)}
+        {links(daily)}
         <Popover key={location.pathname} icon="more" label="بیشتر" title="بیشتر" className="end">
-          {(close) => <div className="options">{links(manage, close)}{session}</div>}
+          {(close) => <div className="options">{links(reports.filter((r) => !daily.includes(r)), close)}{links(manage, close)}{session}</div>}
         </Popover>
       </nav>
       <main key={workspace.id}>
@@ -120,6 +124,7 @@ function App() {
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
           {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
+          {can('breakdown') && <Route path="/customers" element={<CustomersPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/stores/:sid" element={<StorePageSettings workspace={workspace} />} />}

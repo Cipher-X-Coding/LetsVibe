@@ -5,6 +5,7 @@ import { ExportBar } from '../Export';
 import { Icon } from '../icons';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Glide, Select, Status, useNarrow } from '../ui';
+import { GatewayReport, TogetherReport } from './Orders';
 
 const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: string }> = {
   product: { label: 'محصول', amount: 'فروش خالص', quantity: 'تعداد' },
@@ -18,6 +19,9 @@ const DIMENSIONS: Record<Dimension, { label: string; amount: string; quantity: s
 };
 type Sort = 'amount' | 'quantity' | 'items' | 'change' | `group:${number}`;
 const PAGE = 50;
+/** Reports about whole orders, shown as tabs beside the breakdowns. */
+const ORDER_TABS = { success: 'موفقیت درگاه', together: 'خرید با هم' };
+type Tab = Dimension | keyof typeof ORDER_TABS;
 
 /** «مشکی» rather than «کیف - مشکی» under the product's own heading; names across stores end with the store's. */
 function variationName(name: string, product: string) {
@@ -64,17 +68,19 @@ function Split({ product, group, gateways, amount, money, done }: {
 function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const hide = workspace.hideAmounts;
   const period = usePeriod();
-  const [by, setBy] = useState<Dimension>('product');
+  const [tab, setTab] = useState<Tab>('product');
+  const extra = tab === 'success' || tab === 'together';
+  const by: Dimension = extra ? 'product' : tab;
   const [sort, setSort] = useState<Sort>(hide ? 'quantity' : 'amount');
   const [open, setOpen] = useState<string[]>([]);
   const [limit, setLimit] = useState(PAGE);
   const [search, setSearch] = useState('');
   const narrow = useNarrow();
   const { ready, query } = period;
-  const load = useCallback(async () => (ready ? api<Breakdown>(`${path}/breakdown?by=${by}&${query}`) : undefined), [path, ready, by, query]);
+  const load = useCallback(async () => (ready && !extra ? api<Breakdown>(`${path}/breakdown?by=${by}&${query}`) : undefined), [path, ready, extra, by, query]);
   const { data, error } = useLive(load);
   // The previous dimension's rows must not show under the new headings.
-  const shown = data?.by === by ? data : undefined;
+  const shown = !extra && data?.by === by ? data : undefined;
 
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
@@ -103,7 +109,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const focus = by === 'product' ? params.get('product') : null;
+  const focus = by === 'product' && !extra ? params.get('product') : null;
   const product = shown?.rows.find((r) => r.key === focus);
   const variations = product?.children?.map((c) => ({
     ...c,
@@ -182,15 +188,17 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
 
   return (
     <>
-      <PeriodControls period={period} data={data} actions={ready && shown && (
+      <PeriodControls period={period} data={data} noCompare={tab === 'together'} actions={ready && shown && (
         <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
       )} />
       <Glide className="pills" role="group" aria-label="تفکیک بر اساس">
-        {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
-          <button type="button" key={d} aria-pressed={by === d} onClick={() => { if (focus) setParams({}, { replace: true }); setBy(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{DIMENSIONS[d].label}</button>
+        {([...Object.keys(DIMENSIONS), ...Object.keys(ORDER_TABS)] as Tab[]).map((d) => (
+          <button type="button" key={d} aria-pressed={tab === d} onClick={() => { if (focus) setParams({}, { replace: true }); setTab(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{d === 'success' || d === 'together' ? ORDER_TABS[d] : DIMENSIONS[d].label}</button>
         ))}
       </Glide>
-      <Status error={error} loading={ready && !shown} />
+      {tab === 'success' && <GatewayReport path={path} ready={ready} query={query} hide={hide} />}
+      {tab === 'together' && <TogetherReport path={path} ready={ready} query={query} hide={hide} />}
+      <Status error={extra ? '' : error} loading={ready && !extra && !shown} />
       {ready && shown && (
         <>
           <h2 className="print-only">فروش به تفکیک {names.label}</h2>
