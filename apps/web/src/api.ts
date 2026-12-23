@@ -127,7 +127,7 @@ export interface Carts {
 
 export interface Slipping extends Money {
   withoutDetails: number;
-  people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales?: number }[];
+  people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales?: number; store: string; person: string; followed?: { at: string; by: string } }[];
 }
 interface CustomerSide { customers: number; orders: number; sales?: number }
 export interface CustomerSplit { new: CustomerSide; returning: CustomerSide; unknown: { orders: number; sales?: number } }
@@ -181,6 +181,13 @@ export interface Followup {
   store: string; storeName: string; person: string; name: string; mobile: string; attempts: number; last: string; status: string;
   gateway: string; items: { name: string; quantity: number }[]; money?: Amount;
   followed?: { at: string; by: string; note: string }; bought?: { at: string; money?: Amount };
+}
+export type Source = 'order' | 'cart' | 'due' | 'slipping';
+interface Outcome { people: number; bought: number; money?: Amount[] }
+export interface Results extends Outcome {
+  days: number; within: number; open: number;
+  sources: (Outcome & { key: Source })[]; users: (Outcome & { key: string })[];
+  wins: { store: string; storeName: string; person: string; name: string; mobile: string; source: Source; by: string; contacted: string; bought: string; money?: Amount }[];
 }
 export interface Followups {
   days: number; noContact: number; waiting: Followup[]; followed: Followup[];

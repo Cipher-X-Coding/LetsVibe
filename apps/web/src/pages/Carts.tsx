@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, currencyName, type Carts } from '../api';
 import { number, useLive } from '../Filters';
 import { secret } from '../privacy';
+import { MarkButton } from './Mark';
 import { Status, Help } from '../ui';
 
 const PAGE = 30;
@@ -10,21 +11,6 @@ type Row = Carts['rows'][number];
 
 /** One cart, with a mark that someone has called about it. */
 function Cart({ row, base, all, done }: { row: Row; base: string; all: boolean; done: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function mark() {
-    setBusy(true);
-    setError('');
-    const path = `${base}/${row.store}/followups`;
-    try {
-      await (row.followed ? api(`${path}/${encodeURIComponent(row.person)}`, 'DELETE') : api(path, 'POST', { person: row.person, note: '' }));
-      await done();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <li>
       <div className="top">
@@ -33,10 +19,9 @@ function Cart({ row, base, all, done }: { row: Row; base: string; all: boolean; 
       </div>
       <div className="meta"><span className="muted">{row.items.map((i) => `${i.name} × ${number(i.quantity)}`).join('، ')}</span></div>
       <div className="meta"><span className="muted">{when(row.at)}{row.followed && ` · پیگیری ${row.followed.by ? `توسط ${row.followed.by} ` : ''}شد`}</span></div>
-      {error && <p className="error" role="alert">{error}</p>}
       <div className="follow-actions">
         <a className="button" dir="ltr" href={`tel:${row.mobile}`}>{row.mobile}</a>
-        <button type="button" disabled={busy} onClick={() => void mark()}>{row.followed ? 'برداشتن علامت' : 'پیگیری شد'}</button>
+        <MarkButton base={base} store={row.store} person={row.person} marked={!!row.followed} source="cart" done={done} />
       </div>
     </li>
   );

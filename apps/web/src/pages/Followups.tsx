@@ -4,6 +4,7 @@ import { Fragment, useCallback, useState } from 'react';
 import { api, currencyName, ORDER_STATUSES, type Amount, type Followup, type Followups, type Workspace } from '../api';
 import { download } from '../Export';
 import { CartList } from './Carts';
+import { ResultsView } from './Results';
 import { number, StorePage, useLive } from '../Filters';
 import { secret } from '../privacy';
 import { Glide, Select, Status, Help } from '../ui';
@@ -130,11 +131,13 @@ function Sections(props: { workspace: Workspace; path: string; all: boolean }) {
   return (
     <>
       <Glide className="pills" role="group" aria-label="نوع سفارش">
-        <button type="button" aria-pressed={list !== 'late' && list !== 'carts'} onClick={() => setParams({}, { replace: true })}>خرید ناتمام</button>
+        <button type="button" aria-pressed={list !== 'late' && list !== 'carts' && list !== 'results'} onClick={() => setParams({}, { replace: true })}>خرید ناتمام</button>
         <button type="button" aria-pressed={list === 'carts'} onClick={() => setParams({ list: 'carts' }, { replace: true })}>سبد رهاشده</button>
         <button type="button" aria-pressed={list === 'late'} onClick={() => setParams({ list: 'late' }, { replace: true })}>معطل ارسال</button>
+        <button type="button" aria-pressed={list === 'results'} onClick={() => setParams({ list: 'results' }, { replace: true })}>نتیجه</button>
       </Glide>
-      {list === 'late' ? <DelayedList path={props.path} all={props.all} />
+      {list === 'results' ? <ResultsView path={props.path} all={props.all} />
+        : list === 'late' ? <DelayedList path={props.path} all={props.all} />
         : list === 'carts' ? <CartList path={props.path} base={`workspaces/${props.workspace.id}/stores`} all={props.all} />
           : <View {...props} />}
     </>

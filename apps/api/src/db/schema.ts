@@ -81,7 +81,7 @@ export const stores = pgTable('stores', {
   createdAt: createdAt(),
 }, (t) => [unique('stores_workspace_id').on(t.workspaceId, t.id), unique('stores_workspace_url').on(t.workspaceId, t.url)]);
 
-/** Someone has been contacted about an order they did not complete. */
+/** Each time someone was contacted. Kept as a history, to tell what came of it; the lists go by the latest. */
 export const followups = pgTable('followups', {
   storeId: uuid('store_id').notNull().references(() => stores.id, { onDelete: 'cascade' }),
   /** The person: their phone's digits, or failing that the order (`o:<id>`). */
@@ -89,7 +89,9 @@ export const followups = pgTable('followups', {
   at: time('at').notNull(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
   note: text('note').notNull().default(''),
-}, (t) => [primaryKey({ columns: [t.storeId, t.person] })]);
+  /** The list they were contacted from: order, cart, due or slipping. */
+  source: text('source').notNull().default('order'),
+}, (t) => [primaryKey({ columns: [t.storeId, t.person, t.at] })]);
 
 /** What the shop had in stock in the latest picture it sent; `quantity` is null when it is not counted. */
 export const stock = pgTable('stock', {

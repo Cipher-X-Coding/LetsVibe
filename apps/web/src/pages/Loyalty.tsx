@@ -4,6 +4,7 @@ import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
 import { amountIn, number, useLive } from '../Filters';
 import { same } from '../Search';
+import { MarkButton } from './Mark';
 import { Status, Help } from '../ui';
 
 const PAGE = 30;
@@ -28,7 +29,7 @@ const whenDue = (every: number, ago: number) => (ago === every ? 'موعدش ا�
 /** Regular customers who are late or due, with what is needed to call them. */
 export function SlippingList({ workspace, path, query, kind = 'slipping' }: Props & { kind?: keyof typeof LATE }) {
   const load = useCallback(() => api<Slipping>(`${path}/customers/slipping?${query}&kind=${kind}`), [path, query, kind]);
-  const { data, error } = useLive(load);
+  const { data, error, reload } = useLive(load);
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [failed, setFailed] = useState('');
@@ -67,9 +68,11 @@ export function SlippingList({ workspace, path, query, kind = 'slipping' }: Prop
                   </div>
                   <div className="meta"><span className="muted">{number(p.purchases)} بار خرید، معمولاً هر {number(p.every)} روز · <span className="nowrap">{kind === 'due' ? whenDue(p.every, p.ago) : `${number(p.ago)} روز است نیامده`}</span></span></div>
                   <div className="meta"><span className="muted">آخرین خرید {jalaliText(p.last)}{p.items.length > 0 && <>: <bdi>{p.items.join('، ')}</bdi></>}</span></div>
+                  {p.followed && <div className="meta"><span className="muted">پیگیری {p.followed.by && `توسط ${p.followed.by} `}شد · {jalaliText(p.followed.at.slice(0, 10))}</span></div>}
                   {p.mobile && (
                     <div className="follow-actions">
                       <a className="button" dir="ltr" href={`tel:${p.mobile}`}>{p.mobile}</a>
+                      {p.person && <MarkButton base={`workspaces/${workspace.id}/stores`} store={p.store} person={p.person} marked={!!p.followed} source={kind} done={reload} />}
                     </div>
                   )}
                 </li>

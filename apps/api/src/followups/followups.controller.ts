@@ -10,7 +10,7 @@ import { toXlsx } from '../reports/files.js';
 import { jalaliDate } from '../reports/export.service.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
-import { FollowupService } from './followups.service.js';
+import { FollowupService, SOURCES } from './followups.service.js';
 
 const days = z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)])).default(30);
 const person = z.string().min(1).max(40);
@@ -36,6 +36,12 @@ export class FollowupController {
     const { list, unit, viewer } = await this.scope(wid, sid, user);
     const after = z.coerce.number().pipe(z.union([z.literal(2), z.literal(3), z.literal(5), z.literal(7)])).default(3);
     return this.followups.delayed(list, parse(z.object({ days: after }), query).days, !viewer.hideAmounts, new Date(), list.length > 1 ? unit ?? undefined : undefined);
+  }
+
+  @Get('results')
+  async results(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user);
+    return this.followups.results(list, parse(z.object({ days }), query).days, !viewer.hideAmounts, new Date(), list.length > 1 ? unit ?? undefined : undefined);
   }
 
   @Get('carts')
@@ -67,8 +73,8 @@ export class FollowupController {
 
   @Post() @HttpCode(200)
   async mark(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
-    const input = parse(z.object({ person, note: z.string().trim().max(300, 'یادداشت حداکثر ۳۰۰ حرف است').default('') }), body);
-    await this.followups.mark(await this.one(wid, sid, user), input.person, user.id, input.note);
+    const input = parse(z.object({ person, note: z.string().trim().max(300, 'یادداشت حداکثر ۳۰۰ حرف است').default(''), source: z.enum(SOURCES).default('order') }), body);
+    await this.followups.mark(await this.one(wid, sid, user), input.person, user.id, input.note, new Date(), input.source);
     return { ok: true };
   }
 

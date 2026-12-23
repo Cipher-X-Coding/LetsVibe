@@ -18,6 +18,10 @@ const UNFINISHED = ['failed', 'cancelled', 'pending'];
 const ABANDONED_AFTER = 3_600_000;
 const ABANDONED_WITHIN = 7;
 
+/** The lists someone can be contacted from. */
+export const SOURCES = ['order', 'cart', 'due', 'slipping'] as const;
+export type Source = (typeof SOURCES)[number];
+
 export interface Followup {
   store: string; storeName: string; person: string; name: string; mobile: string;
   /** How many unfinished orders in the range; the rest describes the latest one. */
@@ -115,7 +119,7 @@ export class FollowupService {
       }
       const marks = new Map((await this.db.execute<{ person: string; at: string; note: string; by: string }>(sql`
         select f.person, f.at, f.note, coalesce(u.name, '') as by from followups f left join users u on u.id = f.user_id
-        where f.store_id = ${store.id} and f.at >= ${since}`)).rows.map((m) => [m.person, m]));
+        where f.store_id = ${store.id} and f.at >= ${since} order by f.at`)).rows.map((m) => [m.person, m]));
       const seen = new Set<string>();
       for (const cart of found) {
         const person = phoneDigits(cart.phone);
@@ -170,7 +174,7 @@ export class FollowupService {
         unfinished.length ? orders(unfinished, true) : [],
         orders(sales, false),
         this.db.execute(sql`select f.person, f.at, f.note, coalesce(u.name, '') as by
-          from followups f left join users u on u.id = f.user_id where f.store_id = ${store.id}`),
+          from followups f left join users u on u.id = f.user_id where f.store_id = ${store.id} order by f.at`),
       ]);
       const contacted = new Map((marks.rows as unknown as { person: string; at: string; note: string; by: string }[])
         .map((m) => [m.person, { at: new Date(m.at).toISOString(), note: m.note, by: m.by }]));
@@ -211,7 +215,8 @@ export class FollowupService {
         if (purchase) row.bought = { at: new Date(purchase.at).toISOString(), money: money(Number(purchase.total)) };
         // Bought without being contacted: nothing to do and nothing to claim.
         if (mark && (won || Date.parse(mark.at) >= lastAt.getTime())) followed.push(row);
-        else if (!later) waiting.push(row);
+        // An older contact was about an earlier try; this one is still to be followed.
+        else if (!later) waiting.push({ ...row, followed: undefined });
       }
     }
 
@@ -233,12 +238,98 @@ export class FollowupService {
     };
   }
 
-  async mark(storeId: string, person: string, userId: string, note: string, at = new Date()) {
-    await this.db.insert(followups).values({ storeId, person, userId, note, at })
-      .onConflictDoUpdate({ target: [followups.storeId, followups.person], set: { userId, note, at } });
+  /**
+   * What came of the contacts made in the last `days`: who bought within WON_WITHIN of one, and for how
+   * much. A purchase counts once, for the last contact before it; a fully refunded one does not count.
+   * It does not follow that they bought because of the call.
+   */
+  async results(stores: ReportStore[], days: number, amounts: boolean, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+    const since = new Date(clock.getTime() - days * 86_400_000).toISOString();
+    interface Contact { store: string; person: string; source: Source; by: string; at: number; won?: { at: number; name: string; mobile: string; money: Money } }
+    const contacts: Contact[] = [];
+    const names = new Map<string, string>(stores.map((s) => [s.id, s.name ?? '']));
+
+    for (const store of stores) {
+      const { shown, rate } = units(store, unitOfAll);
+      const marks = (await this.db.execute<{ person: string; at: string; source: Source; by: string }>(sql`
+        select f.person, f.at, f.source, coalesce(u.name, '') as by from followups f left join users u on u.id = f.user_id
+        where f.store_id = ${store.id} and f.at >= ${since} order by f.at`)).rows;
+      if (!marks.length) continue;
+      const sales = store.saleStatuses.filter((s) => s !== 'refunded');
+      if (!sales.length) continue;
+      const [accounts, purchases] = await Promise.all([
+        this.db.execute<{ key: string; mobile: string }>(sql`
+          select distinct customer_key as key, customer->>'mobile' as mobile from orders
+          where store_id = ${store.id} and not deleted and customer is not null and customer_key <> ''`),
+        this.db.execute<{ key: string; mobile: string; name: string; at: string; total: string }>(sql`
+          select o.customer_key as key, coalesce(o.customer->>'mobile', '') as mobile, coalesce(o.customer->>'name', '') as name,
+            coalesce(o.paid_at, o.created_at) as at,
+            (o.total - coalesce((select sum(r.total) from refunds r where r.store_id = o.store_id and r.order_id = o.order_id), 0)) * ${rate} as total
+          from orders o
+          where o.store_id = ${store.id} and not o.deleted and o.status in (${sql.join(sales.map((s) => sql`${s}`), sql`, `)})
+            and coalesce(o.paid_at, o.created_at) >= ${since}
+          order by at`),
+      ]);
+      // Someone may buy under the same account with another phone.
+      const keys = new Map<string, Set<string>>();
+      for (const a of accounts.rows) {
+        const digits = phoneDigits(a.mobile ?? '');
+        if (digits.length >= 7) keys.set(digits, (keys.get(digits) ?? new Set()).add(a.key));
+      }
+      const bought = purchases.rows.map((p) => ({ ...p, digits: phoneDigits(p.mobile), time: +new Date(p.at) }));
+      const credited = new Set<(typeof bought)[number]>();
+      marks.forEach((mark, i) => {
+        const at = +new Date(mark.at);
+        const next = marks.slice(i + 1).find((m) => m.person === mark.person);
+        const until = Math.min(at + WON_WITHIN, next ? +new Date(next.at) : Infinity);
+        const theirs = keys.get(mark.person);
+        const purchase = bought.find((p) => p.time > at && p.time <= until && !credited.has(p)
+          && (p.digits === mark.person || !!theirs?.has(p.key)));
+        if (purchase) credited.add(purchase);
+        contacts.push({
+          store: store.id, person: mark.person, source: mark.source, by: mark.by, at,
+          won: purchase && { at: purchase.time, name: purchase.name, mobile: purchase.mobile, money: { amount: Number(purchase.total), currency: shown } },
+        });
+      });
+    }
+
+    const count = (list: Contact[]) => {
+      const who = (c: Contact) => `${c.store}:${c.person}`;
+      const money = new Map<string, number>();
+      for (const c of list) if (c.won) money.set(c.won.money.currency, (money.get(c.won.money.currency) ?? 0) + c.won.money.amount);
+      return {
+        people: new Set(list.map(who)).size,
+        bought: new Set(list.filter((c) => c.won).map(who)).size,
+        money: amounts ? [...money].map(([currency, amount]) => ({ amount, currency })) : undefined,
+      };
+    };
+    const grouped = <K extends string>(of: (c: Contact) => K) =>
+      [...new Set(contacts.map(of))].map((key) => ({ key, ...count(contacts.filter((c) => of(c) === key)) }));
+    const buyers = new Set(contacts.filter((c) => c.won).map((c) => `${c.store}:${c.person}`));
+    return {
+      days, within: WON_WITHIN / 86_400_000,
+      ...count(contacts),
+      /** Not bought yet, and still within the time in which a purchase would count. */
+      open: new Set(contacts.filter((c) => clock.getTime() - c.at < WON_WITHIN && !buyers.has(`${c.store}:${c.person}`))
+        .map((c) => `${c.store}:${c.person}`)).size,
+      sources: grouped((c) => c.source),
+      users: grouped((c) => c.by),
+      wins: contacts.flatMap((c) => (c.won ? [{
+        store: c.store, storeName: names.get(c.store)!, person: c.person, name: c.won.name, mobile: c.won.mobile,
+        source: c.source, by: c.by, contacted: new Date(c.at).toISOString(), bought: new Date(c.won.at).toISOString(),
+        money: amounts ? c.won.money : undefined,
+      }] : [])).sort((a, b) => b.bought.localeCompare(a.bought)),
+    };
   }
 
+  async mark(storeId: string, person: string, userId: string, note: string, at = new Date(), source: Source = 'order') {
+    await this.db.insert(followups).values({ storeId, person, userId, note, at, source })
+      .onConflictDoNothing();
+  }
+
+  /** Takes back the latest contact; earlier ones happened. */
   async unmark(storeId: string, person: string) {
-    await this.db.execute(sql`delete from followups where store_id = ${storeId} and person = ${person}`);
+    await this.db.execute(sql`delete from followups where store_id = ${storeId} and person = ${person}
+      and at = (select max(at) from followups where store_id = ${storeId} and person = ${person})`);
   }
 }
