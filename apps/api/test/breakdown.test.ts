@@ -356,6 +356,26 @@ describe('customers', () => {
     assert.deepEqual([later.current.cost, later.current.profit, later.current.unknownQuantity], [430, 310, 0]);
   });
 
+  it('splits profit by the gateway group each order was paid through', async () => {
+    const store = await newStore('https://profit-groups.example');
+    const grouped = { ...store, paymentGroups: [{ name: 'حضوری', gateways: ['کارتخوان'] }, { name: 'آنلاین', gateways: ['زرین‌پال'] }] };
+    const line = (total: number, cost: number) => ({ product: 1, name: 'کالا', total, quantity: 1, cost });
+    await load(store, [
+      { id: 1, paid: at(23), payment: 'کارتخوان', lines: [line(100, 60)] },
+      { id: 2, paid: at(23), payment: 'زرین‌پال', lines: [line(300, 100)], refunds: [{ at: at(24), net: 10 }] },
+      { id: 3, paid: at(24), payment: 'کیف پول', lines: [line(50, 20)] },
+    ]);
+    const { report } = services();
+    const profit = (group?: string) => new ProfitService(server.db, report).profit([grouped], query(), NOW, undefined, group);
+    const r = await profit();
+    assert.deepEqual([r.group, r.current.profit, r.groups.map((g) => [g.name, g.sales, g.cost, g.profit])],
+      [null, 260, [['حضوری', 100, 60, 40], ['آنلاین', 300, 100, 190], ['بدون دسته', 50, 20, 30]]]);
+    const online = await profit('آنلاین');
+    assert.deepEqual([online.current.profit, online.current.bareRefunds, online.products.map((p) => p.profit), online.groups.length], [190, 10, [200], 3]);
+    assert.equal((await profit('')).current.profit, 30);
+    assert.equal((await profit('حذف‌شده')).current.profit, 260);
+  });
+
   it('counts which gateways lose orders, and what is bought together', async () => {
     const store = await newStore('https://gateways.example');
     const line = (product: number, name: string) => ({ product, name, total: 100, quantity: 1 });

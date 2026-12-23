@@ -54,7 +54,7 @@ const settings = z.object({
   groupsOnDashboard: z.boolean().optional(),
 });
 
-/** A gateway group to narrow the customers to; empty for gateways in no group. */
+/** A gateway group to narrow a report to; empty for gateways in no group. */
 const gatewayGroup = z.string().max(100).optional();
 
 const dates = {
@@ -156,7 +156,8 @@ export class ReportsController {
   async profit(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'profit');
     if (viewer.hideAmounts) throw new ForbiddenException('گزارش سود برای کسی که مبلغ‌ها را نمی‌بیند در دسترس نیست');
-    return this.profits.profit(list, parse(reportQuery, query), new Date(), unit);
+    const { group } = parse(z.object({ group: gatewayGroup }), query);
+    return this.profits.profit(list, parse(reportQuery, query), new Date(), unit, group);
   }
 
   @Get('stores/:sid/heatmap')

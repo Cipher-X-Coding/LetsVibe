@@ -111,6 +111,8 @@ export interface ProfitFigures {
 }
 export interface Profit extends Money {
   period: Period; comparedPeriod: Period;
+  /** The gateway group the report is narrowed to, and all groups side by side. */
+  group: string | null; groups: (ProfitFigures & { key: string; name: string; previousProfit: number })[];
   current: ProfitFigures & { bareRefunds: number }; previous: ProfitFigures & { bareRefunds: number };
   products: (ProfitFigures & { key: string; name: string; previousProfit: number; variations: (ProfitFigures & { name: string })[] })[];
 }
