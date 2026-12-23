@@ -3,6 +3,7 @@ import { DelayedList } from './Delayed';
 import { Fragment, useCallback, useState } from 'react';
 import { api, currencyName, ORDER_STATUSES, type Amount, type Followup, type Followups, type Workspace } from '../api';
 import { download } from '../Export';
+import { CartList } from './Carts';
 import { number, StorePage, useLive } from '../Filters';
 import { secret } from '../privacy';
 import { Glide, Select, Status, Help } from '../ui';
@@ -125,14 +126,17 @@ function View({ workspace, path, all }: { workspace: Workspace; path: string; al
 function Sections(props: { workspace: Workspace; path: string; all: boolean }) {
   // The dashboard's warning about late orders opens its list directly.
   const [params, setParams] = useSearchParams();
-  const late = params.get('list') === 'late';
+  const list = params.get('list');
   return (
     <>
       <Glide className="pills" role="group" aria-label="نوع سفارش">
-        <button type="button" aria-pressed={!late} onClick={() => setParams({}, { replace: true })}>خرید ناتمام</button>
-        <button type="button" aria-pressed={late} onClick={() => setParams({ list: 'late' }, { replace: true })}>معطل ارسال</button>
+        <button type="button" aria-pressed={list !== 'late' && list !== 'carts'} onClick={() => setParams({}, { replace: true })}>خرید ناتمام</button>
+        <button type="button" aria-pressed={list === 'carts'} onClick={() => setParams({ list: 'carts' }, { replace: true })}>سبد رهاشده</button>
+        <button type="button" aria-pressed={list === 'late'} onClick={() => setParams({ list: 'late' }, { replace: true })}>معطل ارسال</button>
       </Glide>
-      {late ? <DelayedList path={props.path} all={props.all} /> : <View {...props} />}
+      {list === 'late' ? <DelayedList path={props.path} all={props.all} />
+        : list === 'carts' ? <CartList path={props.path} base={`workspaces/${props.workspace.id}/stores`} all={props.all} />
+          : <View {...props} />}
     </>
   );
 }

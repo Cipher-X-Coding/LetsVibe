@@ -38,6 +38,12 @@ export class FollowupController {
     return this.followups.delayed(list, parse(z.object({ days: after }), query).days, !viewer.hideAmounts, new Date(), list.length > 1 ? unit ?? undefined : undefined);
   }
 
+  @Get('carts')
+  async carts(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user);
+    return this.followups.carts(list, !viewer.hideAmounts, new Date(), list.length > 1 ? unit ?? undefined : undefined);
+  }
+
   /** A file of contacts, so for the owner alone, like the customer lists. */
   @Get('export')
   async export(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {

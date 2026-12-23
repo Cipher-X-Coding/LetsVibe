@@ -75,6 +75,9 @@ export const stores = pgTable('stores', {
   lastSyncAt: time('last_sync_at'),
   /** When the latest whole picture of the stock arrived. */
   stockAt: time('stock_at'),
+  /** When the plugin last told of the unfinished carts, and how many of them had no phone number. */
+  cartsAt: time('carts_at'),
+  anonymousCarts: integer('anonymous_carts').notNull().default(0),
   createdAt: createdAt(),
 }, (t) => [unique('stores_workspace_id').on(t.workspaceId, t.id), unique('stores_workspace_url').on(t.workspaceId, t.url)]);
 
@@ -102,6 +105,19 @@ export const stock = pgTable('stock', {
   image: text('image').notNull().default(''),
   snapshotAt: bigint('snapshot_at', { mode: 'number' }).notNull(),
 }, (t) => [primaryKey({ columns: [t.storeId, t.productId, t.variationId] })]);
+
+/** Carts that hold something and whose owner is known by a phone number; replaced as a whole each time. */
+export const carts = pgTable('carts', {
+  storeId: uuid('store_id').notNull().references(() => stores.id, { onDelete: 'cascade' }),
+  /** A keyed hash of the shop's own session. */
+  key: text('key').notNull(),
+  /** When the cart was last changed. */
+  at: time('at').notNull(),
+  name: text('name').notNull(),
+  phone: text('phone').notNull(),
+  total: numeric('total', { precision: 20, scale: 4 }).notNull(),
+  items: jsonb('items').$type<{ name: string; quantity: number }[]>().notNull(),
+}, (t) => [primaryKey({ columns: [t.storeId, t.key] })]);
 
 export const connectCodes = pgTable('connect_codes', {
   codeHash: text('code_hash').primaryKey(),

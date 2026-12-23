@@ -10,7 +10,7 @@ import type { Config } from '../config.js';
 import { CONFIG, DB, type Db } from '../db/db.js';
 import { connectCodes, stores } from '../db/schema.js';
 import { parse } from '../validation.js';
-import { siteUrl, stockBody, storeInfo, syncBody } from './payload.js';
+import { siteUrl, stockBody, storeInfo, syncBody, cartsBody } from './payload.js';
 import { open, sameSignature, seal, signature } from './secrets.js';
 import { SyncService } from './sync.service.js';
 
@@ -55,6 +55,13 @@ export class PluginController {
   async stock(@Req() req: RawBodyRequest<Request>, @Body() body: unknown) {
     const storeId = await this.authenticate(req);
     await this.sync.applyStock(storeId, parse(stockBody, body));
+    return { ok: true };
+  }
+
+  @Throttle({ default: { limit: 600, ttl: 60_000 } }) @Post('carts') @HttpCode(200)
+  async carts(@Req() req: RawBodyRequest<Request>, @Body() body: unknown) {
+    const storeId = await this.authenticate(req);
+    await this.sync.applyCarts(storeId, parse(cartsBody, body));
     return { ok: true };
   }
 

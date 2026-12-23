@@ -107,6 +107,7 @@ final class Ravand_Admin
         // Lets the server erase stored details right away when this is switched off.
         Ravand_Sync::set_state(array('notify' => true, 'retry_after' => 0));
         Ravand_Sync::schedule_flush();
+        as_enqueue_async_action('ravand_carts_tick', array(), Ravand_Sync::GROUP);
     }
 
     private static function import(): void
@@ -215,7 +216,7 @@ final class Ravand_Admin
     {
         printf(
             '<label class="rv-toggle"><span>ارسال نام، موبایل، ایمیل و نشانی مشتریان</span><input type="checkbox" role="switch" name="pii" value="1" %s></label>'
-            . '<p class="rv-muted">خاموش‌کردن، مشخصاتِ قبلاً ارسال‌شده را هم از سرور پاک می‌کند. استان و شهر همیشه ارسال می‌شود.</p>',
+            . '<p class="rv-muted">خاموش‌کردن، مشخصاتِ قبلاً ارسال‌شده را هم از سرور پاک می‌کند. استان و شهر همیشه ارسال می‌شود. روشن که باشد، سبدهای رهاشدهٔ کسانی که شماره دارند هم فرستاده می‌شود.</p>',
             checked(Ravand_Sync::pii_enabled(), true, false)
         );
     }

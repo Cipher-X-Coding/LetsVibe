@@ -37,6 +37,12 @@ const FEWEST_BUYERS = 5;
  */
 const SLIPPING_AFTER = 45;
 const GONE_AFTER = 365;
+/** A regular customer is due from this many days before their usual day, until they count as slipping. */
+const DUE_BEFORE = 7;
+/** Returns and cancellations are looked for this far back; this many of them, and this share, is a pattern. */
+const TROUBLE_WITHIN = 365;
+const TROUBLE_FEWEST = 2;
+const TROUBLE_SHARE = 1 / 3;
 
 /** `group` is the gateway group the order was paid through; empty when its gateway is in none. */
 interface Purchase { id: string; day: number; second: number; amount: number; group: string }
@@ -314,8 +320,11 @@ export class CustomerService {
     };
   }
 
-  /** Regular customers who have stayed away much longer than usual, the biggest buyers first. */
-  async slipping(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
+  /**
+   * Regular customers who have stayed away much longer than usual (`slipping`), or whose usual time to
+   * buy again has come and who are not that late yet (`due`); the biggest buyers first.
+   */
+  async slipping(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string, kind: 'slipping' | 'due' = 'slipping') {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const chosen = this.known(list, group);
     const people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales: number }[] = [];
@@ -326,7 +335,10 @@ export class CustomerService {
         if (c.days.length < 2 || (chosen !== null && c.group !== chosen)) continue;
         const every = median(c.days.slice(1).map((day, i) => day - c.days[i]!))!;
         const ago = s.now.day - c.days.at(-1)!;
-        if (ago <= Math.max(SLIPPING_AFTER, every * 2) || ago > GONE_AFTER) continue;
+        const late = Math.max(SLIPPING_AFTER, every * 2);
+        if (ago > GONE_AFTER) continue;
+        // Who buys several times a week has no day to be waited for.
+        if (kind === 'slipping' ? ago <= late : ago > late || every < DUE_BEFORE || ago < Math.max(DUE_BEFORE, every - DUE_BEFORE)) continue;
         const found = details.get(c.key);
         if (!found) {
           withoutDetails++;
@@ -341,6 +353,53 @@ export class CustomerService {
       }
     }
     return { currency: scope.currency, shownCurrency: scope.shown, withoutDetails, people: people.sort((a, b) => b.sales - a.sales) };
+  }
+
+  /**
+   * Customers who often send goods back or cancel. A cancelled order with a purchase within a day of it
+   * was tried again, not given up; a failed payment is the gateway's trouble and is not counted.
+   */
+  async troubled(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+    const scope = await this.reports.scope(list, query, clock, unitOfAll);
+    const since = new Date(clock.getTime() - TROUBLE_WITHIN * 86_400_000).toISOString();
+    const people: { key: string; name: string; mobile: string; email: string; returned: number; cancelled: number; kept: number; last: string; refunded: number }[] = [];
+    let withoutDetails = 0;
+    for (const s of scope.stores) {
+      const { rial } = this.reports.counted(s.store, s.tz, s.range, scope.currency);
+      const sales = new Set([...s.store.saleStatuses, 'refunded']);
+      const { rows } = await this.db.execute<{ key: string; status: string; day: string; refunded: string; returned: boolean }>(sql`
+        select o.customer_key as key, o.status, to_char(o.created_at at time zone ${s.tz}, 'YYYY-MM-DD') as day,
+          coalesce(r.total, 0) * ${rial} as refunded, r.total is not null as returned
+        from orders o left join (select order_id, sum(total) as total from refunds where store_id = ${s.store.id} group by 1) r
+          on r.order_id = o.order_id
+        where o.store_id = ${s.store.id} and not o.deleted and o.customer_key <> '' and o.created_at >= ${since}
+        order by o.created_at`);
+      const customers = new Map<string, typeof rows>();
+      for (const row of rows) customers.set(row.key, [...(customers.get(row.key) ?? []), row]);
+      const details = await this.details(s.store.id);
+      for (const [key, theirs] of customers) {
+        const back = theirs.filter((o) => sales.has(o.status) && (o.returned || o.status === 'refunded'));
+        const bought = theirs.filter((o) => sales.has(o.status) && !back.includes(o));
+        const days = [...bought, ...back].map((o) => dayNumber(o.day));
+        const dropped = [...new Set(theirs.filter((o) => o.status === 'cancelled').map((o) => o.day))]
+          .filter((day) => !days.some((d) => Math.abs(d - dayNumber(day)) <= 1));
+        const trouble = back.length + dropped.length;
+        if (trouble < TROUBLE_FEWEST || trouble / (trouble + bought.length) < TROUBLE_SHARE) continue;
+        const found = details.get(key);
+        if (!found) {
+          withoutDetails++;
+          continue;
+        }
+        people.push({
+          key: `${s.store.id}:${key}`, name: found.name, mobile: found.mobile, email: found.email,
+          returned: back.length, cancelled: dropped.length, kept: bought.length,
+          last: [...back.map((o) => o.day), ...dropped].sort().at(-1)!,
+          refunded: Math.round((back.reduce((t, o) => t + Number(o.refunded), 0) / scope.factor) * 100) / 100,
+        });
+      }
+    }
+    people.sort((a, b) => b.returned + b.cancelled - (a.returned + a.cancelled) || a.kept - b.kept);
+    return { currency: scope.currency, shownCurrency: scope.shown, withoutDetails, people };
   }
 
   /** The people of one segment with their details, for the owner to contact. Stores must send details. */

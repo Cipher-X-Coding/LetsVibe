@@ -66,6 +66,8 @@ const settings = z.object({
 /** A gateway group to narrow a report to; empty for gateways in no group. */
 const gatewayGroup = z.string().max(100).optional();
 
+const lateKind = z.enum(['slipping', 'due']).default('slipping');
+
 const dates = {
   from: day.refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست'),
   to: day.refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست'),
@@ -178,8 +180,8 @@ export class ReportsController {
   @Get('stores/:sid/customers/slipping')
   async slipping(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'lookup');
-    const { group } = parse(z.object({ group: gatewayGroup }), query);
-    const data = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group);
+    const { group, kind } = parse(z.object({ group: gatewayGroup, kind: lateKind }), query);
+    const data = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group, kind);
     return viewer.hideAmounts ? { ...data, people: data.people.map(({ sales: _hidden, ...p }) => p) } : data;
   }
 
@@ -188,17 +190,25 @@ export class ReportsController {
   async slippingList(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
     if (!viewer.owner) throw new ForbiddenException('فهرست مشتریان فقط برای مالک است');
-    const { group } = parse(z.object({ group: gatewayGroup }), query);
-    const { shownCurrency, people } = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group);
+    const { group, kind } = parse(z.object({ group: gatewayGroup, kind: lateKind }), query);
+    const { shownCurrency, people } = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group, kind);
     const money = shownCurrency === 'IRT' ? 'تومان' : shownCurrency === 'IRR' ? 'ریال' : shownCurrency;
-    const body = await toXlsx([{ name: 'رو به رفتن', rows: [
+    const body = await toXlsx([{ name: kind === 'due' ? 'وقت خریدشان' : 'رو به رفتن', rows: [
       ['نام', 'موبایل', 'ایمیل', 'دفعات خرید', 'فاصلهٔ معمول (روز)', 'روز از آخرین خرید', 'آخرین خرید', 'کالاهای آخرین خرید', `مبلغ خرید (${money})`],
       ...people.map((p) => [p.name, p.mobile, p.email, p.purchases, p.every, p.ago, jalaliDate(p.last), p.items.join('، '), p.sales]),
     ] }]);
     return new StreamableFile(body, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      disposition: 'attachment; filename="ravand-slipping-customers.xlsx"',
+      disposition: `attachment; filename="ravand-${kind}-customers.xlsx"`,
     });
+  }
+
+  /** Names and phone numbers again. */
+  @Get('stores/:sid/customers/troubled')
+  async troubled(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'lookup');
+    const data = await this.people.troubled(list, parse(reportQuery, query), new Date(), unit);
+    return viewer.hideAmounts ? { ...data, people: data.people.map(({ refunded: _hidden, ...p }) => p) } : data;
   }
 
   /** Pieces only, so there is nothing to hide from members who may not see amounts. */
