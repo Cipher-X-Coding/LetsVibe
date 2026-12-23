@@ -3,6 +3,8 @@
  * The fields are built up from the allowed ones, so a new money field stays hidden by default.
  */
 import type { BreakdownService } from './breakdown.service.js';
+import type { CustomerService } from './customers.service.js';
+import type { OrderInsightService } from './orders.service.js';
 import type { Metrics, ReportService } from './report.service.js';
 import type { TimeService } from './time.service.js';
 
@@ -50,4 +52,21 @@ export function redactOccasions(r: Result<TimeService['occasions']>) {
       before: o.before && figures(o.before),
     })),
   };
+}
+
+export function redactCustomers(r: Result<CustomerService['customers']>) {
+  const side = ({ customers, orders }: { customers: number; orders: number }) => ({ customers, orders });
+  const split = (s: (typeof r)['current']) => ({ new: side(s.new), returning: side(s.returning), unknown: { orders: s.unknown.orders } });
+  return {
+    ...r,
+    current: split(r.current),
+    previous: split(r.previous),
+    trend: r.trend.map(({ month, newCustomers, returningCustomers }) => ({ month, newCustomers, returningCustomers })),
+    segments: r.segments.map(({ key, name, rule, customers, share, daysSince }) => ({ key, name, rule, customers, share, daysSince })),
+  };
+}
+
+export function redactGateways(r: Result<OrderInsightService['gateways']>) {
+  const row = ({ lost: _hidden, ...rest }: (typeof r)['total']) => rest;
+  return { ...r, total: row(r.total), rows: r.rows.map(row) };
 }

@@ -238,6 +238,22 @@ describe('hardening', () => {
   });
 });
 
+describe('customer list', () => {
+  it('is for the owner alone, and a member who may not see amounts gets no money', async () => {
+    const owner = await signup('list-owner@example.com');
+    await db.insert(stores).values({ workspaceId: owner.workspace, name: 's', url: 'https://list.example', currency: 'IRT', timezone: 'Asia/Tehran' });
+    const { body } = await owner.c('POST', `workspaces/${owner.workspace}/invites`, { label: 'همکار', sections: ['breakdown', 'export'], allStores: true, hideAmounts: true });
+    const member = client();
+    assert.equal((await member('POST', 'auth/register', { name: 'همکار', email: 'list-member@example.com', password: 'password123', invite: body.token })).status, 201);
+    const base = `workspaces/${owner.workspace}/stores/all`;
+    const seen = await member('GET', `${base}/customers`);
+    assert.equal(seen.status, 200);
+    assert.ok(!/sales/i.test(JSON.stringify(seen.body)));
+    assert.equal((await member('GET', `${base}/customers/export?segment=loyal`)).status, 403);
+    assert.equal((await client()('GET', `${base}/customers`)).status, 401);
+  });
+});
+
 describe('account security', () => {
   const signIn = async (email: string, password: string) => {
     const c = client();
