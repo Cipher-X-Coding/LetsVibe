@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, Fragment } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
 import { ExportBar } from '../Export';
@@ -25,6 +25,40 @@ function variationName(name: string, product: string) {
   const end = store && name.endsWith(store) ? store.length : 0;
   const start = `${product.slice(0, product.length - end)} - `;
   return name.startsWith(start) ? name.slice(start.length, name.length - end) : name;
+}
+
+/** How one product's pieces in a gateway group split between that group's gateways. */
+function Split({ product, group, gateways, amount, money, done }: {
+  product: string; group: string; gateways: { name: string; quantity: number; amount?: number }[];
+  amount?: (v: number) => string; money: string; done: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current!.showModal(); }, []);
+  const total = gateways.reduce((sum, g) => sum + g.quantity, 0);
+  const share = (quantity: number) => (total > 0 ? Math.round((quantity / total) * 1000) / 10 : 0);
+  return (
+    // A tap beside the card lands on the dialog itself.
+    <dialog ref={dialog} className="card split no-print" aria-label={`${group}: ${product}`} onClose={done}
+      onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
+      <div>
+        <h2>{group}</h2>
+        <p className="muted">{product} · {number(total)} عدد</p>
+        <ul className="rows">
+          {gateways.map((g) => (
+            <li key={g.name}>
+              <div className="top"><span>{g.name}</span><b>{number(g.quantity)} عدد</b></div>
+              <div className="bar" style={{ '--share': `${Math.max(0, Math.min(100, share(g.quantity)))}%` } as React.CSSProperties} />
+              <div className="meta">
+                <span className="muted">سهم {number(share(g.quantity), 1)}٪</span>
+                {amount && g.amount !== undefined && <span className="muted">{amount(g.amount)} {money}</span>}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="primary" onClick={() => dialog.current!.close()}>بستن</button>
+      </div>
+    </dialog>
+  );
 }
 
 function View({ workspace, path }: { workspace: Workspace; path: string }) {
@@ -89,6 +123,11 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     if (focus) window.scrollTo(0, 0);
     else requestAnimationFrame(() => window.scrollTo(0, listScroll.current));
   }, [focus]);
+  const [split, setSplit] = useState<{ row: BreakdownRow; index: number }>();
+  /** A group's figure, which opens its gateways; the row behind it must not react to the same tap. */
+  const groupFigure = (r: BreakdownRow, index: number, className: string, content: React.ReactNode) => (r.gateways?.[index]?.length
+    ? <button type="button" className={`${className} opens`} aria-haspopup="dialog" onClick={(e) => { e.stopPropagation(); setSplit({ row: r, index }); }}>{content}</button>
+    : <span className={className}>{content}</span>);
   const unit = by === 'product' || by === 'attribute' || by === 'category' ? 'عدد' : 'سفارش';
   const sorts: [Sort, string][] = [
     ...(hide ? [] : [['amount', names.amount] as [Sort, string]]),
@@ -120,7 +159,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
         <Change now={r[now]} before={r[before]} />
       </div>
       {groups.length > 0 && (
-        <div className="tags">{groups.map((g, i) => <span className="badge" key={g}>{g} {number(r.groups![i]!)}</span>)}</div>
+        <div className="tags">{groups.map((g, i) => <Fragment key={g}>{groupFigure(r, i, 'badge', `${g} ${number(r.groups![i]!)}`)}</Fragment>)}</div>
       )}
     </>
   );
@@ -134,7 +173,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       {!hide && <td>{amount(r.amount)}</td>}
       <td>{number(r.quantity)}</td>
       {by === 'payment' && <td>{number(r.items!)}</td>}
-      {groups.map((g, i) => <td key={g}>{number(r.groups![i]!)}</td>)}
+      {groups.map((g, i) => <td key={g}>{groupFigure(r, i, 'figure', number(r.groups![i]!))}</td>)}
       {!hide && by === 'coupon' && <td>{amount(r.sales!)}</td>}
       {!hide && <td><span className="share" style={{ '--share': `${Math.max(0, Math.min(100, r.share))}%` } as React.CSSProperties}>{number(r.share, 1)}٪</span></td>}
       <td><Change now={r[now]} before={r[before]} /></td>
@@ -228,9 +267,13 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             )}
           </div>
           {!hide && narrow && listed.length > 0 && <p className="muted">مبلغ‌ها: {names.amount} ({money})</p>}
-          {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است.</p>}
+          {groups.length > 0 && <p className="muted">ستون‌های {groups.map((g) => `«${g}»`).join('، ')} تعداد فروخته‌شده از هر محصول به تفکیک دستهٔ درگاه پرداخت است. برای دیدن سهم هر درگاه، روی عدد بزنید.</p>}
           {by === 'attribute' && <p className="muted">فقط کالاهای متغیر شمرده می‌شوند{!hide && '؛ سهم هر مقدار از فروش کالاهایی است که همین ویژگی را دارند'}. سفارش‌های قبل از افزونهٔ ۰٫۵ بعد از «ارسال دوبارهٔ سفارش‌های قبلی» در تنظیمات افزونه دیده می‌شوند.</p>}
           {by === 'category' && <p className="muted">محصولی که چند دسته دارد در هر دسته کامل شمرده می‌شود؛ پس جمع سهم‌ها می‌تواند بیش از ۱۰۰٪ باشد.</p>}
+          {split && (
+            <Split product={split.row.name} group={groups[split.index]!} gateways={split.row.gateways![split.index]!}
+              amount={hide ? undefined : amount} money={money} done={() => setSplit(undefined)} />
+          )}
           {!hide && shown.unallocatedRefunds > 0 && (
             <p className="muted">{amount(shown.unallocatedRefunds)} {money} مرجوعی بدون مشخص‌کردن کالا ثبت شده و از هیچ ردیفی کم نشده است.</p>
           )}

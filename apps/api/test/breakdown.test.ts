@@ -184,6 +184,25 @@ describe('breakdowns', () => {
   });
 });
 
+describe('gateways inside a group', () => {
+  it('splits each product\'s pieces between them, refunds taken off', async () => {
+    const store = await newStore('https://split.example', { paymentGroups: [{ name: 'آنلاین', gateways: ['ترب پی', 'اسنپ پی'] }] });
+    const bag = (quantity: number) => [{ product: 1, name: 'کیف', total: quantity * 100, quantity }];
+    await load(store, [
+      { id: 1, paid: at(22), payment: 'ترب پی', lines: bag(3), refunds: [{ at: at(23), net: 100, lines: [{ product: 1, total: 100, quantity: 1 }] }] },
+      { id: 2, paid: at(24), payment: 'اسنپ پی', lines: bag(5) },
+      { id: 3, paid: at(25), payment: 'کارت', lines: bag(1) },
+    ]);
+    const result = await services().breakdown.breakdown([store], 'product', query(), NOW);
+    assert.deepEqual(result.groups, ['آنلاین', 'بدون دسته']);
+    assert.deepEqual(result.rows[0]!.gateways, [
+      [{ name: 'اسنپ پی', quantity: 5, amount: 500 }, { name: 'ترب پی', quantity: 2, amount: 200 }],
+      [{ name: 'کارت', quantity: 1, amount: 100 }],
+    ]);
+    assert.ok(!JSON.stringify(redactBreakdown(result)).includes('amount'));
+  });
+});
+
 describe('colours and sizes', () => {
   it('adds each value up across products, takes refunds off, and hides money when asked', async () => {
     const store = await newStore('https://options.example');
