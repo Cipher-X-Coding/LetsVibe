@@ -620,6 +620,15 @@ describe('follow-ups', () => {
     const after = await list();
     assert.deepEqual([after.waiting.length, after.totals.followed, after.totals.bought, after.totals.boughtMoney], [0, 2, 1, [{ amount: 100, currency: 'IRT' }]]);
     assert.equal(after.followed.find((f) => f.person === called!.person)!.followed!.by, 'همکار');
+    const results = () => service.results([store], 30, true, NOW);
+    const outcome = await results();
+    assert.deepEqual([outcome.people, outcome.bought, outcome.open, outcome.money], [2, 1, 1, [{ amount: 100, currency: 'IRT' }]]);
+    // Called again from another list: the first call keeps its purchase, and the second has none of its own yet.
+    await service.mark(store.id, called!.person, user!.id, '', new Date(at(27)), 'due');
+    const twice = await results();
+    assert.deepEqual([twice.people, twice.bought, twice.sources.map((s) => [s.key, s.people, s.bought])], [2, 1, [['order', 2, 1], ['due', 1, 0]]]);
+    await service.unmark(store.id, called!.person);
+    assert.deepEqual((await results()).sources.map((s) => s.key), ['order']);
     await service.unmark(store.id, other!.person);
     assert.deepEqual((await list()).waiting.map((f) => f.person), [other!.person]);
     assert.ok(!JSON.stringify(await service.list([store], 30, false, NOW)).includes('amount'));

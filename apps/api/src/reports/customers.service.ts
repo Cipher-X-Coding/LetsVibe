@@ -4,6 +4,7 @@ import { DB, type Db } from '../db/db.js';
 import { gatewayGroups, matching } from './breakdown.service.js';
 import { dayNumber, isoDay, monthStart, previousMonth } from './jalali.js';
 import type { Moment, Range } from './periods.js';
+import { phoneDigits } from '../search/text.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
 
 /** How far back months are shown. */
@@ -256,6 +257,14 @@ export class CustomerService {
   }
 
   /** The latest name, phone and email of each customer; only stores that send details have them. */
+  /** Who was contacted in the last two weeks, so that the same person is not called again. */
+  private async contacted(store: string, clock: Date) {
+    const { rows } = await this.db.execute<{ person: string; at: string; by: string }>(sql`
+      select f.person, f.at, coalesce(u.name, '') as by from followups f left join users u on u.id = f.user_id
+      where f.store_id = ${store} and f.at >= ${new Date(clock.getTime() - 14 * 86_400_000).toISOString()} order by f.at`);
+    return new Map(rows.map((r) => [r.person, { at: new Date(r.at).toISOString(), by: r.by }]));
+  }
+
   private async details(store: string) {
     const { rows } = await this.db.execute<{ key: string; customer: { name: string; mobile: string; email: string } }>(sql`
       select distinct on (customer_key) customer_key as key, customer from orders
@@ -327,10 +336,11 @@ export class CustomerService {
   async slipping(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string, kind: 'slipping' | 'due' = 'slipping') {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const chosen = this.known(list, group);
-    const people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales: number }[] = [];
+    const people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales: number;
+      store: string; person: string; followed?: { at: string; by: string } }[] = [];
     let withoutDetails = 0;
     for (const s of stores) {
-      const [items, details] = await Promise.all([this.items(s.store.id), this.details(s.store.id)]);
+      const [items, details, marks] = await Promise.all([this.items(s.store.id), this.details(s.store.id), this.contacted(s.store.id, clock)]);
       for (const c of s.customers) {
         if (c.days.length < 2 || (chosen !== null && c.group !== chosen)) continue;
         const every = median(c.days.slice(1).map((day, i) => day - c.days[i]!))!;
@@ -344,7 +354,9 @@ export class CustomerService {
           withoutDetails++;
           continue;
         }
+        const person = phoneDigits(found.mobile ?? '');
         people.push({
+          store: s.store.id, person: person.length >= 7 ? person : '', followed: marks.get(person),
           key: `${s.store.id}:${c.key}`, name: found.name, mobile: found.mobile, email: found.email,
           purchases: c.days.length, every, ago, last: isoDay(c.days.at(-1)!),
           items: [...new Set(c.orders.filter((o) => o.day === c.days.at(-1)).flatMap((o) => items.get(o.id) ?? []).map((i) => i.name))],
