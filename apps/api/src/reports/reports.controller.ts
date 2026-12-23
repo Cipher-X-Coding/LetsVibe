@@ -14,6 +14,7 @@ import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from '
 import { CustomerService, SEGMENTS } from './customers.service.js';
 import { ExportService, jalaliDate } from './export.service.js';
 import { OrderInsightService } from './orders.service.js';
+import { StockService } from './stock.service.js';
 import { ProfitService } from './profit.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
@@ -87,6 +88,7 @@ export class ReportsController {
     @Inject(OrderInsightService) private readonly insights: OrderInsightService,
     @Inject(TimeService) private readonly time: TimeService,
     @Inject(ProfitService) private readonly profits: ProfitService,
+    @Inject(StockService) private readonly stocks: StockService,
     @Inject(ExportService) private readonly exports: ExportService,
   ) {}
 
@@ -155,6 +157,14 @@ export class ReportsController {
   async together(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list } = await this.scope(wid, sid, user, 'breakdown');
     return this.insights.together(list, parse(reportQuery, query));
+  }
+
+  /** Pieces only, so there is nothing to hide from members who may not see amounts. */
+  @Get('stores/:sid/stock')
+  async stock(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list } = await this.scope(wid, sid, user, 'breakdown');
+    const { window } = parse(z.object({ window: z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)])).default(30) }), query);
+    return this.stocks.stock(list, window);
   }
 
   /** Profit is money throughout, so there is no redacted form of it. */

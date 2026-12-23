@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { orderItems, orders, refunds, stores } from '../db/schema.js';
-import type { SyncBody } from './payload.js';
+import { orderItems, orders, refunds, stock, stores } from '../db/schema.js';
+import type { StockBody, SyncBody } from './payload.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const amount = (n: number) => String(n);
@@ -29,6 +29,22 @@ export class SyncService {
       if (!body.store.piiEnabled) {
         await tx.update(orders).set({ customer: null })
           .where(and(eq(orders.storeId, storeId), sql`${orders.customer} is not null`));
+      }
+    });
+  }
+
+  /** Pages of one picture of the stock; the last one removes what the picture no longer has. */
+  async applyStock(storeId: string, body: StockBody): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const { quantity, ...item } of body.items) {
+        const row = { ...item, storeId, snapshotAt: body.snapshotAt, quantity: quantity === null ? null : amount(quantity) };
+        await tx.insert(stock).values(row).onConflictDoUpdate({
+          target: [stock.storeId, stock.productId, stock.variationId], set: row, setWhere: lt(stock.snapshotAt, body.snapshotAt),
+        });
+      }
+      if (body.done) {
+        await tx.delete(stock).where(and(eq(stock.storeId, storeId), lt(stock.snapshotAt, body.snapshotAt)));
+        await tx.update(stores).set({ stockAt: new Date() }).where(eq(stores.id, storeId));
       }
     });
   }

@@ -138,6 +138,22 @@ try {
   assert.deepEqual(costs.map((r) => (r.unit_cost === null ? null : Number(r.unit_cost))), [70000, 40000, 30000, 0, null, null]);
   step('purchase costs are read per variation, unknown stays unknown');
 
+  // A product, a variation counted on its own, and variations sharing their product's stock.
+  const [simple, shared, own] = php(`
+    $p = new WC_Product_Simple(); $p->set_name("موجودی ساده"); $p->set_manage_stock(true); $p->set_stock_quantity(7); $p->save();
+    $parent = new WC_Product_Variable(); $parent->set_name("موجودی مشترک"); $parent->set_manage_stock(true); $parent->set_stock_quantity(12); $parent->save();
+    $v = new WC_Product_Variation(); $v->set_parent_id($parent->get_id()); $v->set_regular_price("1"); $v->save();
+    $mine = new WC_Product_Variation(); $mine->set_parent_id($parent->get_id()); $mine->set_regular_price("1"); $mine->set_manage_stock(true); $mine->set_stock_quantity(3); $mine->save();
+    echo $p->get_id() . "," . $parent->get_id() . "," . $mine->get_id();`).split(',').map(Number);
+  php('Ravand_Stock::start();');
+  const stocked = async (product) => (await db.query('select variation_id, quantity from stock where product_id = $1 order by variation_id', [product]))
+    .rows.map((r) => [Number(r.variation_id), Number(r.quantity)]);
+  assert.deepEqual(await stocked(simple), [[0, 7]]);
+  assert.deepEqual(await stocked(shared), [[0, 12], [own, 3]]);
+  php(`wp_delete_post(${simple}, true); Ravand_Stock::start();`);
+  assert.deepEqual(await stocked(simple), []);
+  step('stock arrives, and what is gone is removed');
+
   await stopApi();
   const third = create('processing');
   flush();

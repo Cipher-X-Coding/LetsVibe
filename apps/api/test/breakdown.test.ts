@@ -15,7 +15,8 @@ import { TimeService } from '../src/reports/time.service.js';
 import { FollowupService } from '../src/followups/followups.service.js';
 import { SearchService, type Sight } from '../src/search/search.service.js';
 import { parseQuery } from '../src/search/text.js';
-import { syncBody } from '../src/sync/payload.js';
+import { stockBody, syncBody } from '../src/sync/payload.js';
+import { StockService } from '../src/reports/stock.service.js';
 import { SyncService } from '../src/sync/sync.service.js';
 import { testDb } from './helpers.js';
 
@@ -617,5 +618,31 @@ describe('follow-ups', () => {
     await service.unmark(store.id, other!.person);
     assert.deepEqual((await list()).waiting.map((f) => f.person), [other!.person]);
     assert.ok(!JSON.stringify(await service.list([store], 30, false, NOW)).includes('amount'));
+  });
+});
+
+describe('stock', () => {
+  it('tells how many days what is in stock lasts, and forgets what the shop no longer has', async () => {
+    const store = await newStore('https://stock.example');
+    const line = (product: number, variation: number, quantity: number) => ({ product, variation, name: 'x', total: 1, quantity });
+    await load(store, [
+      // Thirty pieces in thirty days, two of them returned later.
+      { id: 1, paid: '2026-12-01T13:00:00+03:30', lines: [line(1, 11, 2)] },
+      { id: 2, paid: at(23), lines: [line(1, 11, 30), line(2, 21, 7), line(2, 22, 7)],
+        refunds: [{ at: at(24), net: 1, lines: [{ product: 1, variation: 11, total: 1, quantity: 2 }] }] },
+    ]);
+    const sync = new SyncService(server.db);
+    const item = (productId: number, variationId: number, quantity: number | null, status = 'instock') =>
+      ({ productId, variationId, productName: `p${productId}`, name: variationId ? `v${variationId}` : '', quantity, status });
+    const send = (snapshotAt: number, done: boolean, items: ReturnType<typeof item>[]) => sync.applyStock(store.id, stockBody.parse({ snapshotAt, done, items }));
+    await send(1, true, [item(9, 0, 1)]);
+    await send(2, false, [item(1, 11, 10), item(2, 0, 28)]);
+    await send(2, true, [item(3, 0, 5), item(4, 0, null), item(5, 0, 0, 'outofstock')]);
+
+    const r = await new StockService(server.db).stock([store], 30, NOW);
+    assert.deepEqual(r.rows.map((x) => [x.product, x.state, x.sold, x.daysLeft]).sort(), [
+      // 30 kept over 30 days; the variations of the second share its stock and 14 over 9 days.
+      ['p1', 'soon', 30, 10], ['p2', 'enough', 14, 18], ['p3', 'idle', 0, null], ['p4', 'uncounted', 0, null], ['p5', 'out', 0, null],
+    ]);
   });
 });
