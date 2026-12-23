@@ -1,4 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
+import { useImages } from '../Thumb';
 import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
 import { Spark, whole } from '../Chart';
 import { amountIn, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
@@ -9,6 +10,7 @@ const PAGE = 30;
 const SORTS = { most: 'بیشترین سود', thin: 'کمترین حاشیه', unknown: 'بدون قیمت خرید' };
 
 function View({ path }: { path: string }) {
+  const image = useImages(path);
   const period = usePeriod();
   const { ready, query } = period;
   // The gateway group looked at; null is everything.
@@ -144,7 +146,7 @@ function View({ path }: { path: string }) {
               {listed.slice(0, limit).map((p) => (
                 <li key={p.key}>
                   <div className="top">
-                    <span>{p.name}</span>
+                    <span>{image(p.key)}{p.name}</span>
                     <b>{sort === 'unknown' ? `${number(p.unknownQuantity)} عدد` : value(p)}</b>
                   </div>
                   {sort !== 'unknown' && figures(p)}

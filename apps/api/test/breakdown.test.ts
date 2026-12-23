@@ -645,6 +645,12 @@ describe('stock', () => {
     await send(2, true, [item(3, 0, 5), item(4, 0, null), item(5, 0, 0, 'outofstock')]);
 
     const r = await new StockService(server.db).stock([store], 30, NOW);
+    // Pictures: only secure addresses, and a product borrows a variation's when it has no row.
+    const picture = (variationId: number, image: string) => ({ ...item(9, variationId, 1), image });
+    await send(3, false, [picture(91, 'https://stock.example/a.jpg'), picture(92, 'http://stock.example/b.jpg')]);
+    assert.deepEqual(await new StockService(server.db).images([store.id]), {
+      [`${store.id}:9`]: 'https://stock.example/a.jpg', [`${store.id}:9:91`]: 'https://stock.example/a.jpg',
+    });
     assert.deepEqual(r.rows.map((x) => [x.product, x.state, x.sold, x.daysLeft]).sort(), [
       // 30 kept over 30 days; the variations of the second share its stock and 14 over 9 days.
       ['p1', 'soon', 30, 10], ['p2', 'enough', 14, 18], ['p3', 'idle', 0, null], ['p4', 'uncounted', 0, null], ['p5', 'out', 0, null],

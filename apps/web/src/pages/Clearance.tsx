@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useImages } from '../Thumb';
 import { api, currencyName, type Clearance } from '../api';
 import { number, useLive } from '../Filters';
 import { same } from '../Search';
@@ -10,6 +11,7 @@ const date = (iso: string) => new Date(iso).toLocaleDateString('fa-IR', { year: 
 
 /** What is in stock and does not sell, with ways of moving it. */
 export function ClearanceList({ path, all }: { path: string; all: boolean }) {
+  const image = useImages(path);
   const [window, setWindow] = useState<number>(60);
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -44,7 +46,7 @@ export function ClearanceList({ path, all }: { path: string; all: boolean }) {
                   {listed.slice(0, limit).map((r) => (
                     <li key={r.key}>
                       <div className="top">
-                        <span><bdi>{r.product}</bdi>{r.variation && <> — <bdi>{r.variation}</bdi></>}{all && <span className="muted"> · {r.storeName}</span>}</span>
+                        <span>{image(r.key)}<bdi>{r.product}</bdi>{r.variation && <> — <bdi>{r.variation}</bdi></>}{all && <span className="muted"> · {r.storeName}</span>}</span>
                         <b>{r.quantity === null ? 'موجود' : `${number(r.quantity)} عدد`}</b>
                       </div>
                       <div className="meta">

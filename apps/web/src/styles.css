@@ -603,3 +603,5 @@ button.figure-exact { display: inline; padding: 0; margin: 0; border: 0; backgro
   .board .line > :last-child { grid-column: 1 / -1; }
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1rem; align-items: start; }
 }
+
+.thumb { display: inline-block; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 8px; object-fit: cover; background: var(--bg); vertical-align: middle; margin-inline-end: .6rem; }

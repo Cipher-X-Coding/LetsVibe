@@ -1,0 +1,1 @@
+ALTER TABLE "stock" ADD COLUMN "image" text DEFAULT '' NOT NULL;

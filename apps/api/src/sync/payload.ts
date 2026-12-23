@@ -54,6 +54,8 @@ export const stockBody = z.object({
   items: z.array(z.object({
     productId: id, variationId: id, productName: text(500), name: text(500),
     quantity: amount.nullable(), status: text(20),
+    // Plugins before 0.8.0 send none. Only a secure address is kept; the page may load no other.
+    image: z.string().max(2000).default('').transform((v) => (/^https:\/\/[^\s"']+$/i.test(v) ? v : '')),
   })).max(500),
 });
 export type StockBody = z.output<typeof stockBody>;

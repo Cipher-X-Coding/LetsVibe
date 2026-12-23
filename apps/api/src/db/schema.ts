@@ -98,6 +98,8 @@ export const stock = pgTable('stock', {
   name: text('name').notNull(),
   quantity: numeric('quantity', { precision: 14, scale: 4 }),
   status: text('status').notNull(),
+  /** The address of its small picture in the shop; empty when there is none. */
+  image: text('image').notNull().default(''),
   snapshotAt: bigint('snapshot_at', { mode: 'number' }).notNull(),
 }, (t) => [primaryKey({ columns: [t.storeId, t.productId, t.variationId] })]);
 
