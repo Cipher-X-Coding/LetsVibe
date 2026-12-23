@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { isoDay } from './jalali.js';
+import { dayNumber, isoDay } from './jalali.js';
 import { gatewayFees, gatewayGroups, matching, normalize } from './breakdown.service.js';
 import type { Range } from './periods.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
@@ -19,6 +19,7 @@ const empty = (): Sum => ({ quantity: 0, sales: 0, costedSales: 0, cost: 0, unkn
 const FIELDS = Object.keys(empty()) as (keyof Sum)[];
 const addTo = (into: Sum, from: Sum) => { for (const f of FIELDS) into[f] += from[f]; };
 
+interface Day { profit: number; costedSales: number; cost: number }
 interface Item extends Sum { name: string }
 interface Product extends Item { key: string; variations: Map<string, Item> }
 interface Totals { total: Sum; bare: number }
@@ -55,6 +56,8 @@ export class ProfitService {
       const gateways = new Map<string, Gateway>();
       /** Of every group, whichever one is picked. */
       const groups = new Map<string, Totals>();
+      const days = new Map<string, Day>();
+      const onDay = (day: string) => days.get(day) ?? days.set(day, { profit: 0, costedSales: 0, cost: 0 }).get(day)!;
       const inGroup = (key: string) => groups.get(key) ?? groups.set(key, { total: empty(), bare: 0 }).get(key)!;
       for (const s of scope.stores) {
         const { sold, rial } = this.reports.counted(s.store, s.tz, s[pick], scope.currency);
@@ -71,11 +74,12 @@ export class ProfitService {
         // What the gateway was left holding of each order: everything paid, shipping and tax too, less refunds.
         const held = sql`case when o.status = 'refunded' then 0 else greatest(0, o.total
           - coalesce((select sum(f.total) from refunds f where f.store_id = o.store_id and f.order_id = o.order_id), 0)) end * ${rial}`;
+        const day = sql`to_char(coalesce(o.paid_at, o.created_at) at time zone ${s.tz}, 'YYYY-MM-DD')`;
         const [lines, amounts, paid] = await Promise.all([
           // Refunded lines name a product and variation, not an order line, so both sides are summed to that first.
           this.db.execute<Record<string, string>>(sql`
             with lines as (
-              select o.order_id, o.status, max(o.payment_method) as method, ${rial} as factor, i.product_id, i.variation_id, max(i.name) as name,
+              select o.order_id, o.status, max(${day}) as day, max(o.payment_method) as method, ${rial} as factor, i.product_id, i.variation_id, max(i.name) as name,
                 max(coalesce(nullif(i.product_name, ''), i.name)) as product,
                 sum(i.quantity) as quantity, sum(i.total * ${rial}) as sales,
                 coalesce(sum(i.quantity) filter (where i.unit_cost is not null), 0) as costed_quantity,
@@ -105,19 +109,19 @@ export class ProfitService {
               select k.*, coalesce(h.amount * k.costed_sales * k.money
                 / nullif(sum(k.sales * k.money) over (partition by k.order_id), 0), 0) as costed_held
               from kept k join held h on h.order_id = k.order_id)
-            select sum(costed_held) as "costedHeld", method, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
+            select sum(costed_held) as "costedHeld", day, method, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
               sum(quantity * pieces) as quantity, sum(sales * money) as sales,
               sum(costed_sales * money) as "costedSales", sum(cost * pieces) as cost,
               sum((quantity - costed_quantity) * pieces) as "unknownQuantity",
               sum(estimated_sales * money) as "estimatedSales", sum(zero_quantity * pieces) as "zeroQuantity"
-            from shared group by method, product_id, variation_id, case when product_id = 0 then name end
+            from shared group by day, method, product_id, variation_id, case when product_id = 0 then name end
             order by max(order_id)`),
           // Money given back without naming a product comes off the whole profit.
-          this.db.execute<{ method: string; amount: string }>(sql`
-            select o.payment_method as method, coalesce(sum((r.total - r.tax - r.shipping) * ${rial}), 0) as amount
+          this.db.execute<{ method: string; day: string; amount: string }>(sql`
+            select o.payment_method as method, ${day} as day, coalesce(sum((r.total - r.tax - r.shipping) * ${rial}), 0) as amount
             from orders o join refunds r on r.store_id = o.store_id and r.order_id = o.order_id
             where ${sold} and o.status <> 'refunded' and jsonb_array_length(r.items) = 0
-            group by o.payment_method`),
+            group by 1, 2`),
           this.db.execute<{ method: string; amount: string }>(sql`
             select o.payment_method as method, sum(${held}) as amount from orders o where ${sold} group by o.payment_method`),
         ]);
@@ -134,6 +138,7 @@ export class ProfitService {
           if (chosen !== null && chosen !== key) continue;
           bare += Number(r.amount);
           gatewayOf(r.method).bare += Number(r.amount);
+          onDay(r.day).profit -= Number(r.amount);
         }
         const suffix = several ? ` — ${s.store.name}` : '';
         for (const r of lines.rows) {
@@ -143,6 +148,10 @@ export class ProfitService {
           addTo(inGroup(paid).total, sum);
           if (chosen !== null && chosen !== paid) continue;
           addTo(total, sum);
+          const that = onDay(r.day!);
+          that.profit += sum.costedSales - sum.cost - sum.fee;
+          that.costedSales += sum.costedSales;
+          that.cost += sum.cost;
           addTo(gatewayOf(r.method!).total, sum);
           const key = `${s.store.id}:${Number(r.id) || r.product}`;
           const product = products.get(key) ?? { ...empty(), key, name: '', variations: new Map<string, Item>() };
@@ -158,7 +167,7 @@ export class ProfitService {
           }
         }
       }
-      return { total, products, bare, groups, gateways, feeAll };
+      return { total, products, bare, groups, gateways, feeAll, days };
     };
     const [current, before] = [await collect('range'), await collect('earlier')];
 
@@ -211,11 +220,19 @@ export class ProfitService {
 
     const { range, earlier } = scope.stores[0]!;
     const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
+    const period = describe(range);
+    /** Every day of the range in order, those with nothing sold too. */
+    const first = dayNumber(period.from);
+    const series = Array.from({ length: dayNumber(period.to) - first + 1 }, (_, i) => {
+      const d = current.days.get(isoDay(first + i));
+      return { profit: money(d?.profit ?? 0), costedSales: money(d?.costedSales ?? 0), cost: money(d?.cost ?? 0) };
+    });
     return {
+      series,
       currency: scope.currency,
       shownCurrency: scope.shown,
       currencies: scope.currencies,
-      period: describe(range),
+      period,
       comparedPeriod: describe(earlier),
       current: { ...figures(current.total, current.bare), bareRefunds: money(current.bare), feeAll: money(current.feeAll) },
       previous: { ...figures(before.total, before.bare), bareRefunds: money(before.bare), feeAll: money(before.feeAll) },

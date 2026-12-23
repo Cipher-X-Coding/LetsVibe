@@ -87,3 +87,21 @@ export function Chart({ points, format }: { points: Point[]; format: (v: number)
     </figure>
   );
 }
+
+/** Daily values without today's, which is still filling and would look like a fall. */
+export function whole<T>(days: T[], to: string): T[] {
+  return to >= new Date().toLocaleDateString('en-CA') ? days.slice(0, -1) : days;
+}
+
+/** The shape of a figure over the period, small enough to sit in its card. Time runs from right to left. */
+export function Spark({ values }: { values: number[] }) {
+  if (values.length < 3 || values.every((v) => v === 0)) return null;
+  const min = Math.min(0, ...values);
+  const span = Math.max(0, ...values) - min || 1;
+  const points = values.map((v, i) => `${100 - (i / (values.length - 1)) * 100},${22 - ((v - min) / span) * 20}`).join(' ');
+  return (
+    <svg className="spark no-print" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points={points} />
+    </svg>
+  );
+}

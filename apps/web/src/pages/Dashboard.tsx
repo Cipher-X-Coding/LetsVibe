@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
 import { api, type Alerts, currencyName, type Report, type Metrics, type Workspace } from '../api';
-import { Chart } from '../Chart';
+import { Chart, Spark, whole } from '../Chart';
 import { ExportBar } from '../Export';
 import { amountIn, brief, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Icon } from '../icons';
@@ -92,11 +92,15 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
                 <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
                 <span className="muted">قبلی {COUNTS.includes(key) ? number(data.previousTotals[key]) : brief(data.previousTotals[key], data.currency)}</span>
               </span>
+              <Spark values={(data.unit === 'day' ? whole(data.series, data.period.to) : data.series).map((p) => p[key])} />
             </button>
           ))}
         </div>
+      </div>
+      {/* On a wide screen the parts stand beside the chart. */}
+      <div className="board">
         {data.paymentGroups && data.paymentGroups.length > 0 && (
-          <div className="groups">
+          <div className="card groups">
             <h2>{hide ? 'سفارش‌ها' : 'کل مبلغ دریافتی'} به تفکیک دستهٔ درگاه</h2>
             <ul>
               {data.paymentGroups.map((g) => (
@@ -114,32 +118,34 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
             </ul>
           </div>
         )}
-        <div className="row">
-          <h2>روند {[...MAIN, ...MORE].find(([k]) => k === metric)![1]}</h2>
-          {controls}
-        </div>
-        <Chart format={(v) => show(metric, v)} points={data.series.map((p, i) => {
-          const before = data.previousSeries[i];
-          return {
-            label: label(p, data.unit), short: short(p, data.unit), value: p[metric],
-            previous: before?.[metric], previousLabel: before && label(before, data.unit),
-          };
-        })} />
-      </div>
-      {more.length > 0 && (
-        <div className="card details">
-          <h2>جزئیات فروش</h2>
-          <div className="list" role="group" aria-label="جزئیات فروش">
-            {more.map(([key, title]) => (
-              <button type="button" key={key} className="line" aria-pressed={metric === key} onClick={() => setMetric(key)}>
-                <span>{title}</span>
-                <b>{value(key)}</b>
-                <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
-              </button>
-            ))}
+        <div className="card plotted">
+          <div className="row">
+            <h2>روند {[...MAIN, ...MORE].find(([k]) => k === metric)![1]}</h2>
+            {controls}
           </div>
+          <Chart format={(v) => show(metric, v)} points={data.series.map((p, i) => {
+            const before = data.previousSeries[i];
+            return {
+              label: label(p, data.unit), short: short(p, data.unit), value: p[metric],
+              previous: before?.[metric], previousLabel: before && label(before, data.unit),
+            };
+          })} />
         </div>
-      )}
+        {more.length > 0 && (
+          <div className="card details">
+            <h2>جزئیات فروش</h2>
+            <div className="list" role="group" aria-label="جزئیات فروش">
+              {more.map(([key, title]) => (
+                <button type="button" key={key} className="line" aria-pressed={metric === key} onClick={() => setMetric(key)}>
+                  <span>{title}</span>
+                  <b>{value(key)}</b>
+                  <Change now={data.totals[key]} before={data.previousTotals[key]} lowerIsBetter={lower(key)} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </>
   );
 }
