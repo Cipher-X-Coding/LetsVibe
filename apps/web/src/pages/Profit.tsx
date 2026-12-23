@@ -32,7 +32,7 @@ function View({ path }: { path: string }) {
     <>
       <div className="bar" style={bar(f.margin)} />
       <div className="meta">
-        <span className="muted">فروش {amount(f.costedSales)} · خرید {amount(f.cost)} · {number(f.quantity)} عدد</span>
+        <span className="muted">فروش {amount(f.costedSales)} · خرید {amount(f.cost)}{f.fee > 0 && ` · کارمزد ${amount(f.fee)}`} · {number(f.quantity)} عدد</span>
         <span className="muted nowrap">حاشیه {number(f.margin, 1)}٪</span>
       </div>
       {f.unknownQuantity > 0 && <div className="meta"><span className="muted">{number(f.unknownQuantity)} عدد دیگر قیمت خرید ندارد و حساب نشده.</span></div>}
@@ -58,12 +58,16 @@ function View({ path }: { path: string }) {
         {data!.group !== null && <p className="muted">فقط سفارش‌هایی که با درگاه‌های «{data!.groups.find((g) => g.key === data!.group)?.name}» پرداخت شده‌اند.</p>}
         <div className="card trend">
           <div className="metrics">
-            {tile(`سود ناخالص (${money})`, amount(current.profit), current.profit, previous.profit)}
+            {tile(`${current.feeAll > 0 ? 'سود بعد از کارمزد' : 'سود ناخالص'} (${money})`, amount(current.profit), current.profit, previous.profit)}
             {tile('حاشیهٔ سود', `${number(current.margin, 1)}٪`, current.margin, previous.margin)}
             {tile(`فروش حساب‌شده (${money})`, amount(current.costedSales), current.costedSales, previous.costedSales)}
             {tile(`قیمت خرید آن (${money})`, amount(current.cost), current.cost, previous.cost)}
           </div>
           <p className="muted">سود ناخالصِ کالاهای فروخته‌شده در این بازه: مبلغ فروش (بعد از تخفیف، بدون مالیات و هزینهٔ ارسال) منهای قیمت خرید. مرجوعی از همان فروش کم شده است.</p>
+          {current.feeAll > 0 && (
+            <p className="muted">کارمزد درگاه‌ها هم از سود کم شده است: {amount(current.fee)} {money}.
+              {Math.round(current.feeAll - current.fee) > 0 && ` کل کارمزد این بازه ${amount(current.feeAll)} ${money} است؛ سهم کالاهای بدون قیمت خرید از سود کم نشده.`}</p>
+          )}
         </div>
 
         {(current.unknownQuantity > 0 || current.estimatedShare > 0 || current.zeroQuantity > 0 || current.bareRefunds > 0) && (
@@ -91,6 +95,29 @@ function View({ path }: { path: string }) {
                   </li>
                 ))}
               </ul>
+            </div>
+          </>
+        )}
+
+        {data!.gateways.length > 0 && (
+          <>
+            <h2>سود هر درگاه</h2>
+            <div className="card">
+              <ul className="rows">
+                {data!.gateways.map((g) => (
+                  <li key={g.key}>
+                    <div className="top"><span>{g.name}</span><b>{value(g)}</b></div>
+                    {figures(g)}
+                    <div className="meta">
+                      <span className="muted">
+                        {g.percent === 0 ? 'بدون کارمزد' : `کارمزد ${g.percent === null ? 'متفاوت در فروشگاه‌ها' : `${number(g.percent, 2)}٪`}: ${amount(g.feeAll)} ${money}`}
+                      </span>
+                      {g.previousProfit !== 0 && <Change now={g.profit} before={g.previousProfit} />}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted">کارمزد از مبلغ پرداختی هر سفارش (با ارسال و مالیات، منهای مرجوعی) حساب می‌شود. درصد هر درگاه را مالک در «فروشگاه‌ها»، تنظیمات فروشگاه، وارد می‌کند.</p>
             </div>
           </>
         )}

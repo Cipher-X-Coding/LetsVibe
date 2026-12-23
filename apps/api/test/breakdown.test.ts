@@ -376,6 +376,24 @@ describe('customers', () => {
     assert.equal((await profit('حذف‌شده')).current.profit, 260);
   });
 
+  it('takes each gateway\'s fee off the profit of what was paid through it', async () => {
+    const store = await newStore('https://fees.example');
+    const charged = { ...store, gatewayFees: [{ gateway: 'اسنپ پی', percent: 10 }] };
+    const line = (product: number, total: number, cost: number | null) => ({ product, name: `کالا ${product}`, total, quantity: 1, cost });
+    await load(store, [
+      // Half of what was paid belongs to the line without a cost, so half of the fee stays off the profit.
+      { id: 1, paid: at(23), payment: 'اسنپ پی', lines: [line(1, 100, 60), line(2, 100, null)] },
+      { id: 2, paid: at(23), payment: 'زرین‌پال', lines: [line(1, 100, 60)] },
+      { id: 3, paid: at(23), payment: 'اسنپ پی', status: 'refunded', lines: [line(1, 100, 60)], refunds: [{ at: at(24), net: 100 }] },
+    ]);
+    const { report } = services();
+    const r = await new ProfitService(server.db, report).profit([charged], query(), NOW);
+    assert.deepEqual([r.current.fee, r.current.feeAll, r.current.profit], [10, 20, 70]);
+    assert.deepEqual(r.gateways.map((g) => [g.name, g.percent, g.feeAll, g.fee, g.profit]),
+      [['زرین‌پال', 0, 0, 0, 40], ['اسنپ پی', 10, 20, 10, 30]]);
+    assert.deepEqual(r.products.map((p) => [p.name, p.fee, p.profit]), [['کالا 1', 10, 70], ['کالا 2', 0, 0]]);
+  });
+
   it('counts which gateways lose orders, and what is bought together', async () => {
     const store = await newStore('https://gateways.example');
     const line = (product: number, name: string) => ({ product, name, total: 100, quantity: 1 });

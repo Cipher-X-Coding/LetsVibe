@@ -9,7 +9,13 @@ const STATUSES: Record<string, string> = {
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
   paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;
+  gatewayFees: { gateway: string; percent: number }[];
 }
+
+/** A typed percent, in Persian or Latin digits, with any of the usual decimal marks. */
+const percentOf = (text: string) => Number(text.trim()
+  .replace(/[۰-۹٠-٩]/g, (d) => String((d.charCodeAt(0) & 0xf)))
+  .replace(/[٫,/]/g, '.').replace(/[%٪]/g, ''));
 
 const MONEY = [['IRT', 'تومان'], ['IRR', 'ریال']] as const;
 
@@ -18,7 +24,12 @@ export function StoreSettings({ path }: { path: string }) {
   const { data, error } = useLoad(load);
   const [value, setValue] = useState<Settings>();
   const [saved, setSaved] = useState(false);
-  useEffect(() => setValue(data), [data]);
+  // Kept as typed, so a half-written number is not rewritten under the cursor.
+  const [fees, setFees] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setValue(data);
+    setFees(Object.fromEntries((data?.gatewayFees ?? []).map((f) => [f.gateway, f.percent.toLocaleString('fa-IR', { maximumFractionDigits: 4 })])));
+  }, [data]);
   if (!value) return <Status error={error} loading />;
 
   // A fully refunded order always stays a sale, so it is not offered here.
@@ -28,15 +39,19 @@ export function StoreSettings({ path }: { path: string }) {
   // A gateway saved in a group stays listed even if no order carries it any more.
   const gateways = [...new Set([...value.seenGateways, ...value.paymentGroups.flatMap((g) => g.gateways)])];
   const groups = value.paymentGroups;
+  const charged = [...new Set([...gateways, ...value.gatewayFees.map((f) => f.gateway)])];
   const changeGroup = (index: number, next: Partial<Settings['paymentGroups'][number]>) =>
     change({ paymentGroups: groups.map((g, i) => (i === index ? { ...g, ...next } : g)) });
 
   return (
     <div className="settings">
       <Form submit="ذخیرهٔ تنظیمات" onSubmit={async () => {
+        const gatewayFees = Object.entries(fees).filter(([, text]) => text.trim()).map(([gateway, text]) => ({ gateway, percent: percentOf(text) }));
+        const wrong = gatewayFees.find((f) => !(f.percent >= 0 && f.percent <= 100));
+        if (wrong) throw new Error(`کارمزد «${wrong.gateway}» باید عددی بین ۰ تا ۱۰۰ باشد`);
         await api(`${path}/settings`, 'PATCH', {
           saleStatuses: value.saleStatuses, displayUnit: value.displayUnit, paymentGroups: value.paymentGroups,
-          groupsOnDashboard: value.groupsOnDashboard,
+          groupsOnDashboard: value.groupsOnDashboard, gatewayFees,
         });
         setSaved(true);
       }}>
@@ -68,6 +83,21 @@ export function StoreSettings({ path }: { path: string }) {
             <input type="checkbox" role="switch" checked={value.groupsOnDashboard} onChange={(e) => change({ groupsOnDashboard: e.target.checked })} />
           </label>
         </Section>
+
+        {charged.length > 0 && (
+          <Section title="کارمزد درگاه‌ها" hint="درصدی که هر درگاه از مبلغ پرداختی برمی‌دارد، مثلاً ۶٫۵. در صفحهٔ «سود» از سود کم می‌شود. خالی یعنی بدون کارمزد.">
+            {charged.map((g) => (
+              <label className="fee" key={g}>
+                <span>{g}</span>
+                <span>
+                  <input inputMode="decimal" dir="ltr" maxLength={8} placeholder="۰" value={fees[g] ?? ''}
+                    onChange={(e) => { setFees({ ...fees, [g]: e.target.value }); setSaved(false); }} />
+                  ٪
+                </span>
+              </label>
+            ))}
+          </Section>
+        )}
 
         <Section title="وضعیت‌های فروش" hint="سفارش‌هایی با این وضعیت‌ها «فروش» حساب می‌شوند. سفارش «مستردشده» همیشه فروش است و مبلغ مرجوعی در تاریخ خودش کم می‌شود.">
           <div className="chips" role="group" aria-label="وضعیت‌های فروش">
