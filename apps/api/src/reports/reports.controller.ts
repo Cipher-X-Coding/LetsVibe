@@ -11,6 +11,7 @@ import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
 import { AlertService } from './alerts.service.js';
+import { ClearanceService } from './clearance.service.js';
 import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from './breakdown.service.js';
 import { CustomerService, SEGMENTS } from './customers.service.js';
 import { ExportService, jalaliDate } from './export.service.js';
@@ -91,6 +92,7 @@ export class ReportsController {
     @Inject(ProfitService) private readonly profits: ProfitService,
     @Inject(StockService) private readonly stocks: StockService,
     @Inject(AlertService) private readonly watch: AlertService,
+    @Inject(ClearanceService) private readonly idle: ClearanceService,
     @Inject(ExportService) private readonly exports: ExportService,
   ) {}
 
@@ -98,7 +100,16 @@ export class ReportsController {
   @Get('stores/:sid/alerts')
   async alerts(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
     const { list, viewer } = await this.scope(wid, sid, user, 'overview');
-    return this.watch.alerts(list, viewer.sections.includes('breakdown'));
+    return this.watch.alerts(list, viewer.sections.includes('breakdown'), new Date(), viewer.sections.includes('lookup'));
+  }
+
+  /** Stock that has not sold lately. Costs belong to the profit section. */
+  @Get('stores/:sid/clearance')
+  async clearance(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    const days = z.coerce.number().pipe(z.union([z.literal(30), z.literal(60), z.literal(90)])).default(60);
+    const show = { amounts: !viewer.hideAmounts, costs: !viewer.hideAmounts && viewer.sections.includes('profit') };
+    return this.idle.clearance(list, parse(z.object({ window: days }), query).window, show, new Date(), list.length > 1 ? unit ?? undefined : undefined);
   }
 
   @Get('stores/:sid/report')

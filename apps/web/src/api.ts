@@ -94,6 +94,17 @@ export interface Customers extends Money {
   secondPurchase: { customers: number; medianDays: number | null; buckets: { upTo: number | null; customers: number; share: number }[] };
   segments: { key: string; name: string; rule: string; customers: number; share: number; sales?: number; daysSince: number }[];
 }
+export interface Delayed {
+  days: number; within: number; older: number; unused: string[];
+  rows: { key: string; storeName: string; number: string; name: string; mobile: string; city: string; shipping: string; at: string; days: number; items: { name: string; quantity: number }[]; money?: { amount: number; currency: string } }[];
+}
+export interface Clearance {
+  window: number; currency: string; missing: string[]; tied?: number;
+  rows: {
+    key: string; storeName: string; product: string; variation: string; quantity: number | null; lastSale: string | null;
+    price?: number; cost?: number; tied?: number; discount?: { suggested: number | null; max: number }; partner?: { name: string; together: number };
+  }[];
+}
 export interface Alerts {
   alerts: { key: string; store: string; storeName: string; level: 'bad' | 'warn' | 'good'; title: string; detail: string; to: string }[];
 }

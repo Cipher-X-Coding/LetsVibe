@@ -11,6 +11,8 @@ export const FOLLOWUP_DAYS = [7, 30, 90] as const;
 const WON_WITHIN = 14 * 86_400_000;
 /** A payment this young may still be going on. */
 const SETTLING = 30 * 60_000;
+/** How far back a paid order is still looked for; older ones are only counted. */
+const DELAYED_WITHIN = 90;
 const UNFINISHED = ['failed', 'cancelled', 'pending'];
 
 export interface Followup {
@@ -39,6 +41,53 @@ const personOf = (o: { id: string; mobile: string }) => {
 @Injectable()
 export class FollowupService {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /**
+   * Paid orders that are still not marked completed after `days`. Meaningful only for a shop that does
+   * mark them: `unused` names the stores that have completed none lately.
+   */
+  async delayed(stores: ReportStore[], days: number, amounts: boolean, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+    const ago = (n: number) => new Date(clock.getTime() - n * 86_400_000).toISOString();
+    const rows: {
+      key: string; storeName: string; number: string; name: string; mobile: string; city: string; shipping: string;
+      at: string; days: number; items: { name: string; quantity: number }[]; money?: Money;
+    }[] = [];
+    const unused: string[] = [];
+    let older = 0;
+    for (const store of stores) {
+      const { shown, rate } = units(store, unitOfAll);
+      const waiting = store.saleStatuses.filter((s) => s !== 'completed' && s !== 'refunded');
+      const { rows: done } = await this.db.execute<{ n: string }>(sql`
+        select count(*) as n from orders where store_id = ${store.id} and not deleted and status = 'completed' and created_at >= ${ago(DELAYED_WITHIN)}`);
+      if (!Number(done[0]!.n)) unused.push(store.name ?? '');
+      if (!waiting.length) continue;
+      const found = (await this.db.execute(sql`
+        select o.order_id::text as id, o.number, coalesce(o.customer->>'name', '') as name, coalesce(o.customer->>'mobile', '') as mobile,
+          o.city, o.shipping_method as shipping, coalesce(o.paid_at, o.created_at) as at, o.total * ${rate} as total,
+          coalesce(o.paid_at, o.created_at) < ${ago(DELAYED_WITHIN)} as old,
+          (select jsonb_agg(jsonb_build_object('name', i.name, 'quantity', i.quantity) order by i.item_id)
+            from order_items i where i.store_id = o.store_id and i.order_id = o.order_id) as items
+        from orders o
+        where o.store_id = ${store.id} and not o.deleted and o.status in (${sql.join(waiting.map((s) => sql`${s}`), sql`, `)})
+          and coalesce(o.paid_at, o.created_at) <= ${ago(days)}
+        order by at`)).rows as unknown as (OrderRow & { number: string; city: string; shipping: string; old: boolean })[];
+      for (const o of found) {
+        if (o.old) {
+          older++;
+          continue;
+        }
+        rows.push({
+          key: `${store.id}:${o.id}`, storeName: store.name ?? '', number: o.number, name: o.name, mobile: o.mobile,
+          city: o.city, shipping: o.shipping, at: new Date(o.at).toISOString(),
+          days: Math.floor((clock.getTime() - new Date(o.at).getTime()) / 86_400_000),
+          items: (o.items ?? []).map((i) => ({ name: i.name, quantity: Number(i.quantity) })),
+          money: amounts ? { amount: Number(o.total), currency: shown } : undefined,
+        });
+      }
+    }
+    rows.sort((a, b) => a.at.localeCompare(b.at));
+    return { days, within: DELAYED_WITHIN, older, unused, rows };
+  }
 
   async list(stores: ReportStore[], days: number, amounts: boolean, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
     const since = new Date(clock.getTime() - days * 86_400_000);
