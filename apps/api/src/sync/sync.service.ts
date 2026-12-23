@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { orderItems, orders, refunds, stock, stores } from '../db/schema.js';
-import type { StockBody, SyncBody } from './payload.js';
+import { carts, orderItems, orders, refunds, stock, stores } from '../db/schema.js';
+import type { CartsBody, StockBody, SyncBody } from './payload.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const amount = (n: number) => String(n);
@@ -29,7 +29,18 @@ export class SyncService {
       if (!body.store.piiEnabled) {
         await tx.update(orders).set({ customer: null })
           .where(and(eq(orders.storeId, storeId), sql`${orders.customer} is not null`));
+        await tx.delete(carts).where(eq(carts.storeId, storeId));
       }
+    });
+  }
+
+  /** All the unfinished carts as they are now. */
+  async applyCarts(storeId: string, body: CartsBody): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.update(stores).set({ cartsAt: new Date(), anonymousCarts: body.anonymous }).where(eq(stores.id, storeId));
+      await tx.delete(carts).where(eq(carts.storeId, storeId));
+      const rows = [...new Map(body.carts.map((c) => [c.key, { ...c, storeId, total: amount(c.total) }])).values()];
+      if (rows.length) await tx.insert(carts).values(rows);
     });
   }
 

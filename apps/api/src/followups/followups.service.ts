@@ -14,6 +14,9 @@ const SETTLING = 30 * 60_000;
 /** How far back a paid order is still looked for; older ones are only counted. */
 const DELAYED_WITHIN = 90;
 const UNFINISHED = ['failed', 'cancelled', 'pending'];
+/** A cart left alone this long is taken to be abandoned, and after this many days to be past calling about. */
+const ABANDONED_AFTER = 3_600_000;
+const ABANDONED_WITHIN = 7;
 
 export interface Followup {
   store: string; storeName: string; person: string; name: string; mobile: string;
@@ -87,6 +90,57 @@ export class FollowupService {
     }
     rows.sort((a, b) => a.at.localeCompare(b.at));
     return { days, within: DELAYED_WITHIN, older, unused, rows };
+  }
+
+  /** Carts left behind by people who then placed no order at all; an unfinished one is in `list`. */
+  async carts(stores: (ReportStore & { cartsAt?: Date | null; anonymousCarts?: number; piiEnabled?: boolean })[], amounts: boolean, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
+    const since = new Date(clock.getTime() - ABANDONED_WITHIN * 86_400_000).toISOString();
+    const until = new Date(clock.getTime() - ABANDONED_AFTER).toISOString();
+    const rows: {
+      store: string; storeName: string; person: string; name: string; mobile: string; at: string;
+      items: { name: string; quantity: number }[]; money?: Money; followed?: { at: string; by: string; note: string };
+    }[] = [];
+    for (const store of stores) {
+      const { shown } = units(store, unitOfAll);
+      const factor = store.currency === shown ? 1 : store.currency === 'IRT' ? 10 : 0.1;
+      const found = (await this.db.execute<{ at: string; name: string; phone: string; total: string; items: { name: string; quantity: number }[] }>(sql`
+        select at, name, phone, total, items from carts
+        where store_id = ${store.id} and at >= ${since} and at <= ${until} order by at desc`)).rows;
+      const ordered = new Map<string, number>();
+      for (const o of (await this.db.execute<{ mobile: string; at: string }>(sql`
+        select customer->>'mobile' as mobile, max(created_at) as at from orders
+        where store_id = ${store.id} and not deleted and customer is not null and created_at >= ${since} group by 1`)).rows) {
+        const digits = phoneDigits(o.mobile ?? '');
+        ordered.set(digits, Math.max(ordered.get(digits) ?? 0, +new Date(o.at)));
+      }
+      const marks = new Map((await this.db.execute<{ person: string; at: string; note: string; by: string }>(sql`
+        select f.person, f.at, f.note, coalesce(u.name, '') as by from followups f left join users u on u.id = f.user_id
+        where f.store_id = ${store.id} and f.at >= ${since}`)).rows.map((m) => [m.person, m]));
+      const seen = new Set<string>();
+      for (const cart of found) {
+        const person = phoneDigits(cart.phone);
+        const at = new Date(cart.at);
+        // One person may have carts on two devices; the latest is what they were after.
+        if (person.length < 7 || seen.has(person)) continue;
+        seen.add(person);
+        if ((ordered.get(person) ?? 0) >= +at) continue;
+        const mark = marks.get(person);
+        rows.push({
+          store: store.id, storeName: store.name ?? '', person, name: cart.name, mobile: cart.phone, at: at.toISOString(),
+          items: cart.items, money: amounts ? { amount: Number(cart.total) * factor, currency: shown } : undefined,
+          followed: mark && new Date(mark.at) >= at ? { at: new Date(mark.at).toISOString(), by: mark.by, note: mark.note } : undefined,
+        });
+      }
+    }
+    rows.sort((a, b) => b.at.localeCompare(a.at));
+    return {
+      within: ABANDONED_WITHIN,
+      /** Stores whose plugin has never told of carts, or does not send who their owners are. */
+      silent: stores.filter((s) => !s.cartsAt).map((s) => s.name ?? ''),
+      unnamed: stores.filter((s) => s.cartsAt && !s.piiEnabled).map((s) => s.name ?? ''),
+      anonymous: stores.reduce((n, s) => n + (s.anonymousCarts ?? 0), 0),
+      rows,
+    };
   }
 
   async list(stores: ReportStore[], days: number, amounts: boolean, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {

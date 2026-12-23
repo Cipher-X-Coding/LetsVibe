@@ -60,6 +60,16 @@ export const stockBody = z.object({
 });
 export type StockBody = z.output<typeof stockBody>;
 
+export const cartsBody = z.object({
+  /** Carts with something in them but no phone number; only their count is told. */
+  anonymous: id.max(10_000_000),
+  carts: z.array(z.object({
+    key: text(100).min(1), at: date, name: text(300), phone: text(60).min(1), total: amount,
+    items: z.array(z.object({ name: text(500), quantity: amount })).max(100),
+  })).max(500),
+});
+export type CartsBody = z.output<typeof cartsBody>;
+
 export const syncBody = z.object({
   store: storeInfo,
   snapshotAt: id,

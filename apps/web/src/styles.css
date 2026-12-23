@@ -547,6 +547,8 @@ div.search-row:hover { background: none; }
 .options.menu > a { white-space: normal; }
 @media (max-width: 860px) {
   .pills[aria-label="وضعیت موجودی"] { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .pills[aria-label="بخش‌های مشتریان"] { width: 100%; justify-content: space-between; }
+  .pills[aria-label="بخش‌های مشتریان"] button { padding-inline: .45rem; font-size: .84rem; }
 }
 /* A laptop's height: the whole side menu, down to the theme switch, without scrolling. */
 @media (max-height: 820px) {

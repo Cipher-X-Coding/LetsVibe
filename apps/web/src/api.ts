@@ -112,6 +112,19 @@ export interface FirstProducts extends Money {
   days: number; fewest: number; customers: number; rate: number;
   products: { key: string; name: string; customers: number; returned: number; rate: number; medianDays: number | null; salesPerCustomer?: number }[];
 }
+export interface Troubled extends Money {
+  withoutDetails: number;
+  people: { key: string; name: string; mobile: string; email: string; returned: number; cancelled: number; kept: number; last: string; refunded?: number }[];
+}
+
+export interface Carts {
+  within: number; silent: string[]; unnamed: string[]; anonymous: number;
+  rows: {
+    store: string; storeName: string; person: string; name: string; mobile: string; at: string;
+    items: { name: string; quantity: number }[]; money?: Amount; followed?: { at: string; by: string; note: string };
+  }[];
+}
+
 export interface Slipping extends Money {
   withoutDetails: number;
   people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales?: number }[];

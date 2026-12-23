@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ravand (روند)
  * Description: ارسال سفارش‌های ووکامرس به داشبورد گزارش و تحلیل فروش «روند».
- * Version: 0.8.0
+ * Version: 0.9.0
  * Requires at least: 7.0
  * Requires PHP: 8.1
  * Requires Plugins: woocommerce
@@ -18,6 +18,7 @@ require __DIR__ . '/includes/class-ravand-queue.php';
 require __DIR__ . '/includes/class-ravand-serializer.php';
 require __DIR__ . '/includes/class-ravand-sync.php';
 require __DIR__ . '/includes/class-ravand-stock.php';
+require __DIR__ . '/includes/class-ravand-cart.php';
 require __DIR__ . '/includes/class-ravand-admin.php';
 
 add_action('before_woocommerce_init', static function () {
@@ -39,5 +40,6 @@ add_action('plugins_loaded', static function () {
     }
     Ravand_Sync::register();
     Ravand_Stock::register();
+    Ravand_Cart::register();
     Ravand_Admin::register();
 });

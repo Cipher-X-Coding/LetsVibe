@@ -677,10 +677,33 @@ describe('slipping customers and first products', () => {
     const people = new CustomerService(server.db, report);
     const late = await people.slipping([store], query(), NOW);
     assert.deepEqual(late.people.map((p) => [p.name, p.every, p.purchases, p.items, p.sales]), [['late', 10, 3, ['کالا 2'], 300]]);
+    // The slow one is past their usual day but not late yet; the late one is no longer merely due.
+    assert.deepEqual((await people.slipping([store], query(), NOW, undefined, undefined, 'due')).people.map((p) => [p.name, p.every, p.ago]), [['slow', 100, 119]]);
+    const soon = await people.slipping([store], query(), new Date('2026-09-02T12:00:00+03:30'), undefined, undefined, 'due');
+    assert.deepEqual(soon.people.map((p) => [p.name, p.every, p.ago]), [['late', 10, 12]]);
     const first = await people.firstProducts([store], query(), NOW);
     // late came back in 10 days; slow only after 100.
     assert.deepEqual([first.customers, first.rate], [6, 16.7]);
     assert.deepEqual(first.products.map((p) => [p.name, p.customers, p.returned, p.medianDays]), [['کالا 1', 6, 1, 10]]);
+  });
+});
+
+describe('troubled customers', () => {
+  it('counts returns and real cancellations, not a retry or a failed payment', async () => {
+    const store = await newStore('https://trouble.example');
+    const day = (date: string) => `${date}T10:00:00+03:30`;
+    const sale = (id: number, buyer: string, date: string, extra: Partial<Fake> = {}): Fake =>
+      ({ id, buyer, paid: day(date), lines: [{ product: 1, name: 'کالا', total: 100, quantity: 1 }], ...extra });
+    await load(store, [
+      sale(1, 'often', '2026-08-01', { status: 'refunded' }), sale(2, 'often', '2026-09-01', { status: 'cancelled' }),
+      sale(3, 'often', '2026-10-01'),
+      // Cancelled and bought the same day, and failures: neither is trouble.
+      sale(4, 'retry', '2026-08-01', { status: 'cancelled' }), sale(5, 'retry', '2026-08-01'),
+      sale(6, 'retry', '2026-09-01', { status: 'failed' }), sale(7, 'retry', '2026-10-01', { status: 'failed' }),
+    ]);
+    const { report } = services();
+    const found = await new CustomerService(server.db, report).troubled([store], query(), NOW);
+    assert.deepEqual(found.people.map((p) => [p.name, p.returned, p.cancelled, p.kept]), [['often', 1, 1, 1]]);
   });
 });
 

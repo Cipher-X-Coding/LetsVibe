@@ -154,6 +154,23 @@ try {
   assert.deepEqual(await stocked(simple), []);
   step('stock arrives, and what is gone is removed');
 
+  // A signed-in customer leaves something in the cart.
+  const shopper = Number(php(`
+    $u = wp_create_user("09350000000", "password-123", "s${Date.now()}@example.com");
+    update_user_meta($u, "billing_phone", "09350000000"); echo $u;`));
+  // The user is given to wp-cli so that the session is theirs from the start, as on the site.
+  wp(`--user=${shopper}`, 'eval', `
+    wc_load_cart();
+    $p = new WC_Product_Simple(); $p->set_name("سبد رهاشده"); $p->set_regular_price("40000"); $p->save();
+    WC()->cart->add_to_cart($p->get_id(), 3); WC()->cart->calculate_totals(); WC()->cart->set_session(); WC()->session->save_data();`);
+  php('Ravand_Cart::send();');
+  const cart = await one('select * from carts');
+  assert.ok(cart, 'the cart arrived');
+  assert.equal(cart.phone, '09350000000');
+  assert.equal(Number(cart.total), 120000);
+  assert.deepEqual(cart.items, [{ name: 'سبد رهاشده', quantity: 3 }]);
+  step('an unfinished cart arrives with its owner');
+
   await stopApi();
   const third = create('processing');
   flush();
@@ -167,6 +184,9 @@ try {
   php('update_option("ravand_settings", ["pii" => false]); Ravand_Sync::set_state(["notify" => true]);');
   flush();
   assert.equal((await one('select count(*)::int n from orders where customer is not null')).n, 0);
+  assert.equal((await one('select count(*)::int n from carts')).n, 0);
+  php('Ravand_Cart::send();');
+  assert.equal((await one('select count(*)::int n from carts')).n, 0);
   step('turning customer details off erases them');
 
   const page = php('wp_set_current_user(1); Ravand_Admin::render();');

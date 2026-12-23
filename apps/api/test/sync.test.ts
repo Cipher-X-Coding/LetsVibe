@@ -34,14 +34,15 @@ async function connect(url = 'https://Shop.example.com/') {
   return { code: body.code as string, status: res.status, ...(await res.json() as { storeId: string; secret: string }) };
 }
 
-async function signed(store: { storeId: string; secret: string }, body: unknown, options: { time?: number; tamper?: boolean } = {}) {
+async function signed(store: { storeId: string; secret: string }, body: unknown, options: { time?: number; tamper?: boolean; path?: string } = {}) {
   const raw = JSON.stringify(body);
   const time = String(options.time ?? Math.floor(Date.now() / 1000));
-  const res = await fetch(`${base}/api/plugin/sync`, {
+  const path = options.path ?? '/api/plugin/sync';
+  const res = await fetch(`${base}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json', 'x-ravand-store': store.storeId, 'x-ravand-time': time,
-      'x-ravand-signature': signature(store.secret, time, '/api/plugin/sync', raw),
+      'x-ravand-signature': signature(store.secret, time, path, raw),
     },
     body: options.tamper ? raw.replace('"pending":0', '"pending":1') : raw,
   });
@@ -158,5 +159,18 @@ describe('sync', () => {
     assert.equal((await call('DELETE', path, { confirmName: info.name })).status, 200);
     assert.equal((await server.db.select().from(orders)).length, 0);
     assert.equal((await server.db.select().from(orderItems)).length, 0);
+  });
+
+  it('keeps the carts as last told, and drops them when details are turned off', async () => {
+    const store = await connect('https://carts.example.com');
+    const cart = { key: 'k1', at: new Date().toISOString(), name: 'سارا', phone: '09120000001', total: 500, items: [{ name: 'کالا', quantity: 2 }] };
+    const send = (carts: unknown[]) => signed(store, { anonymous: 3, carts }, { path: '/api/plugin/carts' });
+    const count = async () => Number((await server.db.$client.query('select count(*) from carts where store_id = $1', [store.storeId])).rows[0].count);
+    assert.equal(await send([cart, { ...cart, key: 'k2' }]), 200);
+    assert.equal(await count(), 2);
+    assert.equal(await send([cart]), 200);
+    assert.equal(await count(), 1);
+    assert.equal(await signed(store, batch(1, [], [], { ...info, piiEnabled: false })), 200);
+    assert.equal(await count(), 0);
   });
 });

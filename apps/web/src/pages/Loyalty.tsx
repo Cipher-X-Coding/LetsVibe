@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { api, currencyName, type FirstProducts, type Slipping, type Workspace } from '../api';
+import { api, currencyName, type FirstProducts, type Slipping, type Troubled, type Workspace } from '../api';
 import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
 import { amountIn, number, useLive } from '../Filters';
@@ -10,9 +10,24 @@ const PAGE = 30;
 const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
 interface Props { workspace: Workspace; path: string; query: string }
 
-/** Regular customers who are late, with what is needed to call them. */
-export function SlippingList({ workspace, path, query }: Props) {
-  const load = useCallback(() => api<Slipping>(`${path}/customers/slipping?${query}`), [path, query]);
+const LATE = {
+  slipping: {
+    title: 'مشتریان همیشگی که مدتی است نیامده‌اند',
+    help: 'مشتریانی که دست‌کم دو بار خریده‌اند و حالا بیش از دو برابرِ فاصلهٔ معمولشان (و دست‌کم ۴۵ روز) است که نیامده‌اند، تا یک سال. پرخریدترها بالاترند.',
+  },
+  due: {
+    title: 'مشتریانی که وقت خرید بعدی‌شان رسیده',
+    help: 'مشتریانی که دست‌کم دو بار خریده‌اند و از فاصلهٔ معمولشان یک هفته مانده یا گذشته است، ولی هنوز آن‌قدر دیر نکرده‌اند که «رو به رفتن» باشند. این تخمین است، مخصوصاً برای کسی که فقط دو بار خریده. پرخریدترها بالاترند.',
+  },
+};
+
+/** When the usual time to buy again is, seen from today. */
+const whenDue = (every: number, ago: number) => (ago === every ? 'موعدش امروز است'
+  : ago < every ? `${number(every - ago)} روز تا موعد` : `${number(ago - every)} روز از موعد گذشته`);
+
+/** Regular customers who are late or due, with what is needed to call them. */
+export function SlippingList({ workspace, path, query, kind = 'slipping' }: Props & { kind?: keyof typeof LATE }) {
+  const load = useCallback(() => api<Slipping>(`${path}/customers/slipping?${query}&kind=${kind}`), [path, query, kind]);
   const { data, error } = useLive(load);
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -26,7 +41,7 @@ export function SlippingList({ workspace, path, query }: Props) {
   return (
     <>
       <Status error={error || failed} loading={false} />
-      <div className="lead"><p className="muted">مشتریان همیشگی که مدتی است نیامده‌اند</p><Help><p>مشتریانی که دست‌کم دو بار خریده‌اند و حالا بیش از دو برابرِ فاصلهٔ معمولشان (و دست‌کم ۴۵ روز) است که نیامده‌اند، تا یک سال. پرخریدترها بالاترند.</p></Help></div>
+      <div className="lead"><p className="muted">{LATE[kind].title}</p><Help><p>{LATE[kind].help}</p></Help></div>
       {data.withoutDetails > 0 && (
         <p className="muted">{number(data.withoutDetails)} مشتری دیگر هم این وضع را دارند، ولی نام و شماره‌شان به روند نرسیده است (ارسال مشخصات مشتری در تنظیمات افزونه).</p>
       )}
@@ -36,7 +51,7 @@ export function SlippingList({ workspace, path, query }: Props) {
             <div className="row">
               <b>{number(data.people.length)} نفر</b>
               {workspace.role === 'owner' && (
-                <button type="button" onClick={() => { setFailed(''); download(`${path}/customers/slipping/export?${query}`).catch((e: Error) => setFailed(e.message)); }}>
+                <button type="button" onClick={() => { setFailed(''); download(`${path}/customers/slipping/export?${query}&kind=${kind}`).catch((e: Error) => setFailed(e.message)); }}>
                   خروجی اکسل
                 </button>
               )}
@@ -50,7 +65,7 @@ export function SlippingList({ workspace, path, query }: Props) {
                     <span><bdi>{p.name || 'بدون نام'}</bdi></span>
                     {p.sales !== undefined && <b>{amount(p.sales)} {currencyName(data.shownCurrency)}</b>}
                   </div>
-                  <div className="meta"><span className="muted">{number(p.purchases)} بار خرید، معمولاً هر {number(p.every)} روز · <span className="nowrap">{number(p.ago)} روز است نیامده</span></span></div>
+                  <div className="meta"><span className="muted">{number(p.purchases)} بار خرید، معمولاً هر {number(p.every)} روز · <span className="nowrap">{kind === 'due' ? whenDue(p.every, p.ago) : `${number(p.ago)} روز است نیامده`}</span></span></div>
                   <div className="meta"><span className="muted">آخرین خرید {jalaliText(p.last)}{p.items.length > 0 && <>: <bdi>{p.items.join('، ')}</bdi></>}</span></div>
                   {p.mobile && (
                     <div className="follow-actions">
@@ -62,6 +77,45 @@ export function SlippingList({ workspace, path, query }: Props) {
             </ul>
             {listed.length === 0 && <p className="muted">کسی با این مشخصات پیدا نشد.</p>}
             {listed.length > limit && <button type="button" className="link" onClick={() => setLimit(limit + PAGE)}>نمایش بیشتر ({number(listed.length - limit)} نفر دیگر)</button>}
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Customers who often send goods back or cancel. */
+export function TroubledList({ path, query }: Omit<Props, 'workspace'>) {
+  const load = useCallback(() => api<Troubled>(`${path}/customers/troubled?${query}`), [path, query]);
+  const { data, error } = useLive(load);
+  const [limit, setLimit] = useState(PAGE);
+  if (!data) return <Status error={error} loading />;
+  const amount = amountIn(data.currency);
+  return (
+    <>
+      <Status error={error} loading={false} />
+      <div className="lead"><p className="muted">کسانی که زیاد مرجوع یا لغو می‌کنند</p><Help><p>در یک سال اخیر دست‌کم دو سفارش مرجوعی یا لغوشده دارند، و این‌ها دست‌کم یک‌سومِ سفارش‌هایشان است. لغوی که تا یک روز بعد یا قبلش خرید موفق دارد و پرداخت ناموفق حساب نمی‌شود. بعضی لغوها خودکار و به‌خاطر پرداخت‌نشدن است؛ پیش از تصمیم، سفارش‌ها را نگاه کنید.</p></Help></div>
+      {data.withoutDetails > 0 && <p className="muted">{number(data.withoutDetails)} نفر دیگر هم این وضع را دارند، ولی نام و شماره‌شان به روند نرسیده است.</p>}
+      <div className="card">
+        {data.people.length === 0 ? <p className="muted">کسی با این وضع نیست.</p> : (
+          <>
+            <b>{number(data.people.length)} نفر</b>
+            <ul className="rows">
+              {data.people.slice(0, limit).map((p) => (
+                <li key={p.key}>
+                  <div className="top">
+                    <span><bdi>{p.name || 'بدون نام'}</bdi></span>
+                    <b>{[p.returned > 0 && `${number(p.returned)} مرجوعی`, p.cancelled > 0 && `${number(p.cancelled)} لغو`].filter(Boolean).join('، ')}</b>
+                  </div>
+                  <div className="meta">
+                    <span className="muted">{number(p.kept)} خرید بدون مشکل · آخرین مورد {jalaliText(p.last)}</span>
+                    {!!p.refunded && <span className="muted nowrap">برگشتی {amount(p.refunded)} {currencyName(data.shownCurrency)}</span>}
+                  </div>
+                  {p.mobile && <div className="follow-actions"><a className="button" dir="ltr" href={`tel:${p.mobile}`}>{p.mobile}</a></div>}
+                </li>
+              ))}
+            </ul>
+            {data.people.length > limit && <button type="button" className="link" onClick={() => setLimit(limit + PAGE)}>نمایش بیشتر ({number(data.people.length - limit)} نفر دیگر)</button>}
           </>
         )}
       </div>
