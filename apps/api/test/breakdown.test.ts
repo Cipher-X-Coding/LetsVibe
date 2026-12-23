@@ -3,6 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { stores, users, workspaces } from '../src/db/schema.js';
+import { AlertService } from '../src/reports/alerts.service.js';
 import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
 import { CustomerService } from '../src/reports/customers.service.js';
 import { OrderInsightService } from '../src/reports/orders.service.js';
@@ -670,5 +671,37 @@ describe('slipping customers and first products', () => {
     // late came back in 10 days; slow only after 100.
     assert.deepEqual([first.customers, first.rate], [6, 16.7]);
     assert.deepEqual(first.products.map((p) => [p.name, p.customers, p.returned, p.medianDays]), [['کالا 1', 6, 1, 10]]);
+  });
+});
+
+describe('alerts', () => {
+  const NOON = new Date('2026-12-23T12:00:00+03:30');
+  const make = () => {
+    const { report } = services();
+    return new AlertService(server.db, report, new StockService(server.db));
+  };
+
+  it('warns about a quiet day, a failing gateway and silence, and says nothing of a usual day', async () => {
+    const store = await newStore('https://alerts.example');
+    const orders: Fake[] = [];
+    let id = 0;
+    const add = (when: Date, extra: Partial<Fake> = {}) =>
+      orders.push({ id: ++id, buyer: `b${id}`, paid: when.toISOString(), lines: [{ product: 1, name: 'کالا', total: 100, quantity: 1 }], ...extra });
+    // Six orders every morning for ten weeks, up to the day before yesterday.
+    for (let back = 70; back >= 2; back--) {
+      for (let i = 0; i < 6; i++) add(new Date(NOON.getTime() - back * 86_400_000 - 3 * 3_600_000 - i), { payment: 'درگاه' });
+    }
+    // Yesterday was usual, this morning has nothing but failures.
+    for (let i = 0; i < 6; i++) add(new Date(NOON.getTime() - 86_400_000 - 3 * 3_600_000 - i), { payment: 'درگاه' });
+    for (let i = 0; i < 12; i++) add(new Date(NOON.getTime() - 3_600_000 - i), { payment: 'درگاه', status: 'failed' });
+    await load(store, orders);
+    const found = await make().alerts([store], true, NOON);
+    assert.deepEqual(found.alerts.map((a) => [a.key.slice(a.key.indexOf(':') + 1), a.level]), [['today', 'bad'], ['gateway:درگاه', 'bad']]);
+    // Gateways belong to the breakdown section.
+    assert.equal((await make().alerts([store], false, NOON)).alerts.length, 1);
+    const silent = { ...store, secret: 'x', stockAt: new Date(NOON.getTime() - 10 * 3_600_000), lastSyncAt: null };
+    assert.deepEqual((await make().alerts([silent], true, NOON)).alerts.map((a) => a.title), ['داده از سایت نمی‌رسد']);
+    // At eight in the morning nothing is expected yet.
+    assert.deepEqual((await make().alerts([store], false, new Date('2026-12-23T08:00:00+03:30'))).alerts, []);
   });
 });

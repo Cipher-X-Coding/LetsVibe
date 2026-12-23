@@ -10,6 +10,7 @@ import { occasions, stores, workspaces } from '../db/schema.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
+import { AlertService } from './alerts.service.js';
 import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from './breakdown.service.js';
 import { CustomerService, SEGMENTS } from './customers.service.js';
 import { ExportService, jalaliDate } from './export.service.js';
@@ -89,8 +90,16 @@ export class ReportsController {
     @Inject(TimeService) private readonly time: TimeService,
     @Inject(ProfitService) private readonly profits: ProfitService,
     @Inject(StockService) private readonly stocks: StockService,
+    @Inject(AlertService) private readonly watch: AlertService,
     @Inject(ExportService) private readonly exports: ExportService,
   ) {}
+
+  /** What is unlike usual, shown on the dashboard. */
+  @Get('stores/:sid/alerts')
+  async alerts(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
+    const { list, viewer } = await this.scope(wid, sid, user, 'overview');
+    return this.watch.alerts(list, viewer.sections.includes('breakdown'));
+  }
 
   @Get('stores/:sid/report')
   async report(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
