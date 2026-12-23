@@ -605,3 +605,24 @@ button.figure-exact { display: inline; padding: 0; margin: 0; border: 0; backgro
 }
 
 .thumb { display: inline-block; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 8px; object-fit: cover; background: var(--bg); vertical-align: middle; margin-inline-end: .6rem; }
+
+/* Hiding amounts: the buttons, and the typed prices of the calculator. */
+.topbar .privacy { flex: none; display: flex; border: 0; margin: 0; padding: .4rem; color: var(--muted); }
+.topbar .privacy span { display: none; }
+.topbar .privacy[aria-pressed=true] { color: var(--accent); background: var(--soft); }
+:root[data-private] .fee.money input { -webkit-text-security: disc; }
+
+/* How old the figures are. */
+.freshness { display: flex; align-items: center; gap: .45rem; margin: -.5rem 0 .75rem; font-size: .8rem; color: var(--muted); }
+.freshness i { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: #16a34a; }
+.freshness.stale { color: var(--danger); }
+.freshness.stale i { background: var(--danger); }
+
+/* Pulling a page down to fetch again; the browser's own pull would reload the whole app. */
+html { overscroll-behavior-y: contain; }
+.pull { position: fixed; z-index: 40; top: 0; left: calc(50% - 20px); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--lift); color: var(--muted); translate: 0 calc(var(--pulled) - 40px); pointer-events: none; }
+.pull .icon { rotate: var(--turn); }
+.pull.ready, .pull.busy { color: var(--accent); }
+.pull.busy .icon { animation: turning .7s linear infinite; }
+@keyframes turning { from { rotate: 0deg; } to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .pull.busy .icon { animation: none; } }

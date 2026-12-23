@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api, currencyName, type Delayed } from '../api';
+import { secret } from '../privacy';
 import { number, useLive } from '../Filters';
 import { Select, Status, Help } from '../ui';
 
@@ -38,7 +39,7 @@ export function DelayedList({ path, all }: { path: string; all: boolean }) {
                       </div>
                       <div className="meta">
                         <span className="muted">سفارش <bdi>{o.number}</bdi> · {date(o.at)}{o.city && ` · ${o.city}`}{o.shipping && ` · ${o.shipping}`}</span>
-                        {o.money && <span className="muted nowrap">{number(o.money.amount, 0)} {currencyName(o.money.currency)}</span>}
+                        {o.money && <span className="muted nowrap">{secret(number(o.money.amount, 0))} {currencyName(o.money.currency)}</span>}
                       </div>
                       <div className="meta"><span className="muted">{o.items.map((i) => `${i.name} × ${number(i.quantity)}`).join('، ')}</span></div>
                       {o.mobile && <div className="follow-actions"><a className="button" dir="ltr" href={`tel:${o.mobile}`}>{o.mobile}</a></div>}

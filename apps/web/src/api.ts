@@ -39,7 +39,7 @@ export interface Me {
 }
 export interface Store {
   id: string; name: string; url: string; currency: string; connected: boolean; piiEnabled: boolean;
-  pending: number; importTotal: number; importDone: number; lastSyncAt: string | null; orderCount: number;
+  pending: number; importTotal: number; importDone: number; lastSyncAt: string | null; stockAt: string | null; orderCount: number;
 }
 
 export const currencyName = (code: string) => ({ IRT: 'تومان', IRR: 'ریال' })[code] ?? code;

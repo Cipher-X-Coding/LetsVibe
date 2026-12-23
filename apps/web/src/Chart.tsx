@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { secret } from './privacy';
 import { useNarrow } from './ui';
 
 export interface Point {
@@ -21,7 +22,9 @@ function ticks(min: number, max: number): number[] {
 }
 
 /** A column for every step of time, the compared one behind it. Time runs from right to left, like the rest of the page. */
-export function Chart({ points, format }: { points: Point[]; format: (v: number) => string }) {
+export function Chart({ points, format, money }: { points: Point[]; format: (v: number) => string; money?: boolean }) {
+  // A chart of money keeps its shape when amounts are hidden, and loses its numbers.
+  const figure = (v: number) => (money ? secret(compact(v)) : compact(v));
   const [active, setActive] = useState<number>();
   const narrow = useNarrow();
   const values = points.flatMap((p) => [p.value, p.previous ?? 0]);
@@ -48,7 +51,7 @@ export function Chart({ points, format }: { points: Point[]; format: (v: number)
   return (
     <figure className={points.length > 45 ? 'chart dense' : 'chart'}>
       <div className="y-axis" aria-hidden="true">
-        {scale.map((v) => <span key={v} style={{ top: `${down(v) * 100}%` }}>{compact(v)}</span>)}
+        {scale.map((v) => <span key={v} style={{ top: `${down(v) * 100}%` }}>{figure(v)}</span>)}
       </div>
       <div className="plot">
         {scale.map((v) => <i key={v} className="grid" style={{ top: `${down(v) * 100}%` }} />)}
@@ -58,7 +61,7 @@ export function Chart({ points, format }: { points: Point[]; format: (v: number)
             <div className={i === active ? 'slot on' : 'slot'} key={i}>
               {p.previous !== undefined && <i className="bar previous" style={column(p.previous)} />}
               <i className={p.value < 0 ? 'bar current loss' : 'bar current'} style={column(p.value)}>
-                {valued && p.value !== 0 && <span>{narrow ? compact(p.value).split(/\s/)[0] : compact(p.value)}</span>}
+                {valued && p.value !== 0 && <span>{narrow ? figure(p.value).split(/\s/)[0] : figure(p.value)}</span>}
               </i>
             </div>
           ))}

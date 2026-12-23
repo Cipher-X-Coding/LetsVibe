@@ -4,11 +4,12 @@ import { Fragment, useCallback, useState } from 'react';
 import { api, currencyName, ORDER_STATUSES, type Amount, type Followup, type Followups, type Workspace } from '../api';
 import { download } from '../Export';
 import { number, StorePage, useLive } from '../Filters';
+import { secret } from '../privacy';
 import { Glide, Select, Status, Help } from '../ui';
 
 const DAYS = [[7, '۷ روز اخیر'], [30, '۳۰ روز اخیر'], [90, '۹۰ روز اخیر']] as const;
 const PAGE = 30;
-const money = (m: Amount) => `${number(m.amount, ['IRT', 'IRR'].includes(m.currency) ? 0 : 2)} ${currencyName(m.currency)}`;
+const money = (m: Amount) => `${secret(number(m.amount, ['IRT', 'IRR'].includes(m.currency) ? 0 : 2))} ${currencyName(m.currency)}`;
 const day = (iso: string) => new Date(iso).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });
 
 function Person({ row, base, all, done }: { row: Followup; base: string; all: boolean; done: () => Promise<void> }) {

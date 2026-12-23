@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
 import { number, StorePage, useLive } from '../Filters';
+import { secret } from '../privacy';
 import { same } from '../Search';
 import { Select, Status } from '../ui';
 
@@ -42,7 +43,8 @@ function View({ path }: { path: string }) {
   const matches = search.trim() ? choices.filter((c) => words.every((w) => same(c.name).includes(w))) : choices;
   const money = data ? currencyName(data.shownCurrency) : '';
   const decimals = data && ['IRT', 'IRR'].includes(data.shownCurrency) ? 0 : 2;
-  const amount = (v: number) => number(v, decimals);
+  const exact = (v: number) => number(v, decimals);
+  const amount = (v: number) => secret(exact(v));
 
   /** Fills the fields from what was really paid and what it cost, over the pieces whose cost is known. */
   const pick = ({ key, figures: f }: Choice) => {
@@ -51,7 +53,7 @@ function View({ path }: { path: string }) {
     setSearch('');
     setValues((v) => ({
       ...v,
-      price: amount(f.costedSales / units), cost: amount(f.cost / units),
+      price: exact(f.costedSales / units), cost: exact(f.cost / units),
       fee: number(f.costedSales ? (f.fee / f.costedSales) * 100 : 0, 2), units: number(units, 0),
     }));
   };
@@ -67,7 +69,7 @@ function View({ path }: { path: string }) {
   const limit = ready ? (1 - cost / (price * (1 - fee / 100))) * 100 : 0;
   const needed = (times: number) => Math.ceil(units * times - 1e-9);
   const field = (key: keyof Values, label: string, unit: string) => (
-    <label className="fee">
+    <label className={key === 'price' || key === 'cost' ? 'fee money' : 'fee'}>
       <span>{label}</span>
       <span>
         <input inputMode="decimal" dir="ltr" value={values[key]} maxLength={16}
