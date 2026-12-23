@@ -482,3 +482,6 @@ dialog.split ul { margin-block: .5rem 1rem; }
 .cohorts td span { display: block; min-width: 3.2rem; text-align: center; border-radius: 6px; padding: .1rem .3rem; background: color-mix(in srgb, var(--primary) var(--heat, 0%), transparent); }
 .nowrap { white-space: nowrap; }
 .picker { margin-block-end: 12px; }
+.fee { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.fee > span:last-child { display: flex; align-items: center; gap: 6px; }
+.fee input { width: 6rem; }

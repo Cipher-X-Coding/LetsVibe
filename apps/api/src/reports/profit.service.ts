@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { isoDay } from './jalali.js';
-import { gatewayGroups, matching } from './breakdown.service.js';
+import { gatewayFees, gatewayGroups, matching, normalize } from './breakdown.service.js';
 import type { Range } from './periods.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
 
@@ -12,14 +12,18 @@ interface Sum {
   /** The part of the sales whose cost is known, the only part profit can be told of. */
   costedSales: number; cost: number;
   unknownQuantity: number; estimatedSales: number; zeroQuantity: number;
+  /** The gateway fee that falls on the costed sales. */
+  fee: number;
 }
-const empty = (): Sum => ({ quantity: 0, sales: 0, costedSales: 0, cost: 0, unknownQuantity: 0, estimatedSales: 0, zeroQuantity: 0 });
+const empty = (): Sum => ({ quantity: 0, sales: 0, costedSales: 0, cost: 0, unknownQuantity: 0, estimatedSales: 0, zeroQuantity: 0, fee: 0 });
 const FIELDS = Object.keys(empty()) as (keyof Sum)[];
 const addTo = (into: Sum, from: Sum) => { for (const f of FIELDS) into[f] += from[f]; };
 
 interface Item extends Sum { name: string }
 interface Product extends Item { key: string; variations: Map<string, Item> }
 interface Totals { total: Sum; bare: number }
+/** One gateway: its figures, every fee it took, and the percent (null when stores differ). */
+interface Gateway extends Totals { name: string; feeAll: number; percent: number | null }
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 
@@ -27,7 +31,8 @@ const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part /
  * Gross profit of the goods sold in a range: what the lines brought in (after discounts, without tax,
  * shipping or fees) less what they cost. What came back is taken off the line it was sold on, whenever it
  * came back. A line without a known cost is left out of profit and counted apart, never taken as free.
- * Each order belongs to the owner's group of the gateway it was paid through, as in the other reports.
+ * Gateway fees are a percent of what each order was paid (less refunds), spread over its lines, so profit
+ * is after the fee. Each order belongs to the owner's group of the gateway it was paid through, as in the other reports.
  */
 @Injectable()
 export class ProfitService {
@@ -46,13 +51,27 @@ export class ProfitService {
       const total = empty();
       const products = new Map<string, Product>();
       let bare = 0;
+      let feeAll = 0;
+      const gateways = new Map<string, Gateway>();
       /** Of every group, whichever one is picked. */
       const groups = new Map<string, Totals>();
       const inGroup = (key: string) => groups.get(key) ?? groups.set(key, { total: empty(), bare: 0 }).get(key)!;
       for (const s of scope.stores) {
         const { sold, rial } = this.reports.counted(s.store, s.tz, s[pick], scope.currency);
         const groupOf = gatewayGroups(s.store);
-        const [lines, amounts] = await Promise.all([
+        const feeOf = gatewayFees(s.store);
+        const gatewayOf = (method: string) => {
+          const name = normalize(method) || 'نامشخص';
+          const key = matching(name);
+          let found = gateways.get(key);
+          if (!found) gateways.set(key, (found = { name, total: empty(), bare: 0, feeAll: 0, percent: feeOf(method) }));
+          else if (found.percent !== feeOf(method)) found.percent = null;
+          return found;
+        };
+        // What the gateway was left holding of each order: everything paid, shipping and tax too, less refunds.
+        const held = sql`case when o.status = 'refunded' then 0 else greatest(0, o.total
+          - coalesce((select sum(f.total) from refunds f where f.store_id = o.store_id and f.order_id = o.order_id), 0)) end * ${rial}`;
+        const [lines, amounts, paid] = await Promise.all([
           // Refunded lines name a product and variation, not an order line, so both sides are summed to that first.
           this.db.execute<Record<string, string>>(sql`
             with lines as (
@@ -78,13 +97,20 @@ export class ProfitService {
                 case when l.status = 'refunded' or l.sales <= 0 then 0
                   else greatest(0, 1 - coalesce(b.total * l.factor, 0) / l.sales) end as money
               from lines l
-              left join back b on b.order_id = l.order_id and b.product_id = l.product_id and b.variation_id = l.variation_id)
-            select method, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
+              left join back b on b.order_id = l.order_id and b.product_id = l.product_id and b.variation_id = l.variation_id),
+            held as (
+              select o.order_id, ${held} as amount from orders o where ${sold}),
+            shared as (
+              -- An order's money, spread over its lines by what stayed sold of each.
+              select k.*, coalesce(h.amount * k.costed_sales * k.money
+                / nullif(sum(k.sales * k.money) over (partition by k.order_id), 0), 0) as costed_held
+              from kept k join held h on h.order_id = k.order_id)
+            select sum(costed_held) as "costedHeld", method, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
               sum(quantity * pieces) as quantity, sum(sales * money) as sales,
               sum(costed_sales * money) as "costedSales", sum(cost * pieces) as cost,
               sum((quantity - costed_quantity) * pieces) as "unknownQuantity",
               sum(estimated_sales * money) as "estimatedSales", sum(zero_quantity * pieces) as "zeroQuantity"
-            from kept group by method, product_id, variation_id, case when product_id = 0 then name end
+            from shared group by method, product_id, variation_id, case when product_id = 0 then name end
             order by max(order_id)`),
           // Money given back without naming a product comes off the whole profit.
           this.db.execute<{ method: string; amount: string }>(sql`
@@ -92,19 +118,32 @@ export class ProfitService {
             from orders o join refunds r on r.store_id = o.store_id and r.order_id = o.order_id
             where ${sold} and o.status <> 'refunded' and jsonb_array_length(r.items) = 0
             group by o.payment_method`),
+          this.db.execute<{ method: string; amount: string }>(sql`
+            select o.payment_method as method, sum(${held}) as amount from orders o where ${sold} group by o.payment_method`),
         ]);
+        for (const r of paid.rows) {
+          const fee = Number(r.amount) * feeOf(r.method) / 100;
+          const key = matching(groupOf(r.method) ?? '');
+          if (chosen !== null && chosen !== key) continue;
+          feeAll += fee;
+          gatewayOf(r.method).feeAll += fee;
+        }
         for (const r of amounts.rows) {
           const key = matching(groupOf(r.method) ?? '');
           inGroup(key).bare += Number(r.amount);
-          if (chosen === null || chosen === key) bare += Number(r.amount);
+          if (chosen !== null && chosen !== key) continue;
+          bare += Number(r.amount);
+          gatewayOf(r.method).bare += Number(r.amount);
         }
         const suffix = several ? ` — ${s.store.name}` : '';
         for (const r of lines.rows) {
           const sum = Object.fromEntries(FIELDS.map((f) => [f, Number(r[f])])) as unknown as Sum;
+          sum.fee = Number(r.costedHeld) * feeOf(r.method!) / 100;
           const paid = matching(groupOf(r.method!) ?? '');
           addTo(inGroup(paid).total, sum);
           if (chosen !== null && chosen !== paid) continue;
           addTo(total, sum);
+          addTo(gatewayOf(r.method!).total, sum);
           const key = `${s.store.id}:${Number(r.id) || r.product}`;
           const product = products.get(key) ?? { ...empty(), key, name: '', variations: new Map<string, Item>() };
           // Later sales come last, so a renamed product ends up with its current name.
@@ -119,17 +158,18 @@ export class ProfitService {
           }
         }
       }
-      return { total, products, bare, groups };
+      return { total, products, bare, groups, gateways, feeAll };
     };
     const [current, before] = [await collect('range'), await collect('earlier')];
 
     const figures = (s: Sum, bare = 0) => {
-      const profit = s.costedSales - s.cost - bare;
+      const profit = s.costedSales - s.cost - s.fee - bare;
       return {
         quantity: Math.round(s.quantity * 100) / 100,
         sales: money(s.sales),
         costedSales: money(s.costedSales),
         cost: money(s.cost),
+        fee: money(s.fee),
         profit: money(profit),
         /** Of the sales whose cost is known. */
         margin: percent(profit, s.costedSales),
@@ -149,13 +189,21 @@ export class ProfitService {
       return { key, name, ...figures(now.total, now.bare), previousProfit: figures(earlier.total, earlier.bare).profit };
     });
 
+    const gateways = [...current.gateways].map(([key, g]) => {
+      const earlier = before.gateways.get(key) ?? nothing;
+      return {
+        key, name: g.name, percent: g.percent, feeAll: money(g.feeAll),
+        ...figures(g.total, g.bare), previousProfit: figures(earlier.total, earlier.bare).profit,
+      };
+    }).filter((g) => g.quantity > 0 || g.sales !== 0 || g.feeAll !== 0).sort((a, b) => b.profit - a.profit || b.sales - a.sales);
+
     const products = [...current.products.values()]
       .filter((p) => p.quantity > 0 || p.sales !== 0)
       .map((p) => {
         const earlier = before.products.get(p.key);
         return {
           key: p.key, name: p.name, ...figures(p),
-          previousProfit: money(earlier ? earlier.costedSales - earlier.cost : 0),
+          previousProfit: money(earlier ? earlier.costedSales - earlier.cost - earlier.fee : 0),
           variations: [...p.variations.values()].map((v) => ({ name: v.name, ...figures(v) })).sort((a, b) => b.profit - a.profit),
         };
       })
@@ -169,11 +217,12 @@ export class ProfitService {
       currencies: scope.currencies,
       period: describe(range),
       comparedPeriod: describe(earlier),
-      current: { ...figures(current.total, current.bare), bareRefunds: money(current.bare) },
-      previous: { ...figures(before.total, before.bare), bareRefunds: money(before.bare) },
+      current: { ...figures(current.total, current.bare), bareRefunds: money(current.bare), feeAll: money(current.feeAll) },
+      previous: { ...figures(before.total, before.bare), bareRefunds: money(before.bare), feeAll: money(before.feeAll) },
       /** The gateway group the report is narrowed to (empty: gateways in none), and all groups side by side. */
       group: chosen,
       groups,
+      gateways,
       products,
     };
   }

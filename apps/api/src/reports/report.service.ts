@@ -14,6 +14,7 @@ export interface ReportStore {
   saleStatuses: string[];
   displayUnit: 'IRT' | 'IRR' | null;
   paymentGroups?: { name: string; gateways: string[] }[];
+  gatewayFees?: { gateway: string; percent: number }[];
 }
 export interface ReportQuery {
   preset: Preset;

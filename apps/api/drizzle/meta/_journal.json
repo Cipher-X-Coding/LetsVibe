@@ -71,6 +71,13 @@
       "when": 1798027106574,
       "tag": "0009_item_cost",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798029337763,
+      "tag": "0010_gateway_fees",
+      "breakpoints": true
     }
   ]
 }

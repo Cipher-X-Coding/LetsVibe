@@ -52,6 +52,12 @@ const settings = z.object({
     }, 'هر درگاه فقط در یک دسته می‌تواند باشد')
     .optional(),
   groupsOnDashboard: z.boolean().optional(),
+  gatewayFees: z.array(z.object({
+    gateway: z.string().min(1).max(200),
+    percent: z.number().min(0, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد'),
+  })).max(100)
+    .refine((f) => new Set(f.map((x) => matching(x.gateway))).size === f.length, 'کارمزد یک درگاه دو بار آمده است')
+    .optional(),
 });
 
 /** A gateway group to narrow a report to; empty for gateways in no group. */
@@ -256,6 +262,7 @@ export class ReportsController {
       seenStatuses: rows.map((r) => r.status),
       paymentGroups: store.paymentGroups,
       groupsOnDashboard: store.groupsOnDashboard,
+      gatewayFees: store.gatewayFees,
       seenGateways: [...new Map(gateways.rows.map((r) => {
         const name = normalize(r.name) || 'نامشخص';
         return [matching(name), name];

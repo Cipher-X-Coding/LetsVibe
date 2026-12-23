@@ -106,14 +106,16 @@ export interface Returns {
   attributes: { name: string; values: ReturnedFigures[] }[];
 }
 export interface ProfitFigures {
-  quantity: number; sales: number; costedSales: number; cost: number; profit: number; margin: number;
+  quantity: number; sales: number; costedSales: number; cost: number; fee: number; profit: number; margin: number;
   unknownQuantity: number; unknownSales: number; estimatedShare: number; zeroQuantity: number;
 }
 export interface Profit extends Money {
   period: Period; comparedPeriod: Period;
   /** The gateway group the report is narrowed to, and all groups side by side. */
   group: string | null; groups: (ProfitFigures & { key: string; name: string; previousProfit: number })[];
-  current: ProfitFigures & { bareRefunds: number }; previous: ProfitFigures & { bareRefunds: number };
+  current: ProfitFigures & { bareRefunds: number; feeAll: number }; previous: ProfitFigures & { bareRefunds: number; feeAll: number };
+  /** `percent` is null when the stores added together charge differently. */
+  gateways: (ProfitFigures & { key: string; name: string; percent: number | null; feeAll: number; previousProfit: number })[];
   products: (ProfitFigures & { key: string; name: string; previousProfit: number; variations: (ProfitFigures & { name: string })[] })[];
 }
 export interface Together {

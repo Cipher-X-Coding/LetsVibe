@@ -1,0 +1,1 @@
+ALTER TABLE "stores" ADD COLUMN "gateway_fees" jsonb DEFAULT '[]'::jsonb NOT NULL;

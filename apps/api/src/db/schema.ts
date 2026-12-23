@@ -66,6 +66,8 @@ export const stores = pgTable('stores', {
   paymentGroups: jsonb('payment_groups').$type<{ name: string; gateways: string[] }[]>().notNull().default([]),
   /** Whether the dashboard shows the sales of each gateway group. */
   groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
+  /** What each payment gateway keeps of the money paid through it, in percent. */
+  gatewayFees: jsonb('gateway_fees').$type<{ gateway: string; percent: number }[]>().notNull().default([]),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),
