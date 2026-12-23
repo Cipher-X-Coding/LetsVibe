@@ -73,6 +73,8 @@ export const stores = pgTable('stores', {
   importTotal: integer('import_total').notNull().default(0),
   importDone: integer('import_done').notNull().default(0),
   lastSyncAt: time('last_sync_at'),
+  /** When the latest whole picture of the stock arrived. */
+  stockAt: time('stock_at'),
   createdAt: createdAt(),
 }, (t) => [unique('stores_workspace_id').on(t.workspaceId, t.id), unique('stores_workspace_url').on(t.workspaceId, t.url)]);
 
@@ -85,6 +87,19 @@ export const followups = pgTable('followups', {
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
   note: text('note').notNull().default(''),
 }, (t) => [primaryKey({ columns: [t.storeId, t.person] })]);
+
+/** What the shop had in stock in the latest picture it sent; `quantity` is null when it is not counted. */
+export const stock = pgTable('stock', {
+  storeId: uuid('store_id').notNull().references(() => stores.id, { onDelete: 'cascade' }),
+  productId: bigint('product_id', { mode: 'number' }).notNull(),
+  /** 0 for a product, also one whose variations share its stock. */
+  variationId: bigint('variation_id', { mode: 'number' }).notNull(),
+  productName: text('product_name').notNull(),
+  name: text('name').notNull(),
+  quantity: numeric('quantity', { precision: 14, scale: 4 }),
+  status: text('status').notNull(),
+  snapshotAt: bigint('snapshot_at', { mode: 'number' }).notNull(),
+}, (t) => [primaryKey({ columns: [t.storeId, t.productId, t.variationId] })]);
 
 export const connectCodes = pgTable('connect_codes', {
   codeHash: text('code_hash').primaryKey(),

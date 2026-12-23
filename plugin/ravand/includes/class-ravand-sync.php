@@ -105,6 +105,7 @@ final class Ravand_Sync
         ), false);
         delete_option('ravand_state');
         self::start_import($from);
+        as_enqueue_async_action('ravand_stock', array(), self::GROUP);
     }
 
     /** @param string $from Y-m-d in the store's timezone, or empty for the whole history. */

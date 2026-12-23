@@ -25,7 +25,7 @@ const RECENT = 'ravand-searches';
 
 /** The same letters and digits however they were typed; one letter stays one, so places in the text stay put. */
 const ALIKE: Record<string, string> = { ي: 'ی', ى: 'ی', ك: 'ک', ة: 'ه', ؤ: 'و', أ: 'ا', إ: 'ا', آ: 'ا', '\u200c': ' ' };
-const same = (text: string) => text.toLowerCase()
+export const same = (text: string) => text.toLowerCase()
   .replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) & 0xf))
   .replace(/[يىكةؤأإآ\u200c]/g, (c) => ALIKE[c]!);
 

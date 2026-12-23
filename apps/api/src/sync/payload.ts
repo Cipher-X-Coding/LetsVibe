@@ -47,6 +47,17 @@ const order = z.object({
   })).max(500),
 });
 
+export const stockBody = z.object({
+  snapshotAt: id,
+  /** The last page of this picture. */
+  done: z.boolean(),
+  items: z.array(z.object({
+    productId: id, variationId: id, productName: text(500), name: text(500),
+    quantity: amount.nullable(), status: text(20),
+  })).max(500),
+});
+export type StockBody = z.output<typeof stockBody>;
+
 export const syncBody = z.object({
   store: storeInfo,
   snapshotAt: id,

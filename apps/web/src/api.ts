@@ -149,3 +149,9 @@ export interface Followups {
   days: number; noContact: number; waiting: Followup[]; followed: Followup[];
   totals: { waiting: number; followed: number; bought: number; waitingMoney?: Amount[]; boughtMoney?: Amount[] };
 }
+
+export interface StockRow {
+  store: string; storeName: string; key: string; product: string; variation: string; quantity: number | null;
+  sold: number; perDay: number; daysLeft: number | null; state: 'out' | 'soon' | 'enough' | 'idle' | 'uncounted';
+}
+export interface Stock { window: number; updatedAt: string | null; missing: string[]; rows: StockRow[] }
