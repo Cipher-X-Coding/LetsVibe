@@ -64,6 +64,13 @@
       "when": 1797981227103,
       "tag": "0008_aspiring_wrecking_crew",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798027106574,
+      "tag": "0009_item_cost",
+      "breakpoints": true
     }
   ]
 }

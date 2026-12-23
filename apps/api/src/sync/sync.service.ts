@@ -6,6 +6,8 @@ import type { SyncBody } from './payload.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const amount = (n: number) => String(n);
+/** A cost read this soon after the order is taken to be the cost of that day; an outage may delay it. */
+const SAME_TIME = 3 * 86_400_000;
 
 @Injectable()
 export class SyncService {
@@ -47,12 +49,24 @@ export class SyncService {
     }).returning({ id: orders.orderId });
     if (!written.length) return;
 
+    // A later price of the product must not change what a sold line cost, so the first one known stays.
+    const known = new Map((await tx.select().from(orderItems)
+      .where(and(eq(orderItems.storeId, storeId), eq(orderItems.orderId, orderId))))
+      .filter((i) => i.unitCost !== null)
+      .map((i) => [`${i.itemId}:${i.productId}:${i.variationId}`, i]));
+    const late = Date.now() - Math.max(o.createdAt.getTime(), o.paidAt?.getTime() ?? 0) > SAME_TIME;
+
     await this.removeChildren(tx, storeId, [orderId]);
     if (items.length) {
-      await tx.insert(orderItems).values(items.map(({ id, ...item }) => ({
-        ...item, storeId, orderId, itemId: id,
-        quantity: amount(item.quantity), total: amount(item.total), tax: amount(item.tax),
-      })));
+      await tx.insert(orderItems).values(items.map(({ id, unitCost, ...item }) => {
+        const before = known.get(`${id}:${item.productId}:${item.variationId}`);
+        return {
+          ...item, storeId, orderId, itemId: id,
+          quantity: amount(item.quantity), total: amount(item.total), tax: amount(item.tax),
+          unitCost: before ? before.unitCost : unitCost === null ? null : amount(unitCost),
+          costEstimated: before ? before.costEstimated : unitCost !== null && late,
+        };
+      }));
     }
     if (orderRefunds.length) {
       await tx.insert(refunds).values(orderRefunds.map(({ id, ...refund }) => ({

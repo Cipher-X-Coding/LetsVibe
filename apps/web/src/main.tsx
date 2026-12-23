@@ -8,6 +8,7 @@ import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
 import { BreakdownPage } from './pages/Breakdown';
 import { CustomersPage } from './pages/Customers';
+import { ProfitPage } from './pages/Profit';
 import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
@@ -56,11 +57,14 @@ function App() {
   const workspace = me.workspaces.find((w) => w.id === selected) ?? me.workspaces[0]!;
   const can = (section: Section) => workspace.role === 'owner' || workspace.sections.includes(section);
   const dashboard = can('overview');
-  const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : '/stores';
+  // Profit is money throughout, so hidden amounts hide the page.
+  const profit = can('profit') && !workspace.hideAmounts;
+  const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : profit ? '/profit' : '/stores';
   // The first group is what people open every day; on a phone it is the bottom bar.
   const reports = [
     dashboard && ['/', 'داشبورد', 'dashboard'],
     can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
+    profit && ['/profit', 'سود', 'profit'],
     can('breakdown') && ['/customers', 'مشتریان', 'customers'],
     can('time') && ['/time', 'تحلیل زمانی', 'time'],
     ['/stores', 'فروشگاه‌ها', 'stores'],
@@ -71,7 +75,7 @@ function App() {
     !me.authDisabled && ['/account', 'حساب من', 'account'],
   ].filter(Boolean) as [string, string, IconName][];
   // A phone's bar has room for four; stores are set up once, so they move under «بیشتر» first.
-  const daily = reports.length > 4 ? reports.filter(([to]) => to !== '/stores') : reports;
+  const daily = reports.length > 4 ? reports.filter(([to]) => to !== '/stores').slice(0, 4) : reports;
   const links = (items: [string, string, IconName][], onClick?: () => void) => items.map(([to, label, icon]) => (
     <NavLink key={to} to={to} end={to === '/'} onClick={onClick}><Icon name={icon} /><span>{label}</span></NavLink>
   ));
@@ -125,6 +129,7 @@ function App() {
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
           {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
           {can('breakdown') && <Route path="/customers" element={<CustomersPage workspace={workspace} />} />}
+          {profit && <Route path="/profit" element={<ProfitPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/stores/:sid" element={<StorePageSettings workspace={workspace} />} />}

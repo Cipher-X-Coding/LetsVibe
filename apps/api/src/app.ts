@@ -15,6 +15,7 @@ import { CONFIG, DB, type Db } from './db/db.js';
 import { ExportService } from './reports/export.service.js';
 import { CustomerService } from './reports/customers.service.js';
 import { OrderInsightService } from './reports/orders.service.js';
+import { ProfitService } from './reports/profit.service.js';
 import { BreakdownService } from './reports/breakdown.service.js';
 import { TimeService } from './reports/time.service.js';
 import { ReportsController } from './reports/reports.controller.js';
@@ -41,7 +42,7 @@ class AppModule {
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService,
+        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService,
       ],
     };
   }

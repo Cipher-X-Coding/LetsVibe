@@ -20,12 +20,13 @@ export class ApiError extends Error {
   }
 }
 
-export type Section = 'overview' | 'breakdown' | 'time' | 'export';
+export type Section = 'overview' | 'breakdown' | 'time' | 'export' | 'profit';
 export const SECTION_LABELS: Record<Section, string> = {
   overview: 'شاخص‌ها و روند',
   breakdown: 'تفکیک فروش',
   time: 'تحلیل زمانی',
   export: 'خروجی گزارش',
+  profit: 'سود و قیمت خرید',
 };
 export interface Workspace { id: string; name: string; role: 'owner' | 'member'; sections: Section[]; hideAmounts: boolean }
 export interface Me {
@@ -103,6 +104,15 @@ export interface Returns {
   period: Period; total: Omit<ReturnedFigures, 'name'>; unattributed: number;
   products: (ReturnedFigures & { key: string; variations: ReturnedFigures[] })[];
   attributes: { name: string; values: ReturnedFigures[] }[];
+}
+export interface ProfitFigures {
+  quantity: number; sales: number; costedSales: number; cost: number; profit: number; margin: number;
+  unknownQuantity: number; unknownSales: number; estimatedShare: number; zeroQuantity: number;
+}
+export interface Profit extends Money {
+  period: Period; comparedPeriod: Period;
+  current: ProfitFigures & { bareRefunds: number }; previous: ProfitFigures & { bareRefunds: number };
+  products: (ProfitFigures & { key: string; name: string; previousProfit: number; variations: (ProfitFigures & { name: string })[] })[];
 }
 export interface Together {
   period: Period; orders: number; multiple: number; multipleShare: number;

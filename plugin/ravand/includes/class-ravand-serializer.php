@@ -54,7 +54,10 @@ final class Ravand_Serializer
             'coupons' => array_slice($coupons, 0, 100),
             'createdAt' => self::date($order->get_date_created()) ?? gmdate('c', 0),
             'paidAt' => self::date($order->get_date_paid()),
-            'items' => array_map(array(self::class, 'item'), array_values($order->get_items())),
+            'items' => array_map(
+                fn($item) => self::item($item) + array('unitCost' => self::unit_cost($item, $order->get_currency())),
+                array_values($order->get_items())
+            ),
             'refunds' => array_map(array(self::class, 'refund'), $order->get_refunds()),
         );
     }
@@ -79,6 +82,34 @@ final class Ravand_Serializer
             'categories' => $categories,
             'attributes' => self::attributes($item),
         );
+    }
+
+    /**
+     * What one piece of this line cost the shop, in the order's money; null when it is not known.
+     * Only read: nothing is written to the site.
+     */
+    private static function unit_cost(WC_Order_Item_Product $item, string $currency): ?float
+    {
+        // A colour or size has its own cost; it does not borrow the parent product's.
+        $product = wc_get_product($item->get_variation_id() ?: $item->get_product_id());
+        if (!$product) {
+            return null;
+        }
+        $cost = null;
+        foreach (array('_cost', '_variation_cost', '_cogs_value') as $key) {
+            $value = '_cogs_value' === $key ? get_post_meta($product->get_id(), $key, true) : $product->get_meta($key);
+            if (is_numeric($value) && (float) $value >= 0) {
+                $cost = (float) $value;
+                break;
+            }
+        }
+        $shop = get_woocommerce_currency();
+        if (null === $cost || $currency === $shop) {
+            return $cost;
+        }
+        // Costs are entered in the shop's money; only toman and rial can be told into each other.
+        $rials = array('IRT' => 10, 'IRR' => 1);
+        return isset($rials[$shop], $rials[$currency]) ? $cost * $rials[$shop] / $rials[$currency] : null;
     }
 
     /** The options that make this a variation, such as its colour and size, as the shopper sees them. */

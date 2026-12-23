@@ -121,6 +121,23 @@ try {
   assert.deepEqual((await one('select attributes from order_items where order_id = $1', varied)).attributes, [{ name: 'رنگ', value: 'قرمز' }]);
   step('a variation arrives with its options');
 
+  // Cost is read from the variation's own meta, in the order of the keys; no cost is not a cost of zero.
+  const costed = Number(php(`
+    $make = function (array $meta) { $p = new WC_Product_Simple(); $p->set_name("قیمت خرید"); $p->set_regular_price("100000"); $p->save();
+      foreach ($meta as $k => $v) { update_post_meta($p->get_id(), $k, $v); } return wc_get_product($p->get_id()); };
+    $parent = new WC_Product_Variable(); $parent->set_name("با قیمت خرید"); $parent->save(); update_post_meta($parent->get_id(), "_cost", "999");
+    $v = new WC_Product_Variation(); $v->set_parent_id($parent->get_id()); $v->set_regular_price("100000"); $v->save();
+    $bare = new WC_Product_Variation(); $bare->set_parent_id($parent->get_id()); $bare->set_regular_price("100000"); $bare->save();
+    update_post_meta($v->get_id(), "_variation_cost", "40000");
+    $o = wc_create_order();
+    foreach ([$make(["_cost" => "70000", "_cogs_value" => "1"]), wc_get_product($v->get_id()), $make(["_cogs_value" => "30000"]),
+      $make(["_cost" => "0"]), wc_get_product($bare->get_id()), $make(["_cost" => ""])] as $p) { $o->add_product($p, 1); }
+    $o->calculate_totals(false); $o->update_status("processing"); echo $o->get_id();`));
+  flush();
+  const costs = (await db.query('select unit_cost from order_items where order_id = $1 order by item_id', [costed])).rows;
+  assert.deepEqual(costs.map((r) => (r.unit_cost === null ? null : Number(r.unit_cost))), [70000, 40000, 30000, 0, null, null]);
+  step('purchase costs are read per variation, unknown stays unknown');
+
   await stopApi();
   const third = create('processing');
   flush();
