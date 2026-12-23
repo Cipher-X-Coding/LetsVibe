@@ -22,6 +22,20 @@ interface Row extends Figures {
   key: string; parent?: { key: string; name: string }; name: string; seen: number;
   /** Products only: pieces per gateway group; the empty key holds gateways in no group. */
   groups?: Record<string, number>;
+  /** Products only: the same pieces and their sales, by group and then by gateway. */
+  via?: Via;
+}
+type Via = Record<string, Record<string, { name: string; quantity: number; amount: number }>>;
+function addVia(a: Via = {}, b: Via = {}) {
+  const sum: Via = { ...a };
+  for (const [group, gateways] of Object.entries(b)) {
+    const into = (sum[group] = { ...sum[group] });
+    for (const [key, g] of Object.entries(gateways)) {
+      const found = into[key];
+      into[key] = { name: g.name, quantity: (found?.quantity ?? 0) + g.quantity, amount: (found?.amount ?? 0) + g.amount };
+    }
+  }
+  return sum;
 }
 function add(a: Record<string, number> = {}, b: Record<string, number> = {}) {
   const sum = { ...a };
@@ -96,6 +110,7 @@ export class BreakdownService {
           found.quantity += row.quantity;
           found.items += row.items;
           found.groups = add(found.groups, row.groups);
+          found.via = addVia(found.via, row.via);
           found.sales += row.sales;
           // The latest sale carries the current name.
           if (row.seen > found.seen) Object.assign(found, { name: row.name, parent: row.parent, seen: row.seen });
@@ -105,7 +120,7 @@ export class BreakdownService {
     };
     const now = merge(current.rows);
     const then = merge(before.rows);
-    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, items: 0, sales: 0, groups: {} });
+    for (const [key, row] of then) if (!now.has(key)) now.set(key, { ...row, amount: 0, quantity: 0, items: 0, sales: 0, groups: {}, via: {} });
 
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
     // Categories overlap, so their share is taken of all product sales rather than of their own sum.
@@ -115,6 +130,11 @@ export class BreakdownService {
     if (ungrouped) columns.push(['', 'بدون دسته']);
     const output = (row: Row & { previous: number; previousQuantity: number }) => ({
       groups: columns.length ? columns.map(([key]) => row.groups?.[key] ?? 0) : undefined,
+      /** For each of `groups`, how it splits between that group's gateways. */
+      gateways: columns.length ? columns.map(([key]) => Object.values(row.via?.[key] ?? {})
+        .filter((g) => g.quantity || g.amount)
+        .sort((a, b) => b.quantity - a.quantity || b.amount - a.amount)
+        .map((g) => ({ name: g.name, quantity: g.quantity, amount: money(g.amount) }))) : undefined,
       key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
       share: whole > 0 ? Math.round((row.amount / whole) * 1000) / 10 : 0,
       items: by === 'payment' ? row.items : undefined,
@@ -138,8 +158,8 @@ export class BreakdownService {
         const total = children.reduce((t, c) => ({
           ...t, amount: t.amount + c.amount, quantity: t.quantity + c.quantity, previous: t.previous + c.previous,
           previousQuantity: t.previousQuantity + c.previousQuantity, items: t.items + c.items,
-          groups: add(t.groups, c.groups),
-        }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0, groups: {} });
+          groups: add(t.groups, c.groups), via: addVia(t.via, c.via),
+        }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0, groups: {}, via: {} });
         const nested = children.length > 1 || children[0]!.key !== key;
         const sorted = nested ? children.sort(byAmount).map((child) => (by !== 'attribute' ? output(child)
           // A value's share is of its own attribute: an item with a colour and a size is counted under both.
@@ -232,21 +252,25 @@ export class BreakdownService {
         };
       };
       const groupOf = this.grouping(store);
-      const pieces = (method: unknown, quantity: number) =>
-        (by === 'product' ? { [matching(groupOf(String(method)) ?? '')]: quantity } : undefined);
+      const pieces = (method: unknown, quantity: number, amount: number) => {
+        if (by !== 'product') return {};
+        const group = matching(groupOf(String(method)) ?? '');
+        const name = normalize(String(method)) || 'نامشخص';
+        return { groups: { [group]: quantity }, via: { [group]: { [matching(name)]: { name, quantity, amount } } } };
+      };
       const category = (c: { id?: unknown; name?: unknown } | undefined) => {
         const name = c?.name ? normalize(String(c.name)) : 'بدون دسته';
         return { key: matching(name), name };
       };
       for (const i of items) {
         const figures = { amount: Number(i.amount), quantity: Number(i.quantity), seen: Number(i.seen) };
-        push({ ...(by === 'product' ? product(i) : category(i)), ...figures, groups: pieces(i.method, figures.quantity) });
+        push({ ...(by === 'product' ? product(i) : category(i)), ...figures, ...pieces(i.method, figures.quantity, figures.amount) });
       }
       let attributed = 0;
       for (const i of returns) {
         const figures = { amount: -Number(i.amount), quantity: -Number(i.quantity) };
         attributed += Number(i.amount);
-        if (by === 'product') push({ ...product(i), ...figures, groups: pieces(i.method, figures.quantity) });
+        if (by === 'product') push({ ...product(i), ...figures, ...pieces(i.method, figures.quantity, figures.amount) });
         else {
           const categories = (i.categories as { id: number; name: string }[] | null) ?? [];
           for (const c of categories.length ? categories : [undefined]) push({ ...category(c), ...figures });

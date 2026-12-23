@@ -344,7 +344,7 @@ ul.rows { list-style: none; margin: 0; padding: 0; }
 .rows .top > :first-child { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .rows .top > b { white-space: nowrap; }
 .rows .meta { font-size: .8rem; }
-.rows .bar { height: 4px; margin: .3rem 0; border-radius: 4px; background: linear-gradient(to left, var(--primary) var(--share), var(--hover) var(--share)); }
+.rows .bar { position: static; animation: none; height: 4px; margin: .3rem 0; border-radius: 4px; background: linear-gradient(to left, var(--primary) var(--share), var(--hover) var(--share)); }
 
 /* Account and backups */
 .facts { margin: 1rem 0 0; }
@@ -471,3 +471,8 @@ dialog.card .row .primary { width: auto; }
 }
 
 button.link:disabled { cursor: default; color: var(--muted); }
+
+/* A gateway group's figure opens the split between its gateways. */
+button.badge.opens { font-weight: inherit; line-height: inherit; background: var(--soft); color: var(--accent); border-color: transparent; }
+button.figure.opens { border: 0; background: var(--soft); color: var(--accent); padding: 0 .6rem; border-radius: 8px; font-weight: 600; }
+dialog.split ul { margin-block: .5rem 1rem; }

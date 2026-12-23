@@ -61,7 +61,7 @@ interface Period { from: string; to: string }
 
 export type Dimension = 'product' | 'attribute' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
 export interface BreakdownRow {
-  key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number; groups?: number[];
+  key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number; groups?: number[]; gateways?: { name: string; quantity: number; amount?: number }[][];
   children?: BreakdownRow[];
 }
 export interface Breakdown extends Money {
