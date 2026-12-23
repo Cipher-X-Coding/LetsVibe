@@ -5,6 +5,7 @@ import {
 } from './api';
 import { number } from './Filters';
 import { Icon, type IconName } from './icons';
+import { secret } from './privacy';
 import { Status } from './ui';
 
 export interface PageLink { to: string; label: string; icon: IconName; words: string }
@@ -48,7 +49,7 @@ function Marked({ text, query }: { text: string; query: string }) {
   return <>{parts}{text.slice(done)}</>;
 }
 
-const money = (m: Amount) => `${number(m.amount, ['IRT', 'IRR'].includes(m.currency) ? 0 : 2)} ${currencyName(m.currency)}`;
+const money = (m: Amount) => `${secret(number(m.amount, ['IRT', 'IRR'].includes(m.currency) ? 0 : 2))} ${currencyName(m.currency)}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString('fa-IR', { dateStyle: 'medium' });
 
 /** The two sides of a result or of a row of a card. */

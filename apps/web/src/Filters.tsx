@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, type Store, type Workspace } from './api';
 import { DatePicker, jalaliText } from './DatePicker';
+import { secret } from './privacy';
+import { refreshers } from './pull';
 import { Option, Popover, Select, Status, useLoad } from './ui';
 
 const PRESETS = {
@@ -12,13 +14,14 @@ type Preset = keyof typeof PRESETS;
 
 export const number = (v: number, decimals = 2) => v.toLocaleString('fa-IR', { maximumFractionDigits: decimals });
 /** Toman and Rial are not written with fractions. */
-export const amountIn = (currency: string | undefined) => (v: number) => number(v, currency === 'IR' ? 0 : 2);
+export const amountIn = (currency: string | undefined) => (v: number) => secret(number(v, currency === 'IR' ? 0 : 2));
 
 /** Millions and billions in words, so a figure is read at a glance; smaller ones in full. */
 export const brief = (v: number, currency?: string) => {
   const size = Math.abs(v);
-  if (size >= 1e9) return `${number(v / 1e9, 2)} میلیارد`;
-  if (size >= 1e6) return `${number(v / 1e6, 1)} میلیون`;
+  // Hidden amounts do not say their size either.
+  if (size >= 1e9) return secret(`${number(v / 1e9, 2)} میلیارد`);
+  if (size >= 1e6) return secret(`${number(v / 1e6, 1)} میلیون`);
   return amountIn(currency)(v);
 };
 
@@ -51,7 +54,8 @@ export function useLive<T>(load: () => Promise<T>) {
   const { reload } = result;
   useEffect(() => {
     const timer = setInterval(() => void reload(), 30_000);
-    return () => clearInterval(timer);
+    refreshers.add(reload);
+    return () => { clearInterval(timer); refreshers.delete(reload); };
   }, [reload]);
   return result;
 }

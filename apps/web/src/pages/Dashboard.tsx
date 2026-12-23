@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
-import { api, type Alerts, currencyName, type Report, type Metrics, type Workspace } from '../api';
+import { api, type Alerts, currencyName, type Report, type Metrics, type Store, type Workspace } from '../api';
 import { Chart, Spark, whole } from '../Chart';
 import { ExportBar } from '../Export';
 import { amountIn, brief, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
@@ -57,6 +57,45 @@ export function Stores({ data, hide }: { data: Report; hide: boolean }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Hourly stock is sent even when nothing sells, so this long without a word means something is wrong. */
+const SILENT = 6 * 3_600_000;
+
+function ago(ms: number) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'همین حالا';
+  if (minutes < 60) return `${number(minutes)} دقیقه پیش`;
+  if (minutes < 48 * 60) return `${number(Math.floor(minutes / 60))} ساعت پیش`;
+  return `${number(Math.floor(minutes / 1440))} روز پیش`;
+}
+
+/** How old the figures are: when the site was last heard from. Of several stores, the one heard from longest ago. */
+function Freshness({ workspace, path }: { workspace: Workspace; path: string }) {
+  const load = useCallback(() => api<Store[]>(`workspaces/${workspace.id}/stores`), [workspace.id]);
+  const { data } = useLive(load);
+  if (!data) return null;
+  const id = path.split('/').pop();
+  const all = id === 'all';
+  const states = data.filter((s) => all || s.id === id).map((store) => {
+    const times = [store.lastSyncAt, store.stockAt].flatMap((t) => (t ? [Date.parse(t)] : []));
+    const age = times.length ? Math.max(0, Date.now() - Math.max(...times)) : Infinity;
+    // Only plugins that send stock are heard from when nothing is sold.
+    const bad = !store.connected || (!!store.stockAt && age > SILENT);
+    return { store, age, bad };
+  });
+  const worst = states.sort((a, b) => Number(b.bad) - Number(a.bad) || b.age - a.age)[0];
+  if (!worst) return null;
+  const pending = states.reduce((n, s) => n + s.store.pending, 0);
+  return (
+    <p className={`freshness no-print ${worst.bad ? 'stale' : ''}`}>
+      <i aria-hidden="true" />
+      {all && worst.bad && `${worst.store.name}: `}
+      {!worst.store.connected && 'اتصال قطع است · '}
+      {worst.age === Infinity ? 'هنوز داده‌ای از سایت نرسیده' : `آخرین دریافت از سایت: ${ago(worst.age)}`}
+      {pending > 0 && ` · ${number(pending)} سفارش در راه`}
+    </p>
   );
 }
 
@@ -123,7 +162,7 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
             <h2>روند {[...MAIN, ...MORE].find(([k]) => k === metric)![1]}</h2>
             {controls}
           </div>
-          <Chart format={(v) => show(metric, v)} points={data.series.map((p, i) => {
+          <Chart money={!COUNTS.includes(metric)} format={(v) => show(metric, v)} points={data.series.map((p, i) => {
             const before = data.previousSeries[i];
             return {
               label: label(p, data.unit), short: short(p, data.unit), value: p[metric],
@@ -188,6 +227,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
 
   return (
     <>
+      <Freshness workspace={workspace} path={path} />
       <Warnings path={path} all={all} />
       <PeriodControls period={period} data={data} actions={ready && data && (
         <ExportBar workspace={workspace} path={path} query={`${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />

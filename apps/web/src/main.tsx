@@ -23,6 +23,8 @@ import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
 import { Icon, type IconName } from './icons';
 import { InstallButton } from './install';
+import { togglePrivacy, usePrivacy } from './privacy';
+import { PullToRefresh } from './pull';
 import { applyTheme, Glide, Logo, Popover, Select, ThemeToggle } from './ui';
 
 let saved: string | null = null;
@@ -38,6 +40,7 @@ function App() {
   const [searching, setSearching] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const hidden = usePrivacy();
 
   const reload = useCallback(async () => {
     try {
@@ -114,6 +117,12 @@ function App() {
     <Select label="فضای کاری" value={workspace.id} onChange={setSelected}
       options={me.workspaces.map((w) => [w.id, w.name] as const)} />
   );
+  const eye = (
+    <button type="button" className="ghost privacy" aria-pressed={hidden} aria-label="پنهان‌کردن مبلغ‌ها" title="پنهان‌کردن مبلغ‌ها" onClick={togglePrivacy}>
+      <Icon name={hidden ? 'eyeOff' : 'eye'} />
+      <span>{hidden ? 'نمایش مبلغ‌ها' : 'پنهان‌کردن مبلغ‌ها'}</span>
+    </button>
+  );
   const session = (
     <>
       <ThemeToggle />
@@ -138,6 +147,7 @@ function App() {
         <div className="bottom">
           <span className="who"><b>{me.user.name}</b><span className="muted">{workspace.name}</span></span>
           <InstallButton />
+          {eye}
           {session}
         </div>
       </aside>
@@ -145,6 +155,7 @@ function App() {
         <Logo />
         {chooser}
         {finder}
+        {eye}
         <InstallButton />
       </header>
       <nav className="tabbar" aria-label="بخش‌ها">
@@ -153,6 +164,7 @@ function App() {
           {(close) => <div className="options menu">{grouped((item) => !daily.includes(item), close)}{session}</div>}
         </Popover>
       </nav>
+      <PullToRefresh />
       <Search key={`search-${workspace.id}`} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
         <div className="page" key={location.pathname}>

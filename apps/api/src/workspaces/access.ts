@@ -30,7 +30,7 @@ export class AccessService {
       id: stores.id, name: stores.name, url: stores.url, currency: stores.currency,
       connected: sql<boolean>`${stores.secret} is not null`, piiEnabled: stores.piiEnabled,
       pending: stores.pending, importTotal: stores.importTotal, importDone: stores.importDone,
-      lastSyncAt: stores.lastSyncAt,
+      lastSyncAt: stores.lastSyncAt, stockAt: stores.stockAt,
       orderCount: sql<number>`(select count(*)::int from orders o where o.store_id = "stores"."id" and not o.deleted)`,
     };
     if (access.allStores) {

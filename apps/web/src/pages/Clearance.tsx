@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useImages } from '../Thumb';
 import { api, currencyName, type Clearance } from '../api';
+import { secret } from '../privacy';
 import { number, useLive } from '../Filters';
 import { same } from '../Search';
 import { Select, Status, Help } from '../ui';
@@ -20,7 +21,7 @@ export function ClearanceList({ path, all }: { path: string; all: boolean }) {
   const words = same(search).trim().split(/\s+/);
   const listed = data?.rows.filter((r) => words.every((w) => same(`${r.product} ${r.variation}`).includes(w))) ?? [];
   const money = data ? currencyName(data.currency) : '';
-  const amount = (v: number) => `${number(v, 0)} ${money}`;
+  const amount = (v: number) => `${secret(number(v, 0))} ${money}`;
 
   return (
     <>
