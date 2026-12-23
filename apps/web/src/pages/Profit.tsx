@@ -1,0 +1,123 @@
+import { useCallback, useState } from 'react';
+import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
+import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
+import { Status } from '../ui';
+
+const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
+const PAGE = 30;
+const SORTS = { most: 'بیشترین سود', thin: 'کمترین حاشیه', unknown: 'بدون قیمت خرید' };
+
+function View({ path }: { path: string }) {
+  const period = usePeriod();
+  const { ready, query } = period;
+  const load = useCallback(async () => (ready ? api<Profit>(`${path}/profit?${query}`) : undefined), [path, ready, query]);
+  const { data, error } = useLive(load);
+  const [sort, setSort] = useState<keyof typeof SORTS>('most');
+  const [open, setOpen] = useState('');
+  const [limit, setLimit] = useState(PAGE);
+  const amount = amountIn(data?.currency);
+  const money = data ? currencyName(data.shownCurrency) : '';
+
+  const tile = (title: string, value: string, now: number, before: number) => (
+    <div className="kpi">
+      <span className="muted">{title}</span>
+      <b>{value}</b>
+      <span className="versus"><Change now={now} before={before} /></span>
+    </div>
+  );
+  const figures = (f: ProfitFigures) => (f.costedSales ? (
+    <>
+      <div className="bar" style={bar(f.margin)} />
+      <div className="meta">
+        <span className="muted">فروش {amount(f.costedSales)} · خرید {amount(f.cost)} · {number(f.quantity)} عدد</span>
+        <span className="muted nowrap">حاشیه {number(f.margin, 1)}٪</span>
+      </div>
+      {f.unknownQuantity > 0 && <div className="meta"><span className="muted">{number(f.unknownQuantity)} عدد دیگر قیمت خرید ندارد و حساب نشده.</span></div>}
+    </>
+  ) : <div className="meta"><span className="muted">{number(f.quantity)} عدد · فروش {amount(f.sales)} {money}</span></div>);
+  const value = (f: ProfitFigures) => (f.costedSales ? `${amount(f.profit)} ${money}` : 'نامشخص');
+
+  const body = () => {
+    const { current, previous } = data!;
+    const listed = sort === 'most' ? data!.products.filter((p) => p.costedSales)
+      : sort === 'thin' ? data!.products.filter((p) => p.costedSales).sort((a, b) => a.margin - b.margin)
+        : data!.products.filter((p) => p.unknownQuantity > 0).sort((a, b) => b.unknownSales - a.unknownSales);
+    return (
+      <>
+        <p className="muted period">{range(data!.period)}<span> در برابر {range(data!.comparedPeriod)}</span></p>
+        <div className="card trend">
+          <div className="metrics">
+            {tile(`سود ناخالص (${money})`, amount(current.profit), current.profit, previous.profit)}
+            {tile('حاشیهٔ سود', `${number(current.margin, 1)}٪`, current.margin, previous.margin)}
+            {tile(`فروش حساب‌شده (${money})`, amount(current.costedSales), current.costedSales, previous.costedSales)}
+            {tile(`قیمت خرید آن (${money})`, amount(current.cost), current.cost, previous.cost)}
+          </div>
+          <p className="muted">سود ناخالصِ کالاهای فروخته‌شده در این بازه: مبلغ فروش (بعد از تخفیف، بدون مالیات و هزینهٔ ارسال) منهای قیمت خرید. مرجوعی از همان فروش کم شده است.</p>
+        </div>
+
+        {(current.unknownQuantity > 0 || current.estimatedShare > 0 || current.zeroQuantity > 0 || current.bareRefunds > 0) && (
+          <div className="card">
+            {current.unknownQuantity > 0 && (
+              <p>{number(current.unknownQuantity)} عدد ({amount(current.unknownSales)} {money} فروش) قیمت خرید ندارد و در سود نیامده است.
+                {!current.costedSales && ' اگر قیمت خرید در سایت ثبت شده، افزونهٔ ۰٫۶٫۰ را نصب و «ارسال دوبارهٔ سفارش‌های قبلی» را بزنید.'}</p>
+            )}
+            {current.estimatedShare > 0 && <p>{number(current.estimatedShare, 1)}٪ فروشِ حساب‌شده «برآوردی» است: سفارش قدیمی بوده و با قیمت خرید فعلی محاسبه شده.</p>}
+            {current.zeroQuantity > 0 && <p>{number(current.zeroQuantity)} عدد قیمت خرید «صفر» دارد؛ اگر صفر واقعی نیست، آن را در سایت درست کنید.</p>}
+            {current.bareRefunds > 0 && <p>{amount(current.bareRefunds)} {money} مبلغ برگشتیِ بدون کالا از سود کل کم شده است.</p>}
+          </div>
+        )}
+
+        <h2>محصولات</h2>
+        <div className="pills no-print" role="group" aria-label="ترتیب">
+          {(Object.keys(SORTS) as (keyof typeof SORTS)[]).map((s) => (
+            <button type="button" key={s} aria-pressed={sort === s} onClick={() => { setSort(s); setLimit(PAGE); }}>{SORTS[s]}</button>
+          ))}
+        </div>
+        <div className="card">
+          {listed.length === 0 ? <p className="muted">{sort === 'unknown' ? 'همهٔ کالاهای فروخته‌شده قیمت خرید دارند.' : 'در این بازه محصولی با قیمت خرید فروخته نشده است.'}</p> : (
+            <ul className="rows">
+              {listed.slice(0, limit).map((p) => (
+                <li key={p.key}>
+                  <div className="top">
+                    <span>{p.name}</span>
+                    <b>{sort === 'unknown' ? `${number(p.unknownQuantity)} عدد` : value(p)}</b>
+                  </div>
+                  {sort !== 'unknown' && figures(p)}
+                  {sort !== 'unknown' && p.previousProfit !== 0 && <div className="meta"><span className="muted">نسبت به دورهٔ قبل</span><Change now={p.profit} before={p.previousProfit} /></div>}
+                  {p.variations.length > 0 && (
+                    <button type="button" className="link no-print" aria-expanded={open === p.key} onClick={() => setOpen(open === p.key ? '' : p.key)}>
+                      {open === p.key ? 'بستن' : 'به تفکیک متغیر'}
+                    </button>
+                  )}
+                  {open === p.key && (
+                    <ul className="rows">
+                      {p.variations.filter((v) => sort !== 'unknown' || v.unknownQuantity > 0).map((v) => (
+                        <li key={v.name}>
+                          <div className="top"><span>{v.name}</span><b>{sort === 'unknown' ? `${number(v.unknownQuantity)} عدد` : value(v)}</b></div>
+                          {sort !== 'unknown' && figures(v)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {listed.length > limit && <button type="button" className="link no-print" onClick={() => setLimit(limit + PAGE)}>بیشتر</button>}
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <>
+      <PeriodControls period={period} data={data} />
+      <Status error={error} loading={ready && !data} />
+      {ready && data && body()}
+    </>
+  );
+}
+
+export function ProfitPage({ workspace }: { workspace: Workspace }) {
+  return <StorePage workspace={workspace} title="سود">{(path) => <View path={path} />}</StorePage>;
+}

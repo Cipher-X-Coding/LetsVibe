@@ -131,6 +131,10 @@ export const orderItems = pgTable('order_items', {
   categories: jsonb('categories').$type<{ id: number; name: string }[]>().notNull(),
   /** A variation's options, e.g. colour and size; empty for data sent by plugins before 0.5.0. */
   attributes: jsonb('attributes').$type<{ name: string; value: string }[]>().notNull().default([]),
+  /** The first cost the plugin reported for one piece; null while unknown, which is not zero. */
+  unitCost: numeric('unit_cost', { precision: 20, scale: 4 }),
+  /** The cost was first read well after the sale, so it is today's rather than that day's. */
+  costEstimated: boolean('cost_estimated').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.storeId, t.orderId, t.itemId] }),
   foreignKey({ columns: [t.storeId, t.orderId], foreignColumns: [orders.storeId, orders.orderId] }).onDelete('cascade'),

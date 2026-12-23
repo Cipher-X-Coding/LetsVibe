@@ -37,6 +37,8 @@ const order = z.object({
   items: z.array(z.object({
     id, productId: id, variationId: id, name: text(500), productName: text(500).default(''), quantity: amount, total: amount, tax: amount,
     categories: z.array(z.object({ id, name: text() })).max(100),
+    // What one piece cost the shop; null or absent (plugins before 0.6.0) when not known.
+    unitCost: amount.min(0).nullable().default(null),
     attributes: z.array(z.object({ name: text(), value: text() })).max(20).default([]),
   })).max(2000),
   refunds: z.array(z.object({

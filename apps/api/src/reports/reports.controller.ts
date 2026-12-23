@@ -14,6 +14,7 @@ import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from '
 import { CustomerService, SEGMENTS } from './customers.service.js';
 import { ExportService, jalaliDate } from './export.service.js';
 import { OrderInsightService } from './orders.service.js';
+import { ProfitService } from './profit.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
 import { OCCASIONS } from './occasions.js';
@@ -79,6 +80,7 @@ export class ReportsController {
     @Inject(CustomerService) private readonly people: CustomerService,
     @Inject(OrderInsightService) private readonly insights: OrderInsightService,
     @Inject(TimeService) private readonly time: TimeService,
+    @Inject(ProfitService) private readonly profits: ProfitService,
     @Inject(ExportService) private readonly exports: ExportService,
   ) {}
 
@@ -147,6 +149,14 @@ export class ReportsController {
   async together(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list } = await this.scope(wid, sid, user, 'breakdown');
     return this.insights.together(list, parse(reportQuery, query));
+  }
+
+  /** Profit is money throughout, so there is no redacted form of it. */
+  @Get('stores/:sid/profit')
+  async profit(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'profit');
+    if (viewer.hideAmounts) throw new ForbiddenException('گزارش سود برای کسی که مبلغ‌ها را نمی‌بیند در دسترس نیست');
+    return this.profits.profit(list, parse(reportQuery, query), new Date(), unit);
   }
 
   @Get('stores/:sid/heatmap')

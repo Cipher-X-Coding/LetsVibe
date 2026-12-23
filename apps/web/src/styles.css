@@ -480,3 +480,4 @@ dialog.split ul { margin-block: .5rem 1rem; }
 /* Customers */
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 1rem; align-items: start; }
 .cohorts td span { display: block; min-width: 3.2rem; text-align: center; border-radius: 6px; padding: .1rem .3rem; background: color-mix(in srgb, var(--primary) var(--heat, 0%), transparent); }
+.nowrap { white-space: nowrap; }

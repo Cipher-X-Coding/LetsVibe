@@ -6,6 +6,7 @@ import { stores, users, workspaces } from '../src/db/schema.js';
 import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
 import { CustomerService } from '../src/reports/customers.service.js';
 import { OrderInsightService } from '../src/reports/orders.service.js';
+import { ProfitService } from '../src/reports/profit.service.js';
 import { dayNumber, isoDay } from '../src/reports/jalali.js';
 import { OCCASIONS, occurrences } from '../src/reports/occasions.js';
 import { redactBreakdown, redactCustomers, redactGateways } from '../src/reports/redact.js';
@@ -32,7 +33,7 @@ async function newStore(url: string, changes: Partial<typeof stores.$inferInsert
   return row!;
 }
 
-type Line = { product: number; variation?: number; name: string; parent?: string; total: number; quantity: number; categories?: string[]; attributes?: Record<string, string> };
+type Line = { product: number; variation?: number; name: string; parent?: string; total: number; quantity: number; cost?: number | null; categories?: string[]; attributes?: Record<string, string> };
 interface Fake {
   id: number; paid: string; lines: Line[]; province?: string; city?: string; payment?: string; shipping?: number;
   coupons?: { code: string; discount: number }[];
@@ -54,7 +55,7 @@ async function load(store: typeof stores.$inferSelect, orders: Fake[]) {
         coupons: o.coupons ?? [], createdAt: o.paid, paidAt: o.paid,
         items: o.lines.map((l, j) => ({
           id: j + 1, productId: l.product, variationId: l.variation ?? 0, name: l.name, productName: l.parent ?? '',
-          quantity: l.quantity, total: l.total, tax: 0, categories: (l.categories ?? []).map((name, k) => ({ id: k + 1, name })),
+          quantity: l.quantity, total: l.total, tax: 0, unitCost: l.cost ?? null, categories: (l.categories ?? []).map((name, k) => ({ id: k + 1, name })),
           attributes: Object.entries(l.attributes ?? {}).map(([name, value]) => ({ name, value })),
         })),
         refunds: (o.refunds ?? []).map((r, j) => ({
@@ -315,6 +316,44 @@ describe('customers', () => {
     assert.deepEqual(r.products.map((p) => [p.name, p.sold, p.returned, p.variations.map((v) => [v.name, v.sold, v.returned])]),
       [['کفش', 7, 3, [['۴۰', 5, 2], ['۴۱', 2, 1]]]]);
     assert.deepEqual(r.attributes.map((a) => [a.name, a.values.map((v) => [v.name, v.rate])]), [['سایز', [['۴۰', 40], ['۴۱', 50]]]]);
+  });
+
+  it('tells profit from the cost each line had, and leaves unknown costs out', async () => {
+    const store = await newStore('https://profit.example');
+    const line = (product: number, total: number, quantity: number, cost: number | null) =>
+      ({ product, name: `کالا ${product}`, total, quantity, cost });
+    await load(store, [
+      // One of the two comes back: 100 of sales and 60 of cost stay.
+      { id: 1, paid: at(23), lines: [line(1, 200, 2, 60)], refunds: [{ at: at(24), net: 100, lines: [{ product: 1, total: 100, quantity: 1 }] }] },
+      // Unknown is not free; a real zero is.
+      { id: 2, paid: at(23), lines: [line(2, 500, 1, null), line(3, 50, 1, 0)] },
+      { id: 3, paid: at(23), status: 'refunded', lines: [line(1, 200, 2, 60)], refunds: [{ at: at(24), net: 200 }] },
+      // Money back without a product comes off the whole.
+      { id: 4, paid: at(23), lines: [line(1, 100, 1, 70)], refunds: [{ at: at(24), net: 10 }] },
+    ]);
+    const { report } = services();
+    const profit = () => new ProfitService(server.db, report).profit([store], query(), NOW);
+    const r = await profit();
+    assert.deepEqual([r.current.sales, r.current.costedSales, r.current.cost, r.current.profit, r.current.unknownSales, r.current.unknownQuantity, r.current.zeroQuantity, r.current.bareRefunds],
+      [750, 250, 130, 110, 500, 1, 1, 10]);
+    assert.deepEqual(r.products.map((p) => [p.name, p.profit, p.cost, p.unknownQuantity]),
+      [['کالا 3', 50, 0, 0], ['کالا 1', 70, 130, 0], ['کالا 2', 0, 0, 1]].sort((a, b) => (b[1] as number) - (a[1] as number)));
+
+    // A newer snapshot with another price keeps the first cost; one that was unknown is filled in.
+    await new SyncService(server.db).apply(store.id, syncBody.parse({
+      store: { name: store.name, currency: store.currency, timezone: store.timezone, piiEnabled: true },
+      snapshotAt: 2, deleted: [], pending: 0, importTotal: 0, importDone: 0,
+      orders: [{
+        id: 2, number: '2', status: 'completed', currency: 'IRT', total: 550, totalTax: 0, shippingTotal: 0, shippingTax: 0, discountTotal: 0, feeTotal: 0,
+        paymentMethod: '', shippingMethod: '', province: '', city: '', customerKey: '', customer: null, coupons: [], createdAt: at(23), paidAt: at(23), refunds: [],
+        items: [
+          { id: 1, productId: 2, variationId: 0, name: 'کالا 2', quantity: 1, total: 500, tax: 0, categories: [], unitCost: 300 },
+          { id: 2, productId: 3, variationId: 0, name: 'کالا 3', quantity: 1, total: 50, tax: 0, categories: [], unitCost: 40 },
+        ],
+      }],
+    }));
+    const later = await profit();
+    assert.deepEqual([later.current.cost, later.current.profit, later.current.unknownQuantity], [430, 310, 0]);
   });
 
   it('counts which gateways lose orders, and what is bought together', async () => {

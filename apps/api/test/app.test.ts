@@ -254,6 +254,23 @@ describe('customer list', () => {
   });
 });
 
+describe('profit', () => {
+  it('needs its own permission, and sight of amounts', async () => {
+    const owner = await signup('profit-owner@example.com');
+    await db.insert(stores).values({ workspaceId: owner.workspace, name: 's', url: 'https://profit-access.example', currency: 'IRT', timezone: 'Asia/Tehran' });
+    const join = async (email: string, sections: string[], hideAmounts: boolean) => {
+      const { body } = await owner.c('POST', `workspaces/${owner.workspace}/invites`, { label: 'همکار', sections, allStores: true, hideAmounts });
+      const member = client();
+      assert.equal((await member('POST', 'auth/register', { name: 'همکار', email, password: 'password123', invite: body.token })).status, 201);
+      return (await member('GET', `workspaces/${owner.workspace}/stores/all/profit`)).status;
+    };
+    assert.equal((await owner.c('GET', `workspaces/${owner.workspace}/stores/all/profit`)).status, 200);
+    assert.equal(await join('profit-none@example.com', ['overview', 'breakdown'], false), 403);
+    assert.equal(await join('profit-hidden@example.com', ['profit'], true), 403);
+    assert.equal(await join('profit-yes@example.com', ['profit'], false), 200);
+  });
+});
+
 describe('account security', () => {
   const signIn = async (email: string, password: string) => {
     const c = client();
