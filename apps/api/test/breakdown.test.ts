@@ -646,3 +646,29 @@ describe('stock', () => {
     ]);
   });
 });
+
+describe('slipping customers and first products', () => {
+  it('finds regulars who are late, and how often a first product brings people back', async () => {
+    const store = await newStore('https://loyalty.example');
+    const sale = (id: number, buyer: string, paid: string, product = 1): Fake =>
+      ({ id, buyer, paid, lines: [{ product, name: `کالا ${product}`, total: 100, quantity: 1 }] });
+    const day = (date: string) => `${date}T10:00:00+03:30`;
+    await load(store, [
+      // Bought every ten days, then stayed away for months.
+      sale(1, 'late', day('2026-08-01')), sale(2, 'late', day('2026-08-11')), sale(3, 'late', day('2026-08-21'), 2),
+      // Buys every hundred days, so a hundred and ten days is not yet late.
+      sale(4, 'slow', day('2026-05-26')), sale(5, 'slow', day('2026-09-03')),
+      // Four more who started with product 1 and never came back, and one too recent to count.
+      sale(6, 'a', day('2026-07-01')), sale(7, 'b', day('2026-07-01')), sale(8, 'c', day('2026-07-01')), sale(9, 'd', day('2026-07-01')),
+      sale(10, 'e', at(23)),
+    ]);
+    const { report } = services();
+    const people = new CustomerService(server.db, report);
+    const late = await people.slipping([store], query(), NOW);
+    assert.deepEqual(late.people.map((p) => [p.name, p.every, p.purchases, p.items, p.sales]), [['late', 10, 3, ['کالا 2'], 300]]);
+    const first = await people.firstProducts([store], query(), NOW);
+    // late came back in 10 days; slow only after 100.
+    assert.deepEqual([first.customers, first.rate], [6, 16.7]);
+    assert.deepEqual(first.products.map((p) => [p.name, p.customers, p.returned, p.medianDays]), [['کالا 1', 6, 1, 10]]);
+  });
+});

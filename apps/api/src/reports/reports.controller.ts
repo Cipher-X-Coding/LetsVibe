@@ -139,6 +139,41 @@ export class ReportsController {
     });
   }
 
+  @Get('stores/:sid/customers/first-products')
+  async firstProducts(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    const { group } = parse(z.object({ group: gatewayGroup }), query);
+    const data = await this.people.firstProducts(list, parse(reportQuery, query), new Date(), unit, group);
+    return viewer.hideAmounts ? { ...data, products: data.products.map(({ salesPerCustomer: _hidden, ...p }) => p) } : data;
+  }
+
+  /** Names and phone numbers, so for those who may look customers up. */
+  @Get('stores/:sid/customers/slipping')
+  async slipping(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'lookup');
+    const { group } = parse(z.object({ group: gatewayGroup }), query);
+    const data = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group);
+    return viewer.hideAmounts ? { ...data, people: data.people.map(({ sales: _hidden, ...p }) => p) } : data;
+  }
+
+  /** The whole list as a file, like the other customer lists for the owner alone. */
+  @Get('stores/:sid/customers/slipping/export')
+  async slippingList(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    if (!viewer.owner) throw new ForbiddenException('فهرست مشتریان فقط برای مالک است');
+    const { group } = parse(z.object({ group: gatewayGroup }), query);
+    const { shownCurrency, people } = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group);
+    const money = shownCurrency === 'IRT' ? 'تومان' : shownCurrency === 'IRR' ? 'ریال' : shownCurrency;
+    const body = await toXlsx([{ name: 'رو به رفتن', rows: [
+      ['نام', 'موبایل', 'ایمیل', 'دفعات خرید', 'فاصلهٔ معمول (روز)', 'روز از آخرین خرید', 'آخرین خرید', 'کالاهای آخرین خرید', `مبلغ خرید (${money})`],
+      ...people.map((p) => [p.name, p.mobile, p.email, p.purchases, p.every, p.ago, jalaliDate(p.last), p.items.join('، '), p.sales]),
+    ] }]);
+    return new StreamableFile(body, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="ravand-slipping-customers.xlsx"',
+    });
+  }
+
   /** Pieces only, so there is nothing to hide from members who may not see amounts. */
   @Get('stores/:sid/returns')
   async returns(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {

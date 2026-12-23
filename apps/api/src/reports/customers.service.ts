@@ -26,8 +26,20 @@ export type SegmentKey = (typeof SEGMENTS)[number]['key'];
 /** Days between a customer's first and second purchase; each bucket ends at its number. */
 const GAPS = [7, 30, 60, 90, 180, Infinity];
 
+/** A first purchase is followed this long for a second one, so early and late customers compare fairly. */
+const RETURN_DAYS = 90;
+/** Fewer first buyers than this say nothing about a product. */
+const FEWEST_BUYERS = 5;
+
+/**
+ * A regular customer is slipping when they have now stayed away twice as long as they usually do, and
+ * at least this many days; after a year they count as gone.
+ */
+const SLIPPING_AFTER = 45;
+const GONE_AFTER = 365;
+
 /** `group` is the gateway group the order was paid through; empty when its gateway is in none. */
-interface Purchase { day: number; second: number; amount: number; group: string }
+interface Purchase { id: string; day: number; second: number; amount: number; group: string }
 export interface Customer {
   store: string;
   key: string;
@@ -65,15 +77,15 @@ export class CustomerService {
     const stores = await Promise.all(scope.stores.map(async (s) => {
       const { orders, rial, saleTime } = this.reports.counted(s.store, s.tz, s.range, scope.currency);
       const groupOf = gatewayGroups(s.store);
-      const { rows } = await this.db.execute<{ key: string; at: string; amount: string; method: string }>(sql`
-        select o.customer_key as key, o.payment_method as method, to_char(${saleTime} at time zone ${s.tz}, 'YYYY-MM-DD HH24:MI:SS') as at,
+      const { rows } = await this.db.execute<{ id: string; key: string; at: string; amount: string; method: string }>(sql`
+        select o.order_id::text as id, o.customer_key as key, o.payment_method as method, to_char(${saleTime} at time zone ${s.tz}, 'YYYY-MM-DD HH24:MI:SS') as at,
           (o.total - coalesce((select sum(r.total) from refunds r where r.store_id = o.store_id and r.order_id = o.order_id), 0)) * ${rial} as amount
         from orders o where ${orders} order by ${saleTime}, o.order_id`);
       const customers = new Map<string, Customer>();
       const unknown: Purchase[] = [];
       for (const row of rows) {
         const [h, m, sec] = row.at.slice(11).split(':').map(Number);
-        const purchase = { day: dayNumber(row.at.slice(0, 10)), second: h! * 3600 + m! * 60 + sec!, amount: Number(row.amount), group: matching(groupOf(row.method) ?? '') };
+        const purchase = { id: row.id, day: dayNumber(row.at.slice(0, 10)), second: h! * 3600 + m! * 60 + sec!, amount: Number(row.amount), group: matching(groupOf(row.method) ?? '') };
         if (!row.key) {
           unknown.push(purchase);
           continue;
@@ -227,19 +239,118 @@ export class CustomerService {
     };
   }
 
+  /** What is in every order of a store, by order. */
+  private async items(store: string) {
+    const { rows } = await this.db.execute<{ order: string; product: string; name: string }>(sql`
+      select order_id::text as "order", product_id::text as product, coalesce(nullif(product_name, ''), name) as name
+      from order_items where store_id = ${store} order by order_id, item_id`);
+    const byOrder = new Map<string, { product: string; name: string }[]>();
+    for (const row of rows) byOrder.set(row.order, [...(byOrder.get(row.order) ?? []), row]);
+    return byOrder;
+  }
+
+  /** The latest name, phone and email of each customer; only stores that send details have them. */
+  private async details(store: string) {
+    const { rows } = await this.db.execute<{ key: string; customer: { name: string; mobile: string; email: string } }>(sql`
+      select distinct on (customer_key) customer_key as key, customer from orders
+      where store_id = ${store} and not deleted and customer is not null and customer_key <> ''
+      order by customer_key, created_at desc`);
+    return new Map(rows.map((r) => [r.key, r.customer]));
+  }
+
+  private known(list: ReportStore[], group?: string) {
+    const known = new Set(['', ...list.flatMap((s) => s.paymentGroups ?? []).map((g) => matching(g.name))]);
+    return group !== undefined && known.has(group) ? group : null;
+  }
+
+  /**
+   * For each product: of the customers whose first purchase had it, how many bought again within
+   * RETURN_DAYS. Only those who started at least that long ago are counted.
+   */
+  async firstProducts(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
+    const { scope, stores } = await this.history(list, query, clock, unitOfAll);
+    const chosen = this.known(list, group);
+    const total = { customers: 0, returned: 0 };
+    const products = new Map<string, { name: string; customers: number; returned: number; waits: number[]; sales: number }>();
+    for (const s of stores) {
+      const items = await this.items(s.store.id);
+      for (const c of s.customers) {
+        const first = c.days[0]!;
+        if ((chosen !== null && c.group !== chosen) || s.now.day - first < RETURN_DAYS) continue;
+        const wait = c.days.length > 1 ? c.days[1]! - first : Infinity;
+        const back = wait <= RETURN_DAYS;
+        total.customers++;
+        if (back) total.returned++;
+        const bought = new Map(c.orders.filter((o) => o.day === first).flatMap((o) => items.get(o.id) ?? [])
+          // A product since deleted has no number left to tell it apart by.
+          .filter((i) => i.product !== '0').map((i) => [i.product, i.name]));
+        const sales = c.orders.reduce((t, o) => t + o.amount, 0);
+        for (const [product, name] of bought) {
+          const key = `${s.store.id}:${product}`;
+          let row = products.get(key);
+          if (!row) products.set(key, (row = { name, customers: 0, returned: 0, waits: [], sales: 0 }));
+          row.customers++;
+          row.sales += sales;
+          if (back) {
+            row.returned++;
+            row.waits.push(wait);
+          }
+        }
+      }
+    }
+    return {
+      currency: scope.currency,
+      shownCurrency: scope.shown,
+      days: RETURN_DAYS,
+      fewest: FEWEST_BUYERS,
+      customers: total.customers,
+      rate: percent(total.returned, total.customers),
+      products: [...products].filter(([, p]) => p.customers >= FEWEST_BUYERS)
+        .map(([key, p]) => ({
+          key, name: p.name, customers: p.customers, returned: p.returned, rate: percent(p.returned, p.customers),
+          medianDays: median(p.waits), salesPerCustomer: Math.round((p.sales / p.customers / scope.factor) * 100) / 100,
+        }))
+        .sort((a, b) => b.rate - a.rate || b.customers - a.customers),
+    };
+  }
+
+  /** Regular customers who have stayed away much longer than usual, the biggest buyers first. */
+  async slipping(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
+    const { scope, stores } = await this.history(list, query, clock, unitOfAll);
+    const chosen = this.known(list, group);
+    const people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales: number }[] = [];
+    let withoutDetails = 0;
+    for (const s of stores) {
+      const [items, details] = await Promise.all([this.items(s.store.id), this.details(s.store.id)]);
+      for (const c of s.customers) {
+        if (c.days.length < 2 || (chosen !== null && c.group !== chosen)) continue;
+        const every = median(c.days.slice(1).map((day, i) => day - c.days[i]!))!;
+        const ago = s.now.day - c.days.at(-1)!;
+        if (ago <= Math.max(SLIPPING_AFTER, every * 2) || ago > GONE_AFTER) continue;
+        const found = details.get(c.key);
+        if (!found) {
+          withoutDetails++;
+          continue;
+        }
+        people.push({
+          key: `${s.store.id}:${c.key}`, name: found.name, mobile: found.mobile, email: found.email,
+          purchases: c.days.length, every, ago, last: isoDay(c.days.at(-1)!),
+          items: [...new Set(c.orders.filter((o) => o.day === c.days.at(-1)).flatMap((o) => items.get(o.id) ?? []).map((i) => i.name))],
+          sales: Math.round((c.orders.reduce((t, o) => t + o.amount, 0) / scope.factor) * 100) / 100,
+        });
+      }
+    }
+    return { currency: scope.currency, shownCurrency: scope.shown, withoutDetails, people: people.sort((a, b) => b.sales - a.sales) };
+  }
+
   /** The people of one segment with their details, for the owner to contact. Stores must send details. */
   async members(list: ReportStore[], segment: SegmentKey, query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const today = Math.max(...stores.map((s) => s.now.day));
-    const known = new Set(['', ...list.flatMap((s) => s.paymentGroups ?? []).map((g) => matching(g.name))]);
-    const chosen = group !== undefined && known.has(group) ? group : null;
+    const chosen = this.known(list, group);
     const people: { name: string; mobile: string; email: string; purchases: number; sales: number; last: string }[] = [];
     for (const s of stores) {
-      const { rows } = await this.db.execute<{ key: string; customer: { name: string; mobile: string; email: string } }>(sql`
-        select distinct on (customer_key) customer_key as key, customer from orders
-        where store_id = ${s.store.id} and not deleted and customer is not null and customer_key <> ''
-        order by customer_key, created_at desc`);
-      const details = new Map(rows.map((r) => [r.key, r.customer]));
+      const details = await this.details(s.store.id);
       for (const c of s.customers) {
         const found = details.get(c.key);
         if (!found || (chosen !== null && c.group !== chosen) || segmentOf(c, today) !== segment) continue;
