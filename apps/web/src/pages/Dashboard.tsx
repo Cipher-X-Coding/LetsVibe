@@ -1,6 +1,7 @@
+import { Link } from 'react-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
-import { api, currencyName, type Report, type Metrics, type Workspace } from '../api';
+import { api, type Alerts, currencyName, type Report, type Metrics, type Workspace } from '../api';
 import { Chart } from '../Chart';
 import { ExportBar } from '../Export';
 import { amountIn, Change, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
@@ -138,6 +139,29 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
   );
 }
 
+/** What is unlike usual today, above the figures. */
+function Warnings({ path, all }: { path: string; all: boolean }) {
+  const load = useCallback(() => api<Alerts>(`${path}/alerts`), [path]);
+  const { data } = useLive(load);
+  if (!data) return null;
+  if (!data.alerts.length) return <p className="muted no-print">امروز هشداری نیست.</p>;
+  return (
+    <section className="card alerts no-print" aria-label="هشدارها">
+      <h2>هشدارها</h2>
+      <ul>
+        {data.alerts.map((a) => (
+          <li key={a.key} className={a.level}>
+            <Link to={a.to}>
+              <b>{a.title}{all && <span className="muted"> · {a.storeName}</span>}</b>
+              <span className="muted">{a.detail}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ReportView({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
   const period = usePeriod();
   const [unit, setUnit] = useState<keyof typeof UNITS>('');
@@ -154,6 +178,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
 
   return (
     <>
+      <Warnings path={path} all={all} />
       <PeriodControls period={period} data={data} actions={ready && data && (
         <ExportBar workspace={workspace} path={path} query={`${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
       )} />

@@ -94,6 +94,9 @@ export interface Customers extends Money {
   secondPurchase: { customers: number; medianDays: number | null; buckets: { upTo: number | null; customers: number; share: number }[] };
   segments: { key: string; name: string; rule: string; customers: number; share: number; sales?: number; daysSince: number }[];
 }
+export interface Alerts {
+  alerts: { key: string; store: string; storeName: string; level: 'bad' | 'warn' | 'good'; title: string; detail: string; to: string }[];
+}
 export interface FirstProducts extends Money {
   days: number; fewest: number; customers: number; rate: number;
   products: { key: string; name: string; customers: number; returned: number; rate: number; medianDays: number | null; salesPerCustomer?: number }[];
