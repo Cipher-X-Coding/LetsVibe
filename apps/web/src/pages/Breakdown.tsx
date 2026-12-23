@@ -187,16 +187,25 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     </>
   );
 
+  const tabs = ([...Object.keys(DIMENSIONS), ...Object.keys(ORDER_TABS)] as Tab[])
+    .map((d) => [d, d === 'insight' || d === 'success' || d === 'together' ? ORDER_TABS[d] : DIMENSIONS[d].label] as const);
+  const choose = (d: Tab) => {
+    if (focus) setParams({}, { replace: true });
+    setTab(d); setLimit(PAGE); setOpen([]); setSearch('');
+    if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount');
+  };
+
   return (
     <>
       <PeriodControls period={period} data={data} noCompare={tab === 'together'} actions={ready && shown && (
         <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
       )} />
-      <Glide className="pills" role="group" aria-label="تفکیک بر اساس">
-        {([...Object.keys(DIMENSIONS), ...Object.keys(ORDER_TABS)] as Tab[]).map((d) => (
-          <button type="button" key={d} aria-pressed={tab === d} onClick={() => { if (focus) setParams({}, { replace: true }); setTab(d); setLimit(PAGE); setOpen([]); setSearch(''); if (sort === 'items' || sort.startsWith('group:')) setSort(hide ? 'quantity' : 'amount'); }}>{d === 'insight' || d === 'success' || d === 'together' ? ORDER_TABS[d] : DIMENSIONS[d].label}</button>
-        ))}
+      <Glide className="pills wide-only" role="group" aria-label="تفکیک بر اساس">
+        {tabs.map(([d, label]) => <button type="button" key={d} aria-pressed={tab === d} onClick={() => choose(d)}>{label}</button>)}
       </Glide>
+      <div className="toolbar narrow-only">
+        <Select label="تفکیک بر اساس" prefix="نمایش: " icon="breakdown" value={tab} options={tabs} onChange={choose} />
+      </div>
       {tab === 'insight' && <ProductReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'success' && <GatewayReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'together' && <TogetherReport path={path} ready={ready} query={query} hide={hide} />}
