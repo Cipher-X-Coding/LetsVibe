@@ -158,8 +158,9 @@ try {
   const shopper = Number(php(`
     $u = wp_create_user("09350000000", "password-123", "s${Date.now()}@example.com");
     update_user_meta($u, "billing_phone", "09350000000"); echo $u;`));
-  php(`
-    wp_set_current_user(${shopper}); wc_load_cart();
+  // The user is given to wp-cli so that the session is theirs from the start, as on the site.
+  wp(`--user=${shopper}`, 'eval', `
+    wc_load_cart();
     $p = new WC_Product_Simple(); $p->set_name("سبد رهاشده"); $p->set_regular_price("40000"); $p->save();
     WC()->cart->add_to_cart($p->get_id(), 3); WC()->cart->calculate_totals(); WC()->cart->set_session(); WC()->session->save_data();`);
   php('Ravand_Cart::send();');
