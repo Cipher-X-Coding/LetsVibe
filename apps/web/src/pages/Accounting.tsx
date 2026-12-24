@@ -26,6 +26,24 @@ const Sum = ({ value, amount }: { value: number; amount: (v: number) => string }
     : <bdi dir="ltr" className={value < 0 ? 'minus' : ''}>{value < 0 ? '−' : ''}{amount(Math.abs(value))}</bdi>
 );
 
+/** One bar a group, as long as its figure is large; a loss is red. */
+function Shares({ title, rows, amount, money, open }: {
+  title: string; rows: { id: string; name: string; value: number }[]; amount: (v: number) => string; money: string; open: (id: string) => void;
+}) {
+  const largest = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
+  return (
+    <div className="card">
+      <h3>{title} <small className="muted">{money}</small></h3>
+      {rows.map((r) => (
+        <button type="button" className="share" key={r.id} onClick={() => open(r.id)}>
+          <span className="row"><span>{r.name}</span><Sum value={r.value} amount={amount} /></span>
+          <i className={r.value < 0 ? 'loss' : ''} style={{ width: `${Math.abs(r.value) / largest * 100}%` }} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The comparison's lines under the heading each one follows. */
 function sections<T extends { section: string }>(lines: T[]) {
   const found: [string, T[]][] = [];
@@ -169,8 +187,14 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
     }
     if (tab === 'compare') {
       const columns = d.comparison;
+      const groups = columns.filter((c) => c.id !== '*');
       return (
         <>
+          <Shares title="درآمد خالص دوره" money={money} amount={amount}
+            rows={groups.map((c) => ({ ...c, value: c.statement.sales + c.statement.chequeSales + c.statement.charged - c.statement.returned }))}
+            open={(id) => { setChannel(id); setTab('pnl'); }} />
+          <Shares title="سود خالص دوره" money={money} amount={amount}
+            rows={groups.map((c) => ({ ...c, value: c.statement.net }))} open={(id) => { setChannel(id); setTab('pnl'); }} />
           {/* One table a section, so the names of the columns are never far away. */}
           {sections(comparisonLines(columns)).map(([title, lines]) => (
             <div className="card scroll" key={title}>
@@ -251,7 +275,7 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
         </Help>
       </div>
       <p className="print-only">{tabs.find(([k]) => k === tab)?.[1]}{channel !== '*' && data && data.since !== null && ` · ${data.channels.find((c) => c.id === channel)?.name ?? 'بدون دسته'}`}</p>
-      <Status error={error || failed} loading={!data} />
+      <Status error={error || failed} loading={!data} shape="table" />
       {data && data.since === null && <div className="card"><p>اول در <Link to="/cash">موجودی نقدی</Link> تاریخ شروع را تعیین کنید.</p></div>}
       {data && data.since !== null && (
         <>
@@ -274,8 +298,10 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
               {' '}<PrintButton label="چاپ" />
             </span>
           </div>
-          <Select label="گزارش" prefix="گزارش: " className="report-pick" value={tab} options={tabs} onChange={(key) => { setTab(key); setOpened(undefined); }} />
-          {grouped && tab !== 'compare' && <ChannelPick channels={data.channels} value={channel} onChange={(v) => { setChannel(v); setOpened(undefined); }} />}
+          <div className="picks filters">
+            <Select label="گزارش" prefix="گزارش: " className="report-pick" value={tab} options={tabs} onChange={(key) => { setTab(key); setOpened(undefined); }} />
+            {grouped && tab !== 'compare' && <ChannelPick channels={data.channels} value={channel} onChange={(v) => { setChannel(v); setOpened(undefined); }} />}
+          </div>
           {body(data)}
         </>
       )}

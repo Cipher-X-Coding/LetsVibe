@@ -4,7 +4,7 @@ import { api, type Store, type Workspace } from './api';
 import { DatePicker, jalaliText } from './DatePicker';
 import { secret } from './privacy';
 import { refreshers } from './pull';
-import { Option, Popover, Select, Status, useLoad } from './ui';
+import { Option, Popover, Select, Status, useLoad, type Shape } from './ui';
 
 const PRESETS = {
   today: 'امروز', yesterday: 'دیروز', '7d': '۷ روز', '30d': '۳۰ روز',
@@ -106,7 +106,7 @@ export function PeriodControls({ period, data, noCompare, actions, extra }: {
   const chosenRange = preset === 'custom' && period.ready ? range({ from, to }) : PRESETS[preset];
   return (
     <>
-      <div className="toolbar">
+      <div className="toolbar filters">
         <Popover icon="calendar" label={chosenRange} title="بازهٔ زمانی" className="periods">
           {(close) => (
             <>
@@ -126,7 +126,7 @@ export function PeriodControls({ period, data, noCompare, actions, extra }: {
           )}
         </Popover>
         {!noCompare && (
-          <Popover icon="compare" label={`مقایسه با ${COMPARE[compare]}`} title="مقایسه با">
+          <Popover icon="compare" label={<><span className="long">مقایسه با </span>{COMPARE[compare]}</>} name={`مقایسه با ${COMPARE[compare]}`} title="مقایسه با">
             {(close) => (
               <div className="options">
                 {(Object.keys(COMPARE) as (keyof typeof COMPARE)[]).map((c) => (
@@ -146,8 +146,8 @@ export function PeriodControls({ period, data, noCompare, actions, extra }: {
 }
 
 /** A page title with the store choice; `path` is the API prefix of the chosen store or of all of them. */
-export function StorePage({ workspace, title, children }: {
-  workspace: Workspace; title: string; children: (path: string, all: boolean) => ReactNode;
+export function StorePage({ workspace, title, shape, children }: {
+  workspace: Workspace; title: string; shape?: Shape; children: (path: string, all: boolean) => ReactNode;
 }) {
   const load = useCallback(() => api<Store[]>(`workspaces/${workspace.id}/stores`), [workspace.id]);
   const { data, error } = useLoad(load);
@@ -165,7 +165,7 @@ export function StorePage({ workspace, title, children }: {
         )}
       </div>
       <p className="print-only">{all ? 'همهٔ فروشگاه‌ها' : store?.name}</p>
-      <Status error={error} loading={!data} />
+      <Status error={error} loading={!data} shape={shape} />
       {data?.length === 0 && (
         <div className="card empty">
           <p className="muted">هنوز فروشگاهی در دسترس نیست.</p>

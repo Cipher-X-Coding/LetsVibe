@@ -37,6 +37,16 @@ applyTheme(saved ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark'
 void navigator.serviceWorker?.register('/sw.js').catch(() => {});
 holdToCopy();
 
+// The side the page comes in from, following the order of the menu: further along comes from the left.
+let shownPage = { path: '', from: undefined as 'left' | 'right' | undefined };
+function slide(path: string, order: string[]) {
+  if (path !== shownPage.path) {
+    const at = (p: string) => order.indexOf(`/${p.split('/')[1]}`);
+    shownPage = { path, from: shownPage.path ? (at(path) >= at(shownPage.path) ? 'left' : 'right') : undefined };
+  }
+  return shownPage.from;
+}
+
 function App() {
   const [me, setMe] = useState<Me | null>();
   const [error, setError] = useState('');
@@ -177,7 +187,7 @@ function App() {
       <PullToRefresh />
       <Search key={`search-${workspace.id}`} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
-        <div className="page" key={location.pathname}>
+        <div className="page" data-from={slide(location.pathname, [...reports, ...work, ...manage].map(([to]) => to))} key={location.pathname}>
         <Routes>
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}

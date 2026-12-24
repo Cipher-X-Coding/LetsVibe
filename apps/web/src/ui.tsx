@@ -1,6 +1,8 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon, type IconName } from './icons';
+import { track, useSwipeDown } from './motion';
+import { toast } from './toast';
 
 export function Field(props: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   const { label, ...input } = props;
@@ -13,8 +15,8 @@ export function Field(props: { label: string } & React.InputHTMLAttributes<HTMLI
 }
 
 /** A form that disables itself while submitting and shows the server's error. */
-export function Form({ onSubmit, submit, children }: {
-  onSubmit: () => Promise<void>; submit: string; children: ReactNode;
+export function Form({ onSubmit, submit, saved, children }: {
+  onSubmit: () => Promise<void>; submit: string; saved?: string; children: ReactNode;
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,6 +26,7 @@ export function Form({ onSubmit, submit, children }: {
     setError('');
     try {
       await onSubmit();
+      if (saved) toast(saved);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -42,21 +45,39 @@ export function Form({ onSubmit, submit, children }: {
 export function useLoad<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
+  // An answer to an earlier question never overwrites a later one.
+  const asked = useRef(0);
   const reload = useCallback(async () => {
+    const own = ++asked.current;
     try {
-      setData(await load());
+      const found = await load();
+      if (own !== asked.current) return;
+      setData(found);
       setError('');
     } catch (err) {
-      setError((err as Error).message);
+      if (own === asked.current) setError((err as Error).message);
     }
   }, [load]);
-  useEffect(() => { void reload(); }, [reload]);
+  // Only a first load or a new choice is waited for; the quiet refreshes are not.
+  useEffect(() => { void track(reload()); }, [reload]);
   return { data, error, reload };
 }
 
-export function Status({ error, loading }: { error: string; loading: boolean }) {
+/** The outline of what is coming, so the page does not jump when it arrives. */
+export type Shape = 'figures' | 'list' | 'table' | 'bank';
+
+const bones = (count: number, className: string) => Array.from({ length: count }, (_, i) => <i className={className} key={i} />);
+
+export function Status({ error, loading, shape = 'list' }: { error: string; loading: boolean; shape?: Shape }) {
   if (error) return <p className="error" role="alert">{error}</p>;
-  return loading ? <div className="skeleton" role="status"><span className="sr-only">در حال بارگذاری…</span></div> : null;
+  return loading ? (
+    <div className={`skeleton ${shape}`} role="status">
+      <span className="sr-only">در حال بارگذاری…</span>
+      {shape === 'figures' && <div className="card tiles">{bones(4, 'bone tile')}</div>}
+      {shape === 'bank' && <i className="bone bank" />}
+      <div className="card">{shape === 'table' ? bones(7, 'bone line-bone') : bones(shape === 'list' ? 5 : 3, 'bone entry')}</div>
+    </div>
+  ) : null;
 }
 
 export const Logo = () => (
@@ -132,6 +153,8 @@ export function Popover({ icon, label, name, title, className, children }: {
     return () => document.removeEventListener('pointerdown', outside);
   }, [open, close]);
 
+  useSwipeDown(panel, open, close);
+
   // Android's back button closes the sheet instead of leaving the page.
   useEffect(() => {
     const Watcher = (window as { CloseWatcher?: new () => { onclose: () => void; destroy: () => void } }).CloseWatcher;
@@ -143,7 +166,7 @@ export function Popover({ icon, label, name, title, className, children }: {
 
   function keys(e: React.KeyboardEvent) {
     if (state === 'closed') return;
-    if (e.key === 'Escape') { e.stopPropagation(); return dismiss(); }
+    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); return dismiss(); }
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!step || !(e.target as HTMLElement).matches('.option, .trigger, a')) return;
     const items = [...panel.current!.querySelectorAll<HTMLElement>('.option:not(:disabled), a')];
@@ -271,5 +294,28 @@ export function Section({ title, hint, children }: { title: string; hint: string
       </div>
       <div className="card">{children}</div>
     </section>
+  );
+}
+
+/** A button that opens a form over the page, from the bottom on phones; saving or dragging it down closes it. */
+export function Sheet({ label, title, children }: { label: string; title: string; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { if (open) dialog.current!.showModal(); }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useSwipeDown(dialog, open, close);
+  return (
+    <>
+      <button type="button" className="primary opener no-print" onClick={() => setOpen(true)}>+ {label}</button>
+      {open && (
+        <dialog ref={dialog} className="sheet-form" aria-label={title} onClose={close}
+          onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+          <div>
+            <div className="sheet-head"><h2>{title}</h2><button type="button" className="ghost" onClick={close}>بستن</button></div>
+            {children(close)}
+          </div>
+        </dialog>
+      )}
+    </>
   );
 }

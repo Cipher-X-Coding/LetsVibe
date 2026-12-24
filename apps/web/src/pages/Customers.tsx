@@ -236,7 +236,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
         {tabs.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </Glide>
       {tab === 'overview' ? <PeriodControls period={period} data={data} extra={filter} /> : filter && <div className="toolbar">{filter}</div>}
-      <Status error={error} loading={ready && !data} />
+      <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && tab === 'overview' && body()}
       {(tab === 'due' || tab === 'slipping') && <SlippingList key={tab} kind={tab} workspace={workspace} path={path} query={asked} />}
       {tab === 'troubled' && <TroubledList path={path} query={asked} />}
@@ -246,5 +246,5 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
 }
 
 export function CustomersPage({ workspace }: { workspace: Workspace }) {
-  return <StorePage workspace={workspace} title="مشتریان">{(path) => <View workspace={workspace} path={path} />}</StorePage>;
+  return <StorePage workspace={workspace} title="مشتریان" shape="figures">{(path) => <View workspace={workspace} path={path} />}</StorePage>;
 }

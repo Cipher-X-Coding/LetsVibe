@@ -6,6 +6,8 @@ export async function api<T = unknown>(path: string, method = 'GET', body?: unkn
   try {
     res = await fetch(`/api/${path}`, {
       method,
+      // A removal sent while the app is closing still arrives.
+      keepalive: method === 'DELETE',
       headers: { 'x-ravand': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });

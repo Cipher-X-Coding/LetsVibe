@@ -232,7 +232,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
       <PeriodControls period={period} data={data} actions={ready && data && (
         <ExportBar workspace={workspace} path={path} query={`${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
       )} />
-      <Status error={error} loading={ready && !data} />
+      <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && (
         <>
           <Indicators data={data} hide={workspace.hideAmounts} controls={data.period.from !== data.period.to && (
@@ -249,5 +249,5 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
 }
 
 export function Dashboard({ workspace }: { workspace: Workspace }) {
-  return <StorePage workspace={workspace} title="داشبورد">{(path, all) => <ReportView workspace={workspace} path={path} all={all} />}</StorePage>;
+  return <StorePage workspace={workspace} title="داشبورد" shape="figures">{(path, all) => <ReportView workspace={workspace} path={path} all={all} />}</StorePage>;
 }
