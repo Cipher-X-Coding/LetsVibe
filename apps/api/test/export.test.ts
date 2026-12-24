@@ -94,6 +94,13 @@ describe('hidden amounts and exports', () => {
     // Seeing the dashboard is enough: no access to the breakdown section is needed.
     assert.equal((await viewer('GET', `${s}/report`)).body.paymentGroups[0].amount, PRICE + 1111 - 3333);
 
+    // The whole dashboard narrows to one group, or to what is in none; its own card then has nothing to compare.
+    const online = (await viewer('GET', `${s}/report?channel=${encodeURIComponent('آنلاین')}`)).body;
+    assert.deepEqual([online.channels, online.totals.orders, online.totals.total, online.paymentGroups],
+      [['آنلاین'], 1, PRICE + 1111 - 3333, undefined]);
+    const rest = (await viewer('GET', `${s}/report?channel=`)).body;
+    assert.deepEqual([rest.totals.orders, rest.totals.total], [0, 0]);
+
     for (const path of screens) {
       const res = await clerk('GET', path);
       assert.equal(res.status, 200, path);

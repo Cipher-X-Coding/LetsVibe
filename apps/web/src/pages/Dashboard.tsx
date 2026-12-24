@@ -4,6 +4,7 @@ import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
 import { api, type Alerts, currencyName, type Report, type Metrics, type Store, type Workspace } from '../api';
 import { Chart, Spark, whole } from '../Chart';
 import { ExportBar } from '../Export';
+import { ChannelPick, channelQuery } from '../channels';
 import { amountIn, brief, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Icon } from '../icons';
 import { Counting, Select, Status } from '../ui';
@@ -217,20 +218,27 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
   const { ready, query, preset, from, to } = period;
   // A unit chosen for one period rarely fits another.
   const [unitFor, setUnitFor] = useState('');
+  // The gateway group everything is narrowed to: '*' is the whole business, '' what is in no group.
+  const [channel, setChannel] = useState('*');
   const chosenUnit = unitFor === `${preset}${from}${to}` ? unit : '';
 
   const load = useCallback(async () => {
     if (!ready) return undefined;
-    return api<Report>(`${path}/report?${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`);
-  }, [path, ready, query, chosenUnit]);
+    return api<Report>(`${path}/report?${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`);
+  }, [path, ready, query, channel, chosenUnit]);
   const { data, error } = useLive(load);
+  // Kept while the next figures load, so the choice does not leave the page and come back.
+  const [channels, setChannels] = useState<string[]>([]);
+  if (data?.channels && data.channels.join('\n') !== channels.join('\n')) setChannels(data.channels);
 
   return (
     <>
       <Freshness workspace={workspace} path={path} />
       <Warnings path={path} all={all} />
+      {channels.length > 0 && <ChannelPick channels={channels.map((name) => ({ id: name, name }))} value={channel} onChange={setChannel} />}
+      {channel !== '*' && <p className="muted period">همهٔ ارقام و نمودار این صفحه فقط برای سفارش‌های همین دسته است؛ هشدارها برای کل کسب‌وکارند.</p>}
       <PeriodControls period={period} data={data} actions={ready && data && (
-        <ExportBar workspace={workspace} path={path} query={`${query}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
+        <ExportBar workspace={workspace} path={path} query={`${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
       )} />
       <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && (

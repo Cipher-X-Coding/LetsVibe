@@ -60,6 +60,8 @@ export interface Report {
   totals: Metrics; previousTotals: Metrics; series: ReportPoint[]; previousSeries: ReportPoint[];
   stores: { id: string; name: string; totals: Metrics; previousTotals: Metrics }[];
   /** Present when the owner shows gateway groups on the dashboard. */
+  /** The gateway groups the dashboard can be narrowed to. */
+  channels?: string[];
   paymentGroups?: { key: string; name: string; quantity: number; previousQuantity: number; items: number; amount?: number; previousAmount?: number; share?: number }[];
 }
 
