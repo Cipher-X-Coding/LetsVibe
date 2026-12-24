@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config.js';
 import { eq } from 'drizzle-orm';
 import { cheques, deposits, expenses, stores, users, workspaces } from '../src/db/schema.js';
 import { booksTables } from '../src/cash/books.js';
+import { renameChannels } from '../src/cash/channels.js';
 import { statementLines } from '../src/cash/lines.js';
 import { CashService, occurrences as payments } from '../src/cash/cash.service.js';
 import { AlertService } from '../src/reports/alerts.service.js';
@@ -287,7 +288,7 @@ describe('customers', () => {
   });
 
   it('puts each customer in the gateway group of their first purchase', async () => {
-    const store = await newStore('https://channels.example');
+    const store = await newStore('https://groups-books.example');
     const grouped = { ...store, paymentGroups: [{ name: 'حضوری', gateways: ['کارتخوان'] }, { name: 'آنلاین', gateways: ['زرین‌پال'] }] };
     await load(store, [
       sale(1, 'a', at(23), 100, { payment: 'کارتخوان' }),
@@ -977,5 +978,42 @@ describe('books, second stage', () => {
     assert.deepEqual(sheet.liabilities.map((l) => l.amount), [550, 100, 0, 300]);
     assert.equal(sheet.equity, 4350 - 950);
     assert.deepEqual(r.reconciliation.gateways[0]!.months[1], { from: '2026-12-01', expected: 1000, actual: 990, difference: -10 });
+  });
+});
+
+describe('books by gateway group', () => {
+  it('splits sales, spending and what is owned by group, and the parts add up to the whole', async () => {
+    const [own] = await server.db.insert(workspaces).values({ name: 'دسته', ownerId: (await server.db.select().from(users))[0]!.id }).returning();
+    const paymentGroups = [{ name: 'آنلاین', gateways: ['درگاه'] }, { name: 'حضوری', gateways: ['کارتخوان'] }];
+    const store = await newStore('https://by-gateway.example', { paymentGroups });
+    await load(store, [
+      { id: 1, paid: at(15), lines: [{ product: 1, name: 'مانتو', total: 1000, quantity: 1, cost: 600 }] },
+      { id: 2, paid: at(16), payment: 'کارتخوان', lines: [{ product: 1, name: 'مانتو', total: 500, quantity: 1, cost: 300 }] },
+    ]);
+    const e = { workspaceId: own!.id, currency: 'IRT' };
+    await server.db.insert(expenses).values([
+      { ...e, title: 'تبلیغ', amount: '100', kind: 'expense', category: 'ads', date: '2026-12-04', channel: 'آنلاین' },
+      { ...e, title: 'اجاره', amount: '50', kind: 'expense', category: 'rent', date: '2026-12-05' },
+    ]);
+    await server.db.insert(deposits).values({ ...e, gateway: 'کارتخوان', amount: '500', date: '2026-12-17' });
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    const books = (channel?: string) => cash.books(own!.id, [store], '2026-12-01', 3, 'IRT', NOW, channel);
+    const all = await books();
+    assert.deepEqual(all.comparison.map((c) => [c.name, c.statement.sales, c.statement.net, c.sheet.equity]), [
+      ['کل کسب‌وکار', 1500, 450, all.balanceSheet.equity], ['آنلاین', 1000, 300, 900], ['حضوری', 500, 200, 500],
+      ['بدون دسته', 0, -50, all.balanceSheet.equity - 1400],
+    ]);
+    const online = await books('آنلاین');
+    assert.equal(online.months[1]!.statement.net, 300);
+    assert.equal(online.ledger.at(-1)!.balance, 900);
+    assert.deepEqual([online.inventory.value, online.reconciliation.deposits.length], [all.inventory.value, 0]);
+    assert.equal((await books('حضوری')).reconciliation.deposits.length, 1);
+    const report = await cash.report(own!.id, [store], '2026-12-01', 'all', 'IRT', NOW, '');
+    assert.deepEqual([report.cash, report.entries.map((x) => x.title), report.gateways], [-50, ['اجاره'], []]);
+    assert.equal(booksTables(all)[0]!.name, 'مقایسهٔ دسته‌ها');
+
+    // Renaming a group keeps what was filed under it.
+    await renameChannels(server.db, { ...store, workspaceId: own!.id }, [{ name: 'سایت', gateways: ['درگاه'] }, paymentGroups[1]!]);
+    assert.equal((await server.db.select().from(expenses).where(eq(expenses.workspaceId, own!.id))).find((x) => x.title === 'تبلیغ')!.channel, 'سایت');
   });
 });

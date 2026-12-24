@@ -153,7 +153,15 @@ progress { width: 100%; accent-color: var(--primary); }
 .report-pick .trigger { width: 100%; justify-content: space-between; font-weight: 700; }
 .book td, .book th { text-align: end; }
 .book td:first-child, .book th:first-child { text-align: start; white-space: normal; min-width: 8.5rem; }
+/* The names stay put while many columns scroll past. */
+.book td:first-child, .book th:first-child { position: sticky; inset-inline-start: 0; background: var(--surface); }
 .book tr.strong td { font-weight: 700; }
+@media (max-width: 40rem) {
+  .book.compare { font-size: .8rem; }
+  .book.compare button.cell { font-size: inherit; }
+  .book.compare td:first-child, .book.compare th:first-child { min-width: 6.5rem; }
+  .book.compare td, .book.compare th { padding-inline: .3rem; }
+}
 .book .minus, .ledger .minus { color: var(--danger); }
 .book button.cell { border: 0; background: none; padding: 0; min-height: 0; text-decoration: underline dotted; text-underline-offset: .25rem; }
 details.age > summary { cursor: pointer; padding: .5rem 0; }

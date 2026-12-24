@@ -1,3 +1,5 @@
+import type { Column } from '../../api/src/cash/lines';
+import type { Channels } from './channels';
 import type { Category, ChequeKind, EntryKind, Flow, Statement } from '../../api/src/cash/categories';
 export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;
@@ -220,9 +222,10 @@ export interface Cheque {
   id: string; direction: 'in' | 'out'; party: string; number: string; issued: string; due: string; amount: number;
   kind: ChequeKind | 'capital' | 'loan' | null; category: Category; cost: number | null;
   status: 'pending' | 'cleared' | 'bounced' | 'spent'; statusOn: string | null; spentTo: string | null; spentKind: ChequeKind | null;
+  channel: string;
 }
 export interface CashReport {
-  since: string; currency: string; today: string; cash: number; received: number; collected: number; pending: number;
+  channels: Channels; since: string; currency: string; today: string; cash: number; received: number; collected: number; pending: number;
   waiting: { in: number; out: number; overdue: number };
   cheques: Cheque[];
   spent: { expenses: number; purchases: number; other: number; added: number };
@@ -231,7 +234,7 @@ export interface CashReport {
   upcoming: { id: string; date: string; title: string; amount: number }[];
   entries: {
     id: string; title: string; kind: EntryKind; category: Category; monthly: boolean; date: string; until: string | null;
-    party: string; due: string | null; paidOn: string | null; amount: number;
+    party: string; due: string | null; paidOn: string | null; amount: number; channel: string;
   }[];
   /** `from` is null when the period is all before the start date; the figures are then absent. */
   profit: {
@@ -244,6 +247,9 @@ export type Cash = CashReport | { since: null; currency: string };
 
 export interface Due { date: string; title: string; amount: number; days: number }
 export interface BooksReport {
+  channels: Channels;
+  /** The whole business beside each gateway group; empty while there are no groups. */
+  comparison: (Column & { id: string; name: string })[];
   since: string; currency: string; today: string;
   months: { from: string; to: string; statement: Statement; flow: { opening: number; closing: number; by: Record<Flow, number> } }[];
   dues: { receivable: Due[]; payable: Due[] };

@@ -9,6 +9,7 @@ import { cheques, deposits, expenses, stores, workspaces } from '../db/schema.js
 import { toXlsx } from '../reports/files.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
+import { matching } from '../reports/breakdown.service.js';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from './categories.js';
 import { booksTables } from './books.js';
 import { CashService } from './cash.service.js';
@@ -17,6 +18,9 @@ const day = z.iso.date('تاریخ معتبر نیست').refine((d) => d >= '200
 const amount = z.number('مبلغ را بنویسید').positive('مبلغ را بنویسید').max(1e15);
 const category = z.enum(Object.keys(CATEGORIES) as [Category, ...Category[]]).default('');
 const party = z.string().trim().max(80, 'نام حداکثر ۸۰ حرف است');
+const channel = z.string().trim().max(40);
+/** The gateway group to report on; '' is what is in none, and leaving it out is everything. */
+const picked = channel.transform(matching).optional();
 const entry = z.object({
   title: z.string().trim().min(1, 'بنویسید بابت چیست').max(80, 'نام حداکثر ۸۰ حرف است'),
   amount,
@@ -27,11 +31,12 @@ const entry = z.object({
   /** Given for one bought on account. */
   due: day.nullable().default(null),
   party: party.default(''),
+  channel: channel.default(''),
   vat: z.number().min(0).max(1e15).default(0),
 }).refine((e) => e.vat < e.amount, 'مالیات باید از مبلغ کمتر باشد').refine((e) => !e.due || ['expense', 'purchase', 'asset'].includes(e.kind), 'نسیه فقط برای خرید و هزینه است')
   .refine((e) => !e.due || !e.monthly, 'نسیه ماهانه نمی‌شود')
   .refine((e) => !e.due || e.party, 'بنویسید به چه کسی بدهکارید');
-const change = z.object({ until: day.optional(), category: category.removeDefault().optional() });
+const change = z.object({ until: day.optional(), category: category.removeDefault().optional(), channel: channel.optional() });
 const payment = z.object({
   method: z.enum(['cash', 'cheque', 'endorsed']),
   /** Less than the whole leaves the rest owed. */
@@ -48,6 +53,7 @@ const cheque = z.object({
   kind: z.enum([...Object.keys(CHEQUE_KINDS) as [ChequeKind, ...ChequeKind[]], ...INCOMING as ['capital', 'loan']]).nullable().default(null),
   category,
   cost: z.number().min(0).max(1e15).nullable().default(null),
+  channel: channel.default(''),
   vat: z.number().min(0).max(1e15).default(0),
 }).refine((c) => c.vat < c.amount, 'مالیات باید از مبلغ کمتر باشد').refine((c) => (c.direction === 'in' ? !c.kind || INCOMING.includes(c.kind) : c.kind && !INCOMING.includes(c.kind)), 'بابت چک را انتخاب کنید');
 const state = z.discriminatedUnion('status', [
@@ -60,7 +66,7 @@ const state = z.discriminatedUnion('status', [
   }),
 ]);
 
-const span = z.object({ months: z.coerce.number().int().min(1).max(24).default(6) });
+const span = z.object({ months: z.coerce.number().int().min(1).max(24).default(6), channel: picked });
 
 /** The whole business's money, so for those who see profit, amounts and every store. */
 @UseGuards(AuthGuard)
@@ -75,9 +81,9 @@ export class CashController {
   @Get()
   async report(@Param('wid') wid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { workspace, list } = await this.scope(wid, user);
-    const { period } = parse(z.object({ period: z.enum(['month', 'last', 'all']).default('month') }), query);
+    const { period, channel } = parse(z.object({ period: z.enum(['month', 'last', 'all']).default('month'), channel: picked }), query);
     if (!workspace.cashSince || !list.length) return { since: null, currency: this.cash.unit(list, workspace.displayUnit) };
-    return this.cash.report(workspace.id, list, workspace.cashSince, period, workspace.displayUnit);
+    return this.cash.report(workspace.id, list, workspace.cashSince, period, workspace.displayUnit, undefined, channel);
   }
 
   @Put('start')
@@ -104,7 +110,7 @@ export class CashController {
   async change(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User, @Body() body: unknown) {
     const { workspace } = await this.scope(wid, user);
     const input = parse(change, body);
-    if (input.until === undefined && input.category === undefined) throw new BadRequestException('چیزی برای تغییر نیست');
+    if (input.until === undefined && input.category === undefined && input.channel === undefined) throw new BadRequestException('چیزی برای تغییر نیست');
     await this.db.update(expenses).set(input).where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id))));
     return { ok: true };
   }
@@ -136,7 +142,7 @@ export class CashController {
       } else await tx.update(expenses).set({ paidOn: today, paidBy: input.method }).where(eq(expenses.id, found.id));
       if (input.method === 'cheque') {
         await tx.insert(cheques).values({
-          workspaceId: workspace.id, direction: 'out', kind: 'settlement', party: found.party, amount: String(paid),
+          workspaceId: workspace.id, direction: 'out', kind: 'settlement', party: found.party, amount: String(paid), channel: found.channel,
           currency: found.currency, issued: today, due: input.due!,
         });
       }
@@ -184,9 +190,9 @@ export class CashController {
   @Get('books')
   async books(@Param('wid') wid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { workspace, list } = await this.scope(wid, user);
-    const { months } = parse(span, query);
+    const { months, channel } = parse(span, query);
     if (!workspace.cashSince || !list.length) return { since: null, currency: this.cash.unit(list, workspace.displayUnit) };
-    return this.cash.books(workspace.id, list, workspace.cashSince, months, workspace.displayUnit);
+    return this.cash.books(workspace.id, list, workspace.cashSince, months, workspace.displayUnit, undefined, channel);
   }
 
   /** Every report in one workbook, for the accountant. */
@@ -194,9 +200,9 @@ export class CashController {
   async export(@Param('wid') wid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { workspace, list, viewer } = await this.scope(wid, user);
     if (!viewer.sections.includes('export')) throw new ForbiddenException('اجازهٔ خروجی گرفتن ندارید');
-    const { months } = parse(span, query);
+    const { months, channel } = parse(span, query);
     if (!workspace.cashSince || !list.length) throw new BadRequestException('اول تاریخ شروع را در «موجودی نقدی» تعیین کنید');
-    const books = await this.cash.books(workspace.id, list, workspace.cashSince, months, workspace.displayUnit);
+    const books = await this.cash.books(workspace.id, list, workspace.cashSince, months, workspace.displayUnit, undefined, channel);
     return new StreamableFile(await toXlsx(booksTables(books)), {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: `attachment; filename="ravand-accounting-${books.today}.xlsx"`,
@@ -242,6 +248,14 @@ export class CashController {
       status: input.status, statusOn: input.status === 'pending' ? null : on,
       spentTo: input.status === 'spent' ? input.spentTo : null, spentKind: input.status === 'spent' ? input.spentKind : null,
     }).where(own);
+    return { ok: true };
+  }
+
+  @Patch('cheques/:id/channel')
+  async file(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User, @Body() body: unknown) {
+    const { workspace } = await this.scope(wid, user);
+    const input = parse(z.object({ channel }), body);
+    await this.db.update(cheques).set(input).where(and(eq(cheques.workspaceId, workspace.id), eq(cheques.id, parse(uuid, id))));
     return { ok: true };
   }
 

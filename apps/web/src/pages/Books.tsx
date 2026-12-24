@@ -20,7 +20,7 @@ const Lines = ({ rows, amount }: { rows: [string, number][]; amount: (v: number)
   <>{rows.filter(([, v]) => v !== 0).map(([label, v]) => <li key={label}><span>{label}</span><bdi dir="ltr">{amount(v)}</bdi></li>)}</>
 );
 
-export function Balance({ d, amount, money, path, done }: Editing) {
+export function Balance({ d, amount, money, path, done, part }: Editing & { part: boolean }) {
   const sheet = d.balanceSheet;
   const [assets, setAssets] = useState(String(Math.round(sheet.openings.assets) || ''));
   const [loans, setLoans] = useState(String(Math.round(sheet.openings.loans) || ''));
@@ -36,6 +36,7 @@ export function Balance({ d, amount, money, path, done }: Editing) {
   return (
     <>
       <p className="muted">وضعیت امروز، {jalaliText(d.today)}</p>
+      {part && <p className="notice">سهم این دسته است؛ موجودی انبار و مانده‌های اول دوره مشترک‌اند و اینجا نیامده‌اند.</p>}
       {side('دارایی‌ها', sheet.assets, 'جمع دارایی‌ها', sheet.totalAssets)}
       {side('بدهی‌ها', sheet.liabilities, 'جمع بدهی‌ها', sheet.totalLiabilities)}
       <div className="card">
@@ -43,16 +44,16 @@ export function Balance({ d, amount, money, path, done }: Editing) {
           <li className="total"><span>خالص دارایی (سرمایه)</span><span className={`nowrap ${sheet.equity < 0 ? 'negative' : ''}`}><bdi dir="ltr">{amount(sheet.equity)}</bdi> {money}</span></li>
         </ul>
         <p className="muted">دارایی‌ها منهای بدهی‌ها. از چیزهای ثبت‌شده ساخته می‌شود، نه از دفتر دوطرفه؛ استهلاک تجهیزات حساب نشده است.</p>
-        {d.inventory.unknownPieces > 0 && <p className="notice">{number(d.inventory.unknownPieces)} عدد از انبار قیمت خرید ندارد و در دارایی‌ها نیامده است.</p>}
+        {!part && d.inventory.unknownPieces > 0 && <p className="notice">{number(d.inventory.unknownPieces)} عدد از انبار قیمت خرید ندارد و در دارایی‌ها نیامده است.</p>}
       </div>
-      <details className="card no-print">
+      {!part && <details className="card no-print">
         <summary>مانده‌های اول دوره</summary>
         <Form submit="ذخیره" onSubmit={async () => { await api(`${path}/openings`, 'PUT', { assets: Number(assets), loans: Number(loans) }); await done(); }}>
           <p className="muted">آنچه در تاریخ شروع داشتید یا بدهکار بودید. پول حساب آن روز را در «هزینه و خرید» با نوع «آوردهٔ سرمایه» ثبت کنید.</p>
           <Field label={`ارزش تجهیزات و دارایی‌ها (${money})`} inputMode="numeric" dir="ltr" value={typed(assets)} onChange={(e) => setAssets(digits(e.target.value))} />
           <Field label={`ماندهٔ وام‌ها (${money})`} inputMode="numeric" dir="ltr" value={typed(loans)} onChange={(e) => setLoans(digits(e.target.value))} />
         </Form>
-      </details>
+      </details>}
     </>
   );
 }
