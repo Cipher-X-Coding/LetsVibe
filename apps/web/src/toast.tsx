@@ -18,6 +18,9 @@ function Toasts() {
     <div className="snacks no-print" role="status">
       {list.map((n) => (
         <div className={`snack ${n.failed ? 'failed' : ''} ${n.undo ? 'timed' : ''}`} key={n.id}>
+          {!n.failed && !n.undo && (
+            <svg className="done-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path pathLength={1} d="M7 22l6-7 5 4 7-9" /></svg>
+          )}
           <span>{n.text}</span>
           {n.undo && <button type="button" onClick={() => { n.undo!(); drop(n.id); }}>برگرداندن</button>}
         </div>

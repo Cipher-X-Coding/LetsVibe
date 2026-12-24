@@ -80,11 +80,22 @@ export function Status({ error, loading, shape = 'list' }: { error: string; load
   ) : null;
 }
 
+/** The line of the logo, drawing itself while something is awaited. */
+export const Loader = () => (
+  <div className="loader" role="status">
+    <svg viewBox="0 0 32 32" width="72" height="72" aria-hidden="true">
+      <path className="track" d="M7 22l6-7 5 4 7-9" />
+      <path className="ink" pathLength={1} d="M7 22l6-7 5 4 7-9" />
+    </svg>
+    <span className="muted">در حال بارگذاری…</span>
+  </div>
+);
+
 export const Logo = () => (
   <span className="logo">
     <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
       <rect width="32" height="32" rx="9" fill="var(--primary)" />
-      <path d="M7 22l6-7 5 4 7-9" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <path className="mark" pathLength={1} d="M7 22l6-7 5 4 7-9" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
     روند
   </span>

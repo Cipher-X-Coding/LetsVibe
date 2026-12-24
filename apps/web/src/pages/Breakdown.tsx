@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { fly } from '../celebrate';
 import { useImages } from '../Thumb';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
 import { ExportBar } from '../Export';
@@ -120,16 +121,42 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   }));
   const listed = focus ? variations ?? [] : found;
   const openable = (r: BreakdownRow) => by === 'product' && !focus && !!r.children;
-  const openProduct = (r: BreakdownRow) => (openable(r) ? () => {
+  // The picture travels with the product, there and back.
+  const flight = useRef<{ key: string; src: string; from: DOMRect }>(undefined);
+  const lift = (key: string, holder: Element | null) => {
+    const picture = holder?.querySelector<HTMLImageElement>('img.thumb');
+    flight.current = picture ? { key, src: picture.src, from: picture.getBoundingClientRect() } : undefined;
+  };
+  const land = (holder: Element | null) => {
+    const picture = holder?.querySelector<HTMLElement>('img.thumb');
+    if (flight.current && picture) fly(flight.current.src, flight.current.from, picture);
+    flight.current = undefined;
+  };
+  const openProduct = (r: BreakdownRow) => (openable(r) ? (e: React.MouseEvent) => {
+    lift(r.key, e.currentTarget);
     listScroll.current = window.scrollY;
     setParams({ product: r.key }, { state: 'from-list' });
   } : undefined);
-  const back = () => (location.state === 'from-list' ? navigate(-1) : setParams({}, { replace: true }));
+  const back = () => {
+    if (focus) lift(focus, document.querySelector('.card.focused'));
+    if (location.state === 'from-list') void navigate(-1);
+    else setParams({}, { replace: true });
+  };
   // The product starts at the top; returning lands where the list was left.
   const listScroll = useRef(0);
   useLayoutEffect(() => {
-    if (focus) window.scrollTo(0, 0);
-    else requestAnimationFrame(() => window.scrollTo(0, listScroll.current));
+    if (focus) {
+      window.scrollTo(0, 0);
+      const card = document.querySelector<HTMLElement>('.card.focused');
+      // Its own entrance would move the place the picture is heading for.
+      if (flight.current && card) card.style.animation = 'none';
+      land(card);
+    } else {
+      requestAnimationFrame(() => {
+        window.scrollTo(0, listScroll.current);
+        if (flight.current) land(document.querySelector(`[data-row="${CSS.escape(flight.current.key)}"]`));
+      });
+    }
   }, [focus]);
   const [split, setSplit] = useState<{ row: BreakdownRow; index: number }>();
   /** A group's figure, which opens its gateways; the row behind it must not react to the same tap. */
@@ -256,7 +283,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             {listed.length === 0 ? <p className="muted">{focus ? (product ? 'این محصول متغیری ندارد.' : 'این محصول در این بازه فروشی ندارد.') : wanted ? 'چیزی با این نام پیدا نشد.' : by === 'attribute' ? 'در این بازه فروشی با رنگ، سایز یا ویژگی دیگر ثبت نشده است.' : 'در این بازه داده‌ای نیست.'}</p> : narrow ? (
               <ul className="rows">
                 {ordered(listed).slice(0, limit).map((row) => (
-                  <li key={row.key} className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
+                  <li key={row.key} data-row={row.key} className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
                     {item(row)}
                     {by !== 'product' && open.includes(row.key) && row.children && (
                       <ul className="rows">{ordered(row.children).map((c) => <li key={c.key}>{item(c)}</li>)}</ul>
@@ -281,7 +308,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
                 <tbody>
                   {ordered(listed).slice(0, limit).map((row) => (
                     <Fragment key={row.key}>
-                      <tr className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
+                      <tr data-row={row.key} className={openable(row) ? 'open' : undefined} onClick={openProduct(row)}>
                         <th scope="row">{label(row)}</th>
                         {cells(row)}
                       </tr>
