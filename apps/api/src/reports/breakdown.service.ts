@@ -53,9 +53,9 @@ export function gatewayGroups(store?: ReportStore) {
     .flatMap((g) => g.gateways.map((gateway) => [matching(gateway), g.name] as const)));
   return (method: string) => groups.get(matching(normalize(method) || 'نامشخص'));
 }
-/** The percent a store's gateway keeps, matched the same way; 0 when the owner gave none. */
+/** The percent a store's gateway keeps, fee and tax together, matched the same way; 0 when the owner gave none. */
 export function gatewayFees(store?: ReportStore) {
-  const fees = new Map((store?.gatewayFees ?? []).map((f) => [matching(f.gateway), f.percent]));
+  const fees = new Map((store?.gatewayFees ?? []).map((f) => [matching(f.gateway), f.percent + (f.tax ?? 0)]));
   return (method: string) => fees.get(matching(normalize(method) || 'نامشخص')) ?? 0;
 }
 const variationParent = (name: string) => name.replace(/ - [^-]*$/, '');

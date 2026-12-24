@@ -171,6 +171,23 @@ describe('invites and access', () => {
     const patch = { sections: ['overview', 'export'], allStores: true };
     assert.equal((await owner.c('PATCH', `${path}/members/${member.userId}`, patch)).status, 200);
     assert.equal((await member.c('GET', `${path}/stores`)).body.length, 2);
+
+    // The cash is for those who see profit, and it is the whole business's.
+    assert.equal((await member.c('GET', `${path}/cash`)).status, 403);
+    await owner.c('PATCH', `${path}/members/${member.userId}`, { sections: ['profit'], allStores: false, storeIds: [a!.id] });
+    assert.equal((await member.c('GET', `${path}/cash`)).status, 403);
+    await owner.c('PATCH', `${path}/members/${member.userId}`, { sections: ['profit'], allStores: true });
+    assert.equal((await member.c('GET', `${path}/cash`)).body.since, null);
+    assert.equal((await member.c('PUT', `${path}/cash/start`, { since: '2026-01-01' })).status, 200);
+    const rent = { title: 'اجاره', amount: 500, kind: 'expense', monthly: true, date: '2026-02-01' };
+    assert.equal((await member.c('POST', `${path}/cash/entries`, rent)).status, 200);
+    const [saved] = (await member.c('GET', `${path}/cash`)).body.entries;
+    assert.equal(saved.title, 'اجاره');
+    assert.equal((await other.c('DELETE', `${path}/cash/entries/${saved.id}`)).status, 404);
+    assert.equal((await member.c('PATCH', `${path}/cash/entries/${saved.id}`, { until: '2026-03-01' })).status, 200);
+    assert.equal((await member.c('DELETE', `${path}/cash/entries/${saved.id}`)).status, 200);
+    assert.equal((await owner.c('PATCH', `${path}/stores/${a!.id}/settings`,
+      { saleStatuses: ['completed'], displayUnit: null, gatewayFees: [{ gateway: 'قسطی', percent: 7, stages: [{ share: 60, months: 1, day: 10 }] }] })).status, 400);
     assert.equal((await owner.c('DELETE', `${path}/members/${member.userId}`)).status, 200);
     assert.equal((await member.c('GET', `${path}/stores`)).status, 404);
   });

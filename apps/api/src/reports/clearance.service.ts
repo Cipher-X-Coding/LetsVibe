@@ -33,7 +33,7 @@ export class ClearanceService {
   constructor(@Inject(DB) private readonly db: Db, @Inject(StockService) private readonly stocks: StockService) {}
 
   async clearance(
-    stores: (ReportStore & { stockAt?: Date | null; gatewayFees?: { percent: number }[] })[],
+    stores: (ReportStore & { stockAt?: Date | null; gatewayFees?: { percent: number; tax?: number }[] })[],
     window: number, show: { amounts: boolean; costs: boolean }, clock = new Date(), unitOfAll?: 'IRT' | 'IRR',
   ) {
     const rows: ClearanceRow[] = [];
@@ -83,7 +83,7 @@ export class ClearanceService {
         if (r.sold > 0 && r.state !== 'out') selling.set(ids(r.key)[0], (selling.get(ids(r.key)[0]) ?? 0) + r.sold);
       }
       const best = [...selling].sort((a, b) => b[1] - a[1]);
-      const fee = Math.max(0, ...(store.gatewayFees ?? []).map((f) => f.percent)) / 100;
+      const fee = Math.max(0, ...(store.gatewayFees ?? []).map((f) => f.percent + (f.tax ?? 0))) / 100;
       const round = (v: number) => Math.round(v * rate * 100) / 100;
 
       for (const r of idle) {
