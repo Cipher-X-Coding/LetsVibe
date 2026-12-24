@@ -24,7 +24,12 @@ export interface Alert {
   to: string;
 }
 
-type Watched = ReportStore & { secret?: string | null; stockAt?: Date | null; lastSyncAt?: Date | null };
+/** Each kind of warning an owner can turn off. */
+export const ALERT_KINDS = ['silent', 'today', 'yesterday', 'refunds', 'delayed', 'gateway', 'out', 'soon'] as const;
+
+type Watched = ReportStore & {
+  secret?: string | null; stockAt?: Date | null; lastSyncAt?: Date | null; alerts?: { off: string[]; delayedDays: number };
+};
 
 const fa = (v: number) => Math.round(v).toLocaleString('fa-IR');
 const median = (values: number[]) => {
@@ -115,16 +120,18 @@ export class AlertService {
       await this.stock(store, clock, add);
     }
     const order = { bad: 0, warn: 1, good: 2 };
-    return { since: isoDay(stores[0]!.now.day), alerts: found.sort((a, b) => order[a.level] - order[b.level]) };
+    const off = new Map((list).map((s) => [s.id, new Set(s.alerts?.off)]));
+    return { since: isoDay(stores[0]!.now.day), alerts: found.filter((a) => !off.get(a.store)!.has(a.key.split(':')[1]!)).sort((a, b) => order[a.level] - order[b.level]) };
   }
 
   /** Paid orders left waiting, in a shop that does mark orders completed. */
   private async delayed(store: Watched, clock: Date, add: (key: string, level: Alert['level'], title: string, detail: string, to: string) => void) {
-    const { rows, unused } = await this.followups.delayed([store], 3, false, clock);
+    const days = store.alerts?.delayedDays ?? 3;
+    const { rows, unused } = await this.followups.delayed([store], days, false, clock);
     // A month old and still waiting is more likely forgotten than late.
     const late = rows.filter((r) => r.days <= 30);
     if (!unused.length && late.length) {
-      add('delayed', 'warn', `${fa(late.length)} سفارش بیش از ۳ روز معطل مانده`, `قدیمی‌ترین ${fa(late[0]!.days)} روز پیش پرداخت شده است.`, '/followups?list=late');
+      add('delayed', 'warn', `${fa(late.length)} سفارش بیش از ${fa(days)} روز معطل مانده`, `قدیمی‌ترین ${fa(late[0]!.days)} روز پیش پرداخت شده است.`, days === 3 ? '/followups?list=late' : `/followups?list=late&days=${days}`);
     }
   }
 

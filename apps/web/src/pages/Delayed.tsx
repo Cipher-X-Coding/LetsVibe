@@ -10,14 +10,15 @@ const date = (iso: string) => new Date(iso).toLocaleDateString('fa-IR', { month:
 
 /** Paid orders that are still not marked completed, the oldest first. */
 export function DelayedList({ path, all }: { path: string; all: boolean }) {
-  const [days, setDays] = useState<number>(3);
+  // Unsaid until chosen, so the server answers with the owner's own number of days; a warning's link says its own.
+  const [days, setDays] = useState(() => Number(new URLSearchParams(location.search).get('days')) || 0);
   const [limit, setLimit] = useState(PAGE);
-  const load = useCallback(() => api<Delayed>(`${path}/followups/delayed?days=${days}`), [path, days]);
+  const load = useCallback(() => api<Delayed>(`${path}/followups/delayed${days ? `?days=${days}` : ''}`), [path, days]);
   const { data, error } = useLive(load);
   return (
     <>
       <div className="toolbar">
-        <Select label="پرداخت‌شده" icon="calendar" prefix="پرداخت‌شده " value={days} options={DAYS} onChange={(v) => { setDays(v); setLimit(PAGE); }} />
+        <Select label="پرداخت‌شده" icon="calendar" prefix="پرداخت‌شده " value={days || (data?.days ?? 3)} options={DAYS} onChange={(v) => { setDays(v); setLimit(PAGE); }} />
         <Help><p>سفارش‌هایی که پولشان گرفته شده و هنوز «تکمیل‌شده» نیستند. قدیمی‌ترها بالاترند.</p></Help>
       </div>
       <Status error={error} loading={!data} />

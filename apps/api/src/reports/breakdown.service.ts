@@ -55,8 +55,18 @@ export function gatewayGroups(store?: ReportStore) {
 }
 /** The percent a store's gateway keeps, fee and tax together, matched the same way; 0 when the owner gave none. */
 export function gatewayFees(store?: ReportStore) {
-  const fees = new Map((store?.gatewayFees ?? []).map((f) => [matching(f.gateway), f.percent + (f.tax ?? 0)]));
-  return (method: string) => fees.get(matching(normalize(method) || 'نامشخص')) ?? 0;
+  const fees = new Map((store?.gatewayFees ?? []).map((f) => [matching(f.gateway), f]));
+  return (method: string, day?: string) => {
+    const terms = fees.get(matching(normalize(method) || 'نامشخص'));
+    return terms ? feeAt(terms, day) : 0;
+  };
+}
+/** The percent kept of a sale made on `day`; without a day, of a sale made now. */
+export function feeAt(terms: NonNullable<ReportStore['gatewayFees']>[number], day?: string) {
+  // The earliest change still ahead of the sale says what held then.
+  const then = day === undefined ? undefined
+    : (terms.earlier ?? []).filter((e) => day < e.before).sort((a, b) => a.before.localeCompare(b.before))[0];
+  return (then ?? terms).percent + ((then ?? terms).tax ?? 0);
 }
 const variationParent = (name: string) => name.replace(/ - [^-]*$/, '');
 

@@ -47,6 +47,8 @@ export interface GatewayTerms {
   percent: number; tax?: number;
   /** Parts of each Jalali month's sales, each on a day some months later; none means at once. */
   stages?: { share: number; months: number; day: number }[];
+  /** What it kept before it changed: each rate held for sales before its date (YYYY-MM-DD). */
+  earlier?: { before: string; percent: number; tax?: number }[];
 }
 
 export const workspaces = pgTable('workspaces', {
@@ -81,6 +83,10 @@ export const stores = pgTable('stores', {
   groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
   /** What each payment gateway keeps of the money paid through it, in percent. */
   gatewayFees: jsonb('gateway_fees').$type<GatewayTerms[]>().notNull().default([]),
+  /** Which warnings the owner has turned off, and how long a paid order may wait before it is late. */
+  alerts: jsonb('alerts').$type<{ off: string[]; delayedDays: number }>().notNull().default({ off: [], delayedDays: 3 }),
+  /** The net sales hoped for each Persian month. */
+  monthlyTarget: jsonb('monthly_target').$type<{ amount: number; currency: string }>(),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),

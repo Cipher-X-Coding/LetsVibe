@@ -11,7 +11,7 @@ import { renameChannels } from '../cash/channels.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
-import { AlertService } from './alerts.service.js';
+import { ALERT_KINDS, AlertService } from './alerts.service.js';
 import { ClearanceService } from './clearance.service.js';
 import { BreakdownService, DIMENSIONS, gatewayGroups, groupTotals, matching, normalize } from './breakdown.service.js';
 import { CustomerService, SEGMENTS } from './customers.service.js';
@@ -22,6 +22,7 @@ import { ArrivalService } from './arrivals.service.js';
 import { ProfitService } from './profit.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
+import { dayNumber, monthLength, MONTHS, toJalali } from './jalali.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
 import { ReportService, type ReportStore } from './report.service.js';
@@ -62,6 +63,14 @@ const settings = z.object({
     }, 'هر درگاه فقط در یک دسته می‌تواند باشد')
     .optional(),
   groupsOnDashboard: z.boolean().optional(),
+  alerts: z.object({
+    off: z.array(z.enum(ALERT_KINDS)).max(ALERT_KINDS.length),
+    delayedDays: z.union([z.literal(2), z.literal(3), z.literal(5), z.literal(7)]),
+  }).optional(),
+  monthlyTarget: z.object({
+    amount: z.number().positive('هدف فروش باید بیشتر از صفر باشد').max(1e15, 'هدف فروش خیلی بزرگ است'),
+    currency: z.string().min(1).max(10),
+  }).nullable().optional(),
   gatewayFees: z.array(z.object({
     gateway: z.string().min(1).max(200),
     percent: z.number().min(0, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد'),
@@ -72,6 +81,13 @@ const settings = z.object({
       day: z.number().int().min(1).max(31),
     })).max(4).default([])
       .refine((s) => !s.length || Math.abs(s.reduce((n, x) => n + x.share, 0) - 100) < 0.01, 'جمع سهم مرحله‌های تسویه باید ۱۰۰ درصد باشد'),
+    earlier: z.array(z.object({
+      before: z.iso.date('تاریخ تغییر کارمزد معتبر نیست'),
+      percent: z.number().min(0, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد'),
+      tax: z.number().min(0, 'مالیات باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'مالیات باید بین ۰ تا ۱۰۰ درصد باشد').default(0),
+    }).refine((e) => e.percent + e.tax <= 100, 'کارمزد و مالیات با هم بیشتر از ۱۰۰ درصد است')).max(20)
+      .refine((e) => new Set(e.map((x) => x.before)).size === e.length, 'دو تغییر کارمزد یک تاریخ دارند')
+      .default([]),
   }).refine((f) => f.percent + f.tax <= 100, 'کارمزد و مالیات با هم بیشتر از ۱۰۰ درصد است')).max(100)
     .refine((f) => new Set(f.map((x) => matching(x.gateway))).size === f.length, 'کارمزد یک درگاه دو بار آمده است')
     .optional(),
@@ -138,6 +154,30 @@ export class ReportsController {
     const days = z.coerce.number().pipe(z.union([z.literal(30), z.literal(60), z.literal(90)])).default(60);
     const show = { amounts: !viewer.hideAmounts, costs: !viewer.hideAmounts && viewer.sections.includes('profit') };
     return this.idle.clearance(list, parse(z.object({ window: days }), query).window, show, new Date(), list.length > 1 ? unit ?? undefined : undefined);
+  }
+
+  /** This Persian month's net sales against what the owner hoped for; of several stores, those that have a hope. */
+  @Get('stores/:sid/target')
+  async target(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
+    const hoping = list.filter((s) => s.monthlyTarget);
+    if (!hoping.length) return { month: null };
+    const data = await this.reports.report(hoping, { preset: 'month', compare: 'previous' }, new Date(), unit);
+    // A hope written in Toman or Rial is shown in whichever the reports use.
+    const rials = (currency: string) => (currency === 'IRT' ? 10 : 1);
+    const target = hoping.reduce((sum, { monthlyTarget: t }) => sum + (data.currency === 'IR'
+      ? (['IRT', 'IRR'].includes(t!.currency) ? t!.amount * rials(t!.currency) / rials(data.shownCurrency) : 0)
+      : t!.currency === data.currency ? t!.amount : 0), 0);
+    if (!target) return { month: null };
+    const from = dayNumber(data.period.from);
+    const achieved = data.totals.netSales;
+    return {
+      month: {
+        name: MONTHS[toJalali(from).month - 1]!, passed: dayNumber(data.period.to) - from + 1, length: monthLength(from),
+        percent: Math.max(0, Math.round((achieved / target) * 1000) / 10), currency: data.shownCurrency,
+        ...(viewer.hideAmounts ? {} : { target, achieved }),
+      },
+    };
   }
 
   @Get('stores/:sid/report')
@@ -422,6 +462,9 @@ export class ReportsController {
       paymentGroups: store.paymentGroups,
       groupsOnDashboard: store.groupsOnDashboard,
       gatewayFees: store.gatewayFees,
+      alerts: store.alerts,
+      monthlyTarget: store.monthlyTarget,
+      missing: await this.missing(wid, store),
       seenGateways: [...new Map(gateways.rows.map((r) => {
         const name = normalize(r.name) || 'نامشخص';
         return [matching(name), name];
@@ -436,6 +479,19 @@ export class ReportsController {
     await this.db.update(stores).set(next).where(eq(stores.id, store.id));
     if (next.paymentGroups) await renameChannels(this.db, store, next.paymentGroups);
     return { ok: true };
+  }
+
+  /** What is still unsaid that the figures lean on: purchase prices of what sold lately, and where the cash begins. */
+  private async missing(wid: string, store: typeof stores.$inferSelect) {
+    const { rows } = await this.db.$client.query<{ uncosted: string }>(
+      `select count(*) as uncosted from (
+        select distinct i.product_id, i.variation_id, case when i.product_id = 0 then i.name end
+        from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+        where o.store_id = $1 and not o.deleted and o.status = any($2) and o.created_at >= now() - interval '90 days'
+          and i.unit_cost is null) x`, [store.id, store.saleStatuses],
+    );
+    const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, wid));
+    return { uncosted: Number(rows[0]!.uncosted), cash: !!workspace!.cashSince };
   }
 
   /**

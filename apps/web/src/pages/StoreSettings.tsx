@@ -1,7 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { flushSync } from 'react-dom';
+import { Link, useNavigate } from 'react-router';
 import { api, currencyName, ORDER_STATUSES as STATUSES, type Workspace } from '../api';
 import { ask } from '../ask';
+import { DatePicker, jalaliText } from '../DatePicker';
 import { Icon } from '../icons';
 import { toast } from '../toast';
 import { Glide, Section, Select, Status, useLoad } from '../ui';
@@ -9,7 +11,13 @@ import { Glide, Section, Select, Status, useLoad } from '../ui';
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
   paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;
-  gatewayFees: { gateway: string; percent: number; tax?: number; stages?: { share: number; months: number; day: number }[] }[];
+  gatewayFees: {
+    gateway: string; percent: number; tax?: number; stages?: { share: number; months: number; day: number }[];
+    earlier?: { before: string; percent: number; tax?: number }[];
+  }[];
+  alerts: { off: string[]; delayedDays: number };
+  monthlyTarget: { amount: number; currency: string } | null;
+  missing: { uncosted: number; cash: boolean };
 }
 
 /** A typed percent, in Persian or Latin digits, with any of the usual decimal marks. */
@@ -20,8 +28,13 @@ const percentOf = (text: string) => Number(text.trim()
 const fa = (n: number) => n.toLocaleString('fa-IR', { maximumFractionDigits: 4, useGrouping: false });
 
 /** A gateway's terms as typed. */
-interface Terms { percent: string; tax: string; stages: { share: string; months: number; day: string }[] }
-const NONE: Terms = { percent: '', tax: '', stages: [] };
+interface Terms {
+  percent: string; tax: string; stages: { share: string; months: number; day: string }[];
+  /** Rates that held before a date, when the gateway has changed what it keeps. */
+  earlier: { before: string; percent: string; tax: string }[];
+}
+const NONE: Terms = { percent: '', tax: '', stages: [], earlier: [] };
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const WAYS = [[0, 'فوری'], [1, 'یک مرحله'], [2, 'دو مرحله'], [3, 'سه مرحله'], [4, 'چهار مرحله']] as const;
 const MONTHS_LATER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
   .map((n) => [n, n === 0 ? 'همان ماه' : n === 1 ? 'ماه بعد' : `${fa(n)} ماه بعد`] as const);
@@ -39,7 +52,9 @@ function termsOf(gateway: string, t: Terms) {
   const stages = t.stages.map((x) => ({ share: percentOf(x.share), months: x.months, day: percentOf(x.day) }));
   if (stages.some((x) => !(x.share > 0 && x.share <= 100))) throw new Error(`سهم هر مرحلهٔ «${gateway}» باید بین ۰ تا ۱۰۰ درصد باشد`);
   if (stages.some((x) => !(Number.isInteger(x.day) && x.day >= 1 && x.day <= 31))) throw new Error(`روز واریز «${gateway}» باید بین ۱ تا ۳۱ باشد`);
-  return { gateway, percent, tax, stages };
+  const earlier = t.earlier.map((x) => ({ before: x.before, percent: percentOf(x.percent), tax: percentOf(x.tax) }));
+  if (earlier.some((x) => !(x.percent >= 0 && x.percent <= 100 && x.tax >= 0 && x.tax <= 100))) throw new Error(`کارمزد قبلی «${gateway}» باید عددی بین ۰ تا ۱۰۰ باشد`);
+  return { gateway, percent, tax, stages, earlier };
 }
 
 const MONEY = [['IRT', 'تومان'], ['IRR', 'ریال']] as const;
@@ -50,24 +65,44 @@ interface Draft {
   paymentGroups: Settings['paymentGroups']; groupsOnDashboard: boolean;
   // Kept as typed, so a half-written number is not rewritten under the cursor.
   fees: Record<string, Terms>;
+  alerts: Settings['alerts'];
+  target: string;
 }
+
+const rials = (unit: string) => (unit === 'IRT' ? 10 : 1);
+const amountText = (n: number) => Math.round(n).toLocaleString('fa-IR');
+/** A typed sum, in either kind of digits, with or without separators. */
+const sumOf = (text: string) => percentOf(text.replace(/[٬،,\s]/g, ''));
 
 const draftOf = (s: Settings): Draft => ({
   saleStatuses: s.saleStatuses, displayUnit: s.displayUnit, paymentGroups: s.paymentGroups, groupsOnDashboard: s.groupsOnDashboard,
+  // A saved zero is shown as written: it says the gateway keeps nothing, not that nobody has said.
   fees: Object.fromEntries(s.gatewayFees.map((f) => [f.gateway, {
-    percent: f.percent ? fa(f.percent) : '', tax: f.tax ? fa(f.tax) : '',
+    percent: fa(f.percent), tax: f.tax ? fa(f.tax) : '',
     stages: (f.stages ?? []).map((x) => ({ share: fa(x.share), months: x.months, day: fa(x.day) })),
+    earlier: (f.earlier ?? []).map((x) => ({ before: x.before, percent: fa(x.percent), tax: x.tax ? fa(x.tax) : '' })),
   }])),
+  alerts: s.alerts,
+  target: s.monthlyTarget ? amountText(['IRT', 'IRR'].includes(s.currency)
+    ? s.monthlyTarget.amount * rials(s.monthlyTarget.currency) / rials(s.displayUnit ?? s.currency) : s.monthlyTarget.amount) : '',
 });
 
-const charges = (t: Terms) => !!(t.percent.trim() || t.tax.trim() || t.stages.length);
+const charges = (t: Terms) => !!(t.percent.trim() || t.tax.trim() || t.stages.length || t.earlier.length);
 
 /** The same choices read the same, in whatever order they were made. */
 const comparable = (d: Draft) => JSON.stringify([
   [...d.saleStatuses].sort(), d.displayUnit, d.groupsOnDashboard,
   d.paymentGroups.map((g) => [g.name, [...g.gateways].sort()]),
   Object.entries(d.fees).filter(([, t]) => charges(t)).sort(([a], [b]) => a.localeCompare(b)),
+  [...d.alerts.off].sort(), d.alerts.delayedDays, d.target.trim(),
 ]);
+
+const ALERTS = [
+  ['silent', 'داده از سایت نمی‌رسد'], ['today', 'فروش امروز خیلی کم است'], ['yesterday', 'فروش دیروز کم یا خیلی خوب بود'],
+  ['refunds', 'مرجوعی زیاد شده'], ['gateway', 'پرداخت ناموفق یک درگاه زیاد شده'], ['delayed', 'سفارش معطل مانده'],
+  ['out', 'کالای پرفروش تمام شده'], ['soon', 'کالا رو به اتمام است'],
+] as const;
+const DELAYS = [2, 3, 5, 7].map((n) => [n, `${fa(n)} روز`] as const);
 
 // Changes not yet saved outlive the page, so going back or searching elsewhere loses nothing.
 const drafts = new Map<string, Draft>();
@@ -122,7 +157,7 @@ function Example({ terms, money }: { terms: Terms; money: string }) {
 
 const TABS = [['gateways', 'درگاه‌ها'], ['reports', 'گزارش‌ها'], ['connection', 'اتصال']] as const;
 
-export function StoreSettings({ path, connection }: { path: string; connection: ReactNode }) {
+export function StoreSettings({ path, connected, connection }: { path: string; connected: boolean; connection: ReactNode }) {
   const load = useCallback(() => api<Settings>(`${path}/settings`), [path]);
   const { data, error } = useLoad(load);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('gateways');
@@ -173,10 +208,13 @@ export function StoreSettings({ path, connection }: { path: string; connection: 
       const empty = groups.find((g) => !g.gateways.length);
       if (empty) throw new Error(`دستهٔ «${empty.name}» درگاهی ندارد؛ آن را در کارت یک درگاه انتخاب کنید یا حذفش کنید`);
       const gatewayFees = Object.entries(value!.fees).filter(([, t]) => charges(t)).map(([gateway, t]) => termsOf(gateway, t));
+      const target = value!.target.trim() ? sumOf(value!.target) : 0;
+      if (!(target >= 0)) throw new Error('هدف فروش باید عدد باشد');
       setBusy(true);
       await api(`${path}/settings`, 'PATCH', {
         saleStatuses: value!.saleStatuses, displayUnit: value!.displayUnit, paymentGroups: value!.paymentGroups,
-        groupsOnDashboard: value!.groupsOnDashboard, gatewayFees,
+        groupsOnDashboard: value!.groupsOnDashboard, gatewayFees, alerts: value!.alerts,
+        monthlyTarget: target ? { amount: target, currency: value!.displayUnit ?? data!.currency } : null,
       });
       drafts.delete(path);
       setBase(value);
@@ -188,8 +226,35 @@ export function StoreSettings({ path, connection }: { path: string; connection: 
     }
   }
 
+  /** Opens the card of a gateway and brings it into view. */
+  const show = (gateway: string) => {
+    flushSync(() => setTab('gateways'));
+    const card = document.querySelector<HTMLDetailsElement>(`[data-gate="${CSS.escape(gateway)}"]`);
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({ block: 'center' });
+  };
+
+  // Judged by what is saved, since that is what the figures are made from.
+  const saved = base!;
+  const unsaid = gateways.filter((g) => !charges(saved.fees[g] ?? NONE));
+  const loose = saved.paymentGroups.length ? gateways.filter((g) => !saved.paymentGroups.some((x) => x.gateways.includes(g))) : [];
+  const fix = (label: string, onClick: () => void) => <button type="button" onClick={onClick}>{label}</button>;
+  const gaps: [string, string, ReactNode][] = [];
+  if (!connected) gaps.push(['connection', 'سایت وصل نیست و دادهٔ تازه نمی‌رسد.', fix('اتصال', () => setTab('connection'))]);
+  if (unsaid.length) gaps.push(['fees', `کارمزد ${unsaid.join('، ')} نوشته نشده (اگر ندارد، ۰ بنویسید).`, fix('درستش کن', () => show(unsaid[0]!))]);
+  if (loose.length) gaps.push(['groups', `${loose.join('، ')} در هیچ دسته‌ای نیست.`, fix('درستش کن', () => show(loose[0]!))]);
+  if (data.missing.uncosted) gaps.push(['costs', `${amountText(data.missing.uncosted)} کالای فروخته‌شده در ۹۰ روز اخیر قیمت خرید ندارد؛ آن را در ووکامرس بنویسید.`, <Link to="/profit">دیدن</Link>]);
+  if (!data.missing.cash) gaps.push(['cash', 'تاریخ شروع موجودی نقدی ثبت نشده است.', <Link to="/cash">ثبت</Link>]);
+
   return (
     <form className="settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      {gaps.length ? (
+        <details className="card gaps" open>
+          <summary><b>{amountText(gaps.length)} مورد هنوز کامل نیست</b><Icon name="chevron" size={16} /></summary>
+          <ul>{gaps.map(([key, text, action]) => <li key={key}><span>{text}</span>{action}</li>)}</ul>
+        </details>
+      ) : <p className="complete">✓ تنظیمات کامل است</p>}
       <Glide className="tabs three">
         {TABS.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </Glide>
@@ -230,7 +295,7 @@ export function StoreSettings({ path, connection }: { path: string; connection: 
                 </label>
               );
               return (
-                <details className="gate" key={g}>
+                <details className="gate" key={g} data-gate={g}>
                   <summary>
                     <span>
                       <b>{g}</b>
@@ -248,7 +313,7 @@ export function StoreSettings({ path, connection }: { path: string; connection: 
                         options={[[-1, 'بدون دسته'] as const, ...groups.map((_, i) => [i, groupName(i)] as const)]} />
                     )}
                     <div>
-                      {field('کارمزد ٪', t.percent, (percent) => set({ percent }))}
+                      {field(t.earlier.length ? 'کارمزد فعلی ٪' : 'کارمزد ٪', t.percent, (percent) => set({ percent }))}
                       {field('مالیات ٪', t.tax, (tax) => set({ tax }))}
                       <Select label={`تسویهٔ ${g}`} prefix="تسویه: " value={t.stages.length} options={WAYS} onChange={(n) => set({ stages: staged(n) })} />
                     </div>
@@ -260,6 +325,24 @@ export function StoreSettings({ path, connection }: { path: string; connection: 
                       </div>
                     ))}
                     <Example terms={t} money={money} />
+                    {t.earlier.map((x, i) => {
+                      const past = (next: Partial<Terms['earlier'][number]>) => set({ earlier: t.earlier.map((y, j) => (i === j ? { ...y, ...next } : y)) });
+                      return (
+                        <fieldset className="past" key={i}>
+                          <legend>پیش از {jalaliText(x.before)}</legend>
+                          <DatePicker label="تاریخ تغییر" value={x.before} onChange={(before) => past({ before })} />
+                          <div>
+                            {field('کارمزد قبلی ٪', x.percent, (percent) => past({ percent }))}
+                            {field('مالیات قبلی ٪', x.tax, (tax) => past({ tax }))}
+                            <button type="button" className="ghost danger" onClick={() => set({ earlier: t.earlier.filter((_, j) => j !== i) })}>حذف</button>
+                          </div>
+                        </fieldset>
+                      );
+                    })}
+                    <button type="button" className="link" onClick={() => set({ earlier: [...t.earlier, { before: today(), percent: t.percent, tax: t.tax }] })}>
+                      کارمزد از تاریخی عوض شده؟
+                    </button>
+                    {t.earlier.length > 0 && <p className="muted hint">کادرهای بالا کارمزدِ از تاریخ تغییر به بعد است؛ فروش‌های پیش از آن با عدد قبلی حساب می‌شوند.</p>}
                   </div>
                 </details>
               );
@@ -285,9 +368,33 @@ export function StoreSettings({ path, connection }: { path: string; connection: 
           {['IRT', 'IRR'].includes(data.currency) && (
             <Section title="واحد پول" hint="واحدی که گزارش‌ها برای همهٔ کاربران نشان داده می‌شوند.">
               <Select label="واحد پول گزارش‌ها" value={value.displayUnit ?? data.currency} options={MONEY}
-                onChange={(v) => change({ displayUnit: v as 'IRT' | 'IRR' })} />
+                onChange={(v) => change({
+                  displayUnit: v as 'IRT' | 'IRR',
+                  // The hope is the same money in the other unit.
+                  target: sumOf(value.target) > 0 ? amountText(sumOf(value.target) * rials(value.displayUnit ?? data.currency) / rials(v)) : value.target,
+                })} />
             </Section>
           )}
+          <Section title="هدف فروش ماهانه" hint="فروش خالصی که برای هر ماه شمسی می‌خواهید. پیشرفتش روی داشبورد دیده می‌شود. خالی یعنی بدون هدف.">
+            <label className="field">
+              <span>هدف ماه ({money})</span>
+              <input inputMode="numeric" dir="ltr" maxLength={24} placeholder="مثلاً ۵۰۰٬۰۰۰٬۰۰۰" value={value.target}
+                onChange={(e) => change({ target: e.target.value })}
+                onBlur={() => { const n = sumOf(value.target); if (value.target.trim() && n >= 0) change({ target: amountText(n) }); }} />
+            </label>
+          </Section>
+          <Section title="هشدارهای داشبورد" hint="کدام هشدارها نشان داده شوند.">
+            {ALERTS.map(([kind, label]) => (
+              <label className="check toggle" key={kind}>
+                <span>{label}</span>
+                <input type="checkbox" role="switch" checked={!value.alerts.off.includes(kind)} onChange={(e) => change({
+                  alerts: { ...value.alerts, off: e.target.checked ? value.alerts.off.filter((x) => x !== kind) : [...value.alerts.off, kind] },
+                })} />
+              </label>
+            ))}
+            <Select label="سفارش معطل" prefix="سفارش «معطل» است بعد از " value={value.alerts.delayedDays} options={DELAYS}
+              onChange={(delayedDays) => change({ alerts: { ...value.alerts, delayedDays } })} />
+          </Section>
         </>
       )}
 

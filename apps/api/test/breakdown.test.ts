@@ -1,3 +1,4 @@
+import type { ReportStore } from '../src/reports/report.service.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
@@ -10,7 +11,7 @@ import { statementLines } from '../src/cash/lines.js';
 import { CashService, occurrences as payments } from '../src/cash/cash.service.js';
 import { AlertService } from '../src/reports/alerts.service.js';
 import { ClearanceService } from '../src/reports/clearance.service.js';
-import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
+import { BreakdownService, type Dimension, gatewayFees } from '../src/reports/breakdown.service.js';
 import { CustomerService } from '../src/reports/customers.service.js';
 import { OrderInsightService } from '../src/reports/orders.service.js';
 import { ProfitService } from '../src/reports/profit.service.js';
@@ -216,6 +217,16 @@ describe('gateways inside a group', () => {
       [{ name: 'کارت', quantity: 1, amount: 100 }],
     ]);
     assert.ok(!JSON.stringify(redactBreakdown(result)).includes('amount'));
+  });
+});
+
+describe('a gateway that changed what it keeps', () => {
+  it('charges each sale the rate of its own day', () => {
+    const fee = gatewayFees({ ...({} as ReportStore), gatewayFees: [{ gateway: 'اسنپ پی', percent: 8, tax: 1, earlier: [
+      { before: '2026-03-01', percent: 7 }, { before: '2026-01-01', percent: 5, tax: 0.5 },
+    ] }] });
+    assert.deepEqual(['2025-12-31', '2026-01-01', '2026-02-28', '2026-03-01', undefined].map((day) => fee('اسنپ پی', day)), [5.5, 7, 7, 9, 9]);
+    assert.equal(fee('کارت', '2026-01-01'), 0);
   });
 });
 

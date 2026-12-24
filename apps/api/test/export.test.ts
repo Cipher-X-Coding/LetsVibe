@@ -98,6 +98,15 @@ describe('hidden amounts and exports', () => {
     const online = (await viewer('GET', `${s}/report?channel=${encodeURIComponent('آنلاین')}`)).body;
     assert.deepEqual([online.channels, online.totals.orders, online.totals.total, online.paymentGroups],
       [['آنلاین'], 1, PRICE + 1111 - 3333, undefined]);
+    // A monthly hope is measured against this month, and a warning turned off stays off.
+    assert.deepEqual((await viewer('GET', `${s}/target`)).body, { month: null });
+    assert.equal((await owner('PATCH', `${s}/settings`, { ...grouping, monthlyTarget: { amount: 1_000_000, currency: 'IRT' }, alerts: { off: ['silent'], delayedDays: 5 } })).status, 200);
+    const hope = (await viewer('GET', `${s}/target`)).body.month;
+    assert.ok(hope.target === 1_000_000 && hope.passed >= 1 && hope.length >= 29);
+    assert.equal((await clerk('GET', `${s}/target`)).body.month.target, undefined);
+    const settings = (await owner('GET', `${s}/settings`)).body;
+    assert.deepEqual([settings.alerts, settings.monthlyTarget.amount], [{ off: ['silent'], delayedDays: 5 }, 1_000_000]);
+
     const rest = (await viewer('GET', `${s}/report?channel=`)).body;
     assert.deepEqual([rest.totals.orders, rest.totals.total], [0, 0]);
 

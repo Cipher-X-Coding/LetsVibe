@@ -34,8 +34,8 @@ export class FollowupController {
   @Get('delayed')
   async delayed(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user);
-    const after = z.coerce.number().pipe(z.union([z.literal(2), z.literal(3), z.literal(5), z.literal(7)])).default(3);
-    return this.followups.delayed(list, parse(z.object({ days: after }), query).days, !viewer.hideAmounts, new Date(), list.length > 1 ? unit ?? undefined : undefined);
+    const after = z.coerce.number().pipe(z.union([z.literal(2), z.literal(3), z.literal(5), z.literal(7)])).optional();
+    return this.followups.delayed(list, parse(z.object({ days: after }), query).days ?? list[0]?.alerts?.delayedDays ?? 3, !viewer.hideAmounts, new Date(), list.length > 1 ? unit ?? undefined : undefined);
   }
 
   @Get('results')

@@ -397,6 +397,29 @@ a.button:hover { background: var(--hover); }
 .section { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 0 1.5rem; }
 .section > div:first-child p { margin: 0 0 1rem; font-size: .85rem; }
 .settings .members { margin: 0; font-size: .85rem; }
+/* What is still missing for the figures to be right. */
+.gaps summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; list-style: none; }
+.gaps summary::-webkit-details-marker { display: none; }
+.gaps summary > .icon { transition: rotate .2s var(--ease); }
+.gaps[open] summary > .icon { rotate: 180deg; }
+.gaps ul { list-style: none; margin: .5rem 0 0; padding: 0; }
+.gaps li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--border); font-size: .875rem; }
+.gaps li > :last-child { flex: none; margin: 0; }
+.complete { color: var(--accent); font-weight: 600; font-size: .875rem; }
+.past { border: 1px dashed var(--border); border-radius: 10px; margin: 0; padding: .5rem .75rem .75rem; display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+.past legend { font-size: .8rem; color: var(--muted); padding: 0 .3rem; }
+.past > div { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
+.past button.ghost { margin: 0; }
+.terms > button.link { align-self: flex-start; }
+.terms .hint { margin: 0; font-size: .8rem; }
+.hope h2 { margin: 0; }
+.hope .row { justify-content: space-between; }
+.hope b { color: var(--accent); font-size: 1.2rem; }
+.hope p { margin: 0; font-size: .85rem; }
+.meter { position: relative; height: .6rem; margin: .5rem 0; border-radius: 9px; background: var(--soft); }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .6s var(--ease); }
+.meter span { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .5; }
+
 /* One gateway: a line that says where it stands, opening to its terms. */
 .gate { border: 1px solid var(--border); border-radius: 12px; margin-bottom: .6rem; }
 .gate summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .7rem .8rem; cursor: pointer; list-style: none; }

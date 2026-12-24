@@ -63,12 +63,12 @@ export class ProfitService {
         const { sold, rial } = this.reports.counted(s.store, s.tz, s[pick], scope.currency);
         const groupOf = gatewayGroups(s.store);
         const feeOf = gatewayFees(s.store);
-        const gatewayOf = (method: string) => {
+        const gatewayOf = (method: string, on: string) => {
           const name = normalize(method) || 'نامشخص';
           const key = matching(name);
           let found = gateways.get(key);
-          if (!found) gateways.set(key, (found = { name, total: empty(), bare: 0, feeAll: 0, percent: feeOf(method) }));
-          else if (found.percent !== feeOf(method)) found.percent = null;
+          if (!found) gateways.set(key, (found = { name, total: empty(), bare: 0, feeAll: 0, percent: feeOf(method, on) }));
+          else if (found.percent !== feeOf(method, on)) found.percent = null;
           return found;
         };
         // What the gateway was left holding of each order: everything paid, shipping and tax too, less refunds.
@@ -122,28 +122,28 @@ export class ProfitService {
             from orders o join refunds r on r.store_id = o.store_id and r.order_id = o.order_id
             where ${sold} and o.status <> 'refunded' and jsonb_array_length(r.items) = 0
             group by 1, 2`),
-          this.db.execute<{ method: string; amount: string }>(sql`
-            select o.payment_method as method, sum(${held}) as amount from orders o where ${sold} group by o.payment_method`),
+          this.db.execute<{ method: string; day: string; amount: string }>(sql`
+            select o.payment_method as method, ${day} as day, sum(${held}) as amount from orders o where ${sold} group by 1, 2`),
         ]);
         for (const r of paid.rows) {
-          const fee = Number(r.amount) * feeOf(r.method) / 100;
+          const fee = Number(r.amount) * feeOf(r.method, r.day) / 100;
           const key = matching(groupOf(r.method) ?? '');
           if (chosen !== null && chosen !== key) continue;
           feeAll += fee;
-          gatewayOf(r.method).feeAll += fee;
+          gatewayOf(r.method, r.day).feeAll += fee;
         }
         for (const r of amounts.rows) {
           const key = matching(groupOf(r.method) ?? '');
           inGroup(key).bare += Number(r.amount);
           if (chosen !== null && chosen !== key) continue;
           bare += Number(r.amount);
-          gatewayOf(r.method).bare += Number(r.amount);
+          gatewayOf(r.method, r.day).bare += Number(r.amount);
           onDay(r.day).profit -= Number(r.amount);
         }
         const suffix = several ? ` — ${s.store.name}` : '';
         for (const r of lines.rows) {
           const sum = Object.fromEntries(FIELDS.map((f) => [f, Number(r[f])])) as unknown as Sum;
-          sum.fee = Number(r.costedHeld) * feeOf(r.method!) / 100;
+          sum.fee = Number(r.costedHeld) * feeOf(r.method!, r.day) / 100;
           const paid = matching(groupOf(r.method!) ?? '');
           addTo(inGroup(paid).total, sum);
           if (chosen !== null && chosen !== paid) continue;
@@ -152,7 +152,7 @@ export class ProfitService {
           that.profit += sum.costedSales - sum.cost - sum.fee;
           that.costedSales += sum.costedSales;
           that.cost += sum.cost;
-          addTo(gatewayOf(r.method!).total, sum);
+          addTo(gatewayOf(r.method!, r.day!).total, sum);
           const key = `${s.store.id}:${Number(r.id) || r.product}`;
           const product = products.get(key) ?? { ...empty(), key, name: '', variations: new Map<string, Item>() };
           // Later sales come last, so a renamed product ends up with its current name.
