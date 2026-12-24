@@ -1,3 +1,4 @@
+import type { Category, ChequeKind, EntryKind, Flow, Statement } from '../../api/src/cash/categories';
 export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -217,18 +218,21 @@ export interface Stock { window: number; updatedAt: string | null; missing: stri
 
 export interface Cheque {
   id: string; direction: 'in' | 'out'; party: string; number: string; issued: string; due: string; amount: number;
-  kind: 'expense' | 'purchase' | null; cost: number | null;
-  status: 'pending' | 'cleared' | 'bounced' | 'spent'; statusOn: string | null; spentTo: string | null; spentKind: 'expense' | 'purchase' | null;
+  kind: ChequeKind | 'capital' | 'loan' | null; category: Category; cost: number | null;
+  status: 'pending' | 'cleared' | 'bounced' | 'spent'; statusOn: string | null; spentTo: string | null; spentKind: ChequeKind | null;
 }
 export interface CashReport {
   since: string; currency: string; today: string; cash: number; received: number; collected: number; pending: number;
   waiting: { in: number; out: number; overdue: number };
   cheques: Cheque[];
-  spent: { expenses: number; purchases: number };
+  spent: { expenses: number; purchases: number; other: number; added: number };
   months: { from: string; incoming: number; outgoing: number; balance: number }[];
   gateways: { name: string; settles: boolean; received: number; pending: number; kept: number; next: { date: string; amount: number } | null }[];
-  upcoming: { id: string; date: string; title: string; kind: 'expense' | 'purchase'; amount: number }[];
-  entries: { id: string; title: string; kind: 'expense' | 'purchase'; monthly: boolean; date: string; until: string | null; amount: number }[];
+  upcoming: { id: string; date: string; title: string; amount: number }[];
+  entries: {
+    id: string; title: string; kind: EntryKind; category: Category; monthly: boolean; date: string; until: string | null;
+    party: string; due: string | null; paidOn: string | null; amount: number;
+  }[];
   /** `from` is null when the period is all before the start date; the figures are then absent. */
   profit: {
     from: string | null; to: string | null; sales?: number; cost?: number; fee?: number; returned?: number;
@@ -237,3 +241,12 @@ export interface CashReport {
   };
 }
 export type Cash = CashReport | { since: null; currency: string };
+
+export interface Due { date: string; title: string; amount: number; days: number }
+export interface BooksReport {
+  since: string; currency: string; today: string;
+  months: { from: string; to: string; statement: Statement; flow: { opening: number; closing: number; by: Record<Flow, number> } }[];
+  dues: { receivable: Due[]; payable: Due[] };
+  ledger: { date: string; title: string; flow: Flow; category: Category | null; amount: number; balance: number }[];
+}
+export type Books = BooksReport | { since: null; currency: string };

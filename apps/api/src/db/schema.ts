@@ -287,7 +287,15 @@ export const expenses = pgTable('expenses', {
   amount: money('amount'),
   currency: text('currency').notNull(),
   /** Buying goods takes cash, but its cost reaches profit only as the goods are sold. */
-  kind: text('kind', { enum: ['expense', 'purchase'] }).notNull(),
+  kind: text('kind', { enum: ['expense', 'purchase', 'repayment', 'draw', 'capital', 'loan'] }).notNull(),
+  /** Of an expense; see CATEGORIES. */
+  category: text('category').notNull().default(''),
+  /** Bought on account: owed to `party` until `due`, and no money has moved on `date`. */
+  party: text('party').notNull().default(''),
+  due: date('due'),
+  paidOn: date('paid_on'),
+  /** `cash` takes the money then; a cheque takes it itself. */
+  paidBy: text('paid_by', { enum: ['cash', 'cheque', 'endorsed'] }),
   /** Paid again on the same day of every Jalali month, up to `until` when given. */
   monthly: boolean('monthly').notNull().default(false),
   date: date('date').notNull(),
@@ -311,13 +319,15 @@ export const cheques = pgTable('cheques', {
   /** The day it was taken or written. */
   issued: date('issued').notNull(),
   due: date('due').notNull(),
-  /** What a written one pays for. */
-  kind: text('kind', { enum: ['expense', 'purchase'] }),
+  /** What a written one pays for, or what a taken one is when it is not for a sale. */
+  kind: text('kind', { enum: ['expense', 'purchase', 'settlement', 'repayment', 'draw', 'capital', 'loan'] }),
+  /** Of an expense paid by this cheque. */
+  category: text('category').notNull().default(''),
   /** What the goods sold for a taken one had cost; null when not known. */
   cost: numeric('cost', { precision: 20, scale: 4 }),
   status: text('status', { enum: ['pending', 'cleared', 'bounced', 'spent'] }).notNull().default('pending'),
   statusOn: date('status_on'),
   spentTo: text('spent_to'),
-  spentKind: text('spent_kind', { enum: ['expense', 'purchase'] }),
+  spentKind: text('spent_kind', { enum: ['expense', 'purchase', 'settlement', 'repayment', 'draw'] }),
   createdAt: createdAt(),
 }, (t) => [index('cheques_workspace').on(t.workspaceId)]);

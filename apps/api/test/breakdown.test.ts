@@ -4,6 +4,8 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { eq } from 'drizzle-orm';
 import { cheques, expenses, stores, users, workspaces } from '../src/db/schema.js';
+import { booksTables } from '../src/cash/books.js';
+import { statementLines } from '../src/cash/lines.js';
 import { CashService, occurrences as payments } from '../src/cash/cash.service.js';
 import { AlertService } from '../src/reports/alerts.service.js';
 import { ClearanceService } from '../src/reports/clearance.service.js';
@@ -869,7 +871,7 @@ describe('cash on hand', () => {
     const r = await cash.report(workspace, [store], '2026-12-01', 'all', 'IRT', NOW);
     assert.equal(r.received, 445 + 530);
     assert.equal(r.pending, 445);
-    assert.deepEqual(r.spent, { expenses: 100, purchases: 200 });
+    assert.deepEqual(r.spent, { expenses: 100, purchases: 200, other: 0, added: 0 });
     assert.equal(r.cash, 675);
     assert.deepEqual(r.months.slice(0, 2).map((m) => [m.from, m.incoming, m.outgoing, m.balance]),
       [['2026-12-22', 0, 100, 575], ['2027-01-21', 445, 100, 920]]);
@@ -903,6 +905,34 @@ describe('cash on hand', () => {
     assert.deepEqual(r.months.slice(0, 3).map((m) => [m.incoming, m.outgoing, m.balance]), [[0, 50, 550], [300, 0, 850], [0, 0, 850]]);
     const p = r.profit as Extract<typeof r.profit, { net: number }>;
     assert.deepEqual([p.chequeSales, p.chequeCost, p.chequeUnknown, p.expenses, p.net], [1200, 750, 300, 250, 200]);
+  });
+
+  it('writes the books by month: loans and drawings are not profit, what is bought on account is owed', async () => {
+    const [own] = await server.db.insert(workspaces).values({ name: 'دفتر', ownerId: (await server.db.select().from(users))[0]!.id }).returning();
+    const store = await newStore('https://books.example');
+    await load(store, [{ id: 1, paid: at(15), lines: [{ product: 1, name: 'مانتو', total: 1000, quantity: 1, cost: 600 }] }]);
+    const e = { workspaceId: own!.id, currency: 'IRT' };
+    await server.db.insert(expenses).values([
+      { ...e, title: 'اجاره', amount: '100', kind: 'expense', category: 'rent', date: '2026-12-25' },
+      { ...e, title: 'وام', amount: '5000', kind: 'loan', date: '2026-12-02' },
+      { ...e, title: 'برداشت', amount: '70', kind: 'draw', date: '2026-12-26' },
+      // Bought on account in Azar: a cost of that month, though no money has moved.
+      { ...e, title: 'تبلیغ', amount: '40', kind: 'expense', category: 'ads', date: '2026-12-03', due: '2026-12-13', party: 'آژانس' },
+    ]);
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    const r = await cash.books(own!.id, [store], '2026-12-01', 3, 'IRT', NOW);
+    assert.deepEqual(r.months.map((m) => [m.from, m.to]), [['2026-12-22', '2026-12-31'], ['2026-12-01', '2026-12-21']]);
+    const [dey, azar] = r.months;
+    assert.deepEqual([dey!.statement.net, dey!.statement.byCategory], [-100, { rent: 100 }]);
+    assert.deepEqual([azar!.statement.sales, azar!.statement.net, azar!.statement.byCategory], [1000, 360, { ads: 40 }]);
+    assert.deepEqual([azar!.flow.opening, azar!.flow.by.gateway, azar!.flow.by.loan, azar!.flow.closing], [0, 1000, 5000, 6000]);
+    assert.deepEqual([dey!.flow.opening, dey!.flow.by.expense, dey!.flow.by.draw, dey!.flow.closing], [6000, 100, 70, 5830]);
+    assert.equal(r.ledger.at(-1)!.balance, 5830);
+    assert.deepEqual(r.dues.payable, [{ date: '2026-12-13', title: 'نسیه به آژانس (تبلیغ)', amount: 40, days: -18 }]);
+    const lines = statementLines([azar!.statement]);
+    assert.equal(lines.at(-1)!.of(azar!.statement), lines.filter((l) => !l.strong).reduce((n, l) => n + l.of(azar!.statement), 0));
+    const sheets = booksTables(r);
+    assert.deepEqual(sheets.map((s) => s.name), ['سود و زیان', 'گردش وجوه نقد', 'طلب و بدهی', 'ریز هزینه‌ها', 'هزینه به تفکیک دسته', 'دفتر تراکنش‌ها']);
   });
 
   it('repeats a monthly payment on its day, or the last day of a shorter month, until it is ended', () => {
