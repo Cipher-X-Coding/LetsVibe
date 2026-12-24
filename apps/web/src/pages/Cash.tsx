@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from '../../../api/src/cash/categories';
+import { BankCard } from '../BankCard';
 import { api, currencyName, type Cash, type CashReport, type Cheque, type Workspace } from '../api';
 import { ChannelField, ChannelPick, channelQuery, type Channels } from '../channels';
 import { DatePicker, jalaliText } from '../DatePicker';
@@ -8,6 +9,8 @@ import { amountIn, Figure, number, useLive } from '../Filters';
 import { removeLater, toast, useRemoved } from '../toast';
 import { Field, Form, Glide, Help, Select, Sheet, Status } from '../ui';
 
+/** A colour for each gateway group's card, so they are told apart at a glance. */
+const HUES = [188, 330, 152, 24, 268];
 const PERIODS = [['month', 'این ماه'], ['last', 'ماه قبل'], ['all', 'از ابتدا']] as const;
 const KINDS = Object.entries(ENTRY_KINDS) as [EntryKind, string][];
 const CHEQUE_OPTIONS = Object.entries(CHEQUE_KINDS) as [ChequeKind, string][];
@@ -279,14 +282,14 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
       <>
         {d.channels.length > 0 && <ChannelPick channels={d.channels} value={channel} onChange={setChannel} />}
         {channel !== '*' && <p className="muted">فقط پول همین دسته. ممکن است منفی شود، چون خرج آن از پول دستهٔ دیگری داده شده باشد.</p>}
-        <div className="bankcard">
-          <span>موجودی نقدی</span>
-          <b className={d.cash < 0 ? 'negative' : ''}><bdi>{amount(d.cash)}</bdi> <small>{money}</small></b>
-          <span className="row"><span>از {jalaliText(d.since)}</span><span>در راه از درگاه‌ها: {amount(d.pending)}</span></span>
-          {(d.waiting.in > 0 || d.waiting.out > 0) && (
-            <span className="row"><span>چک دریافتی: {amount(d.waiting.in)}</span><span>چک پرداختی: {amount(d.waiting.out)}</span></span>
-          )}
-        </div>
+        <BankCard balance={amount(d.cash)} money={money} negative={d.cash < 0} since={d.since}
+          holder={channel === '*' ? workspace.name : d.channels.find((c) => c.id === channel)?.name ?? 'بدون دسته'}
+          hue={channel === '*' ? 244 : HUES[d.channels.findIndex((c) => c.id === channel)] ?? 215} />
+        <dl className="pocket">
+          <div><dt>در راه از درگاه‌ها</dt><dd>{amount(d.pending)}</dd></div>
+          {d.waiting.in > 0 && <div><dt>چک دریافتی</dt><dd>{amount(d.waiting.in)}</dd></div>}
+          {d.waiting.out > 0 && <div><dt>چک پرداختی</dt><dd>{amount(d.waiting.out)}</dd></div>}
+        </dl>
         {d.waiting.overdue > 0 && (
           <p className="notice">سررسید {number(d.waiting.overdue)} چک گذشته است. در بخش «چک‌ها» بزنید پاس شد یا برگشت خورد.</p>
         )}

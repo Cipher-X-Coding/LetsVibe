@@ -136,10 +136,52 @@ progress { width: 100%; accent-color: var(--primary); }
 .groups ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .6rem; list-style: none; margin: 0; padding: 0; }
 .groups li { display: flex; flex-direction: column; gap: .1rem; padding: .6rem .8rem; background: var(--bg); border-radius: 10px; }
 .groups b { font-size: 1.15rem; }
-.bankcard { display: flex; flex-direction: column; gap: .5rem; max-width: 26rem; margin: 0 auto 1rem; padding: 1.4rem; border-radius: 18px; color: #fff; background: linear-gradient(135deg, #4f46e5, #312e81); box-shadow: var(--shadow); }
-.bankcard > b { font-size: 2rem; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-.bankcard small { font-size: .85rem; font-weight: 400; }
+/* The cash, drawn as a bank card: the true proportions of one, and everything on it sized by its width. */
+.bankcard {
+  --hue: 244; position: relative; overflow: hidden; isolation: isolate; container-type: inline-size;
+  display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 1.586; width: 100%; max-width: 24rem; margin: 0 auto .75rem; padding: 1.1rem 1.35rem;
+  border-radius: 5% / 8%; color: #fff; user-select: none; touch-action: pan-y; line-height: 1.5;
+  background:
+    radial-gradient(120% 90% at 100% 0%, hsl(calc(var(--hue) + 40) 85% 66% / .75), transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, hsl(calc(var(--hue) - 30) 80% 45% / .8), transparent 60%),
+    linear-gradient(135deg, hsl(var(--hue) 70% 42%), hsl(var(--hue) 65% 17%));
+  box-shadow: 0 1px 0 rgb(255 255 255 / .25) inset, 0 -1px 0 rgb(0 0 0 / .3) inset, 0 14px 28px -12px hsl(var(--hue) 70% 25% / .6), 0 4px 8px rgb(0 0 0 / .14);
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .5s var(--ease);
+  animation: deal .7s var(--ease) backwards;
+}
+.bankcard.held { transition: transform .08s linear; }
+@keyframes deal { from { opacity: 0; transform: perspective(900px) rotateX(28deg) translateY(14px); } }
+/* Fine lines, as printed on the plastic. */
+.bankcard::before { content: ''; position: absolute; z-index: -1; inset: 0; background: repeating-radial-gradient(circle at 115% 120%, transparent 0 11px, rgb(255 255 255 / .06) 11px 12px); }
+/* The light: it sweeps across once, then follows the finger. */
+.bankcard::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--x, 25%) var(--y, 0%), rgb(255 255 255 / .28), transparent 45%); }
+.bankcard .bank { display: flex; justify-content: space-between; align-items: center; gap: .75rem; font-size: 3.6cqw; opacity: .95; }
+.bankcard .brand { display: flex; align-items: center; gap: .4rem; font-size: 5.4cqw; font-weight: 800; }
+.bankcard .brand svg { width: 6.5cqw; height: 6.5cqw; fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.bankcard .hardware { display: flex; align-items: center; gap: 2.5cqw; direction: ltr; }
+.bankcard .chip { width: 12.5cqw; border-radius: 1.8cqw; background: linear-gradient(135deg, #fdf0b8, #d4a63c 45%, #f6dc8c 70%, #b8892a); box-shadow: 0 1px 2px rgb(0 0 0 / .35); fill: none; stroke: rgb(90 62 8 / .6); stroke-width: 1.2; }
+.bankcard .chip rect { stroke: none; }
+.bankcard .waves { width: 7cqw; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; opacity: .85; }
+/* Raised lettering. */
+.bankcard .balance, .bankcard .digits, .bankcard .holder, .bankcard .since { text-shadow: 0 1px 1px rgb(0 0 0 / .5), 0 -1px 0 rgb(255 255 255 / .18); }
+.bankcard .balance { display: flex; flex-direction: column; align-items: center; line-height: 1.4; }
+.bankcard .balance > span { font-size: 3.3cqw; opacity: .8; }
+.bankcard .balance b { font-size: 9cqw; white-space: nowrap; }
+.bankcard .balance small { font-size: 3.6cqw; font-weight: 400; }
 .bankcard .negative { color: #fecaca; }
+.bankcard .digits { display: flex; justify-content: space-between; font-size: 6cqw; letter-spacing: .12em; line-height: 1; opacity: .75; }
+.bankcard .digits i { font-style: normal; }
+.bankcard .holder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 4.4cqw; font-weight: 700; }
+.bankcard .since { flex: none; font-size: 4.2cqw; }
+.bankcard .since small { opacity: .75; }
+
+/* What is on its way to or from the card. */
+.pocket { display: flex; justify-content: center; max-width: 24rem; margin: 0 auto 1rem; padding: .5rem 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); text-align: center; }
+.pocket > div { flex: 1; min-width: 0; padding: 0 .4rem; }
+.pocket > div + div { border-inline-start: 1px solid var(--border); }
+.pocket dt { font-size: .72rem; color: var(--muted); }
+.pocket dd { margin: 0; font-weight: 700; font-size: .9rem; }
 .negative { color: var(--danger); }
 .ledger, .sum { list-style: none; margin: 0; padding: 0; }
 .ledger li, .sum li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--border); }
