@@ -8,6 +8,8 @@ const PATHS = {
   server: 'M4 4h16v6H4V4Zm0 10h16v6H4v-6ZM8 7h.01M8 17h.01',
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 21a7 7 0 0 1 14 0',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  plus: 'M12 5v14M5 12h14',
+  bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 21h4',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   calendar: 'M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1ZM4 10h16M8 3v4M16 3v4',
   compare: 'M7 7h13l-3-3M17 17H4l3 3',

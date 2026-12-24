@@ -918,3 +918,22 @@ html.seen-dash .board .bars .bar { animation-duration: .25s; animation-delay: ca
 @media (prefers-reduced-motion: reduce) {
   .gain.gain, .stamp.stamp { animation: none !important; }
 }
+
+/* Writing something down from any page: beside the menu on a wide screen, floating above the bar on a phone. */
+button.fab { display: none; }
+@media screen and (max-width: 860px) {
+  .quick-side { display: none; }
+  button.fab { display: grid; place-items: center; position: fixed; z-index: 19; left: 1rem; bottom: calc(5.4rem + env(safe-area-inset-bottom)); width: 3.2rem; height: 3.2rem; padding: 0; border-radius: 50%; box-shadow: var(--lift); }
+  button.fab > span { display: none; }
+  button.fab > .icon { width: 1.6rem; height: 1.6rem; }
+  .shell:has(.savebar) button.fab { display: none; }
+  .shell:has(button.fab) main { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom)); }
+}
+.ad-link { overflow-wrap: anywhere; text-align: left; font-size: .85rem; padding: .5rem .7rem; border: 1px dashed var(--border); border-radius: 10px; user-select: all; }
+dl.ad { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; margin: .5rem 0 0; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: 12px; }
+dl.ad dt { font-size: .75rem; color: var(--muted); }
+dl.ad dd { margin: 0; font-weight: 700; }
+fieldset.checks { border: 0; margin: 0 0 1rem; padding: 0; }
+fieldset.checks legend { font-weight: 700; margin-bottom: .4rem; }
+fieldset.checks label { display: flex; align-items: center; gap: .6rem; padding: .35rem 0; }
+fieldset.checks input { width: 1.15rem; height: 1.15rem; margin: 0; flex: none; }

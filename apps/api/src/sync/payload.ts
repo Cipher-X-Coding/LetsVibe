@@ -30,6 +30,8 @@ const order = z.object({
   province: text(),
   city: text(),
   customerKey: text(100),
+  // Plugins before 0.11.0 send none.
+  source: z.object({ type: text(20), name: text(200), medium: text(100), campaign: text(200) }).nullable().default(null),
   customer: z.object({ name: text(300), mobile: text(60), email: text(300), address: text(1000) }).nullable(),
   coupons: z.array(z.object({ code: text(), discount: amount })).max(100),
   createdAt: date,

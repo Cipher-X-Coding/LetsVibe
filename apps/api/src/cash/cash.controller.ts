@@ -10,6 +10,7 @@ import { toXlsx } from '../reports/files.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import { matching } from '../reports/breakdown.service.js';
+import { AD_CHANNELS, type AdChannel } from '../reports/channels.js';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from './categories.js';
 import { booksTables } from './books.js';
 import { CashService } from './cash.service.js';
@@ -19,6 +20,8 @@ const amount = z.number('مبلغ را بنویسید').positive('مبلغ را 
 const category = z.enum(Object.keys(CATEGORIES) as [Category, ...Category[]]).default('');
 const party = z.string().trim().max(80, 'نام حداکثر ۸۰ حرف است');
 const channel = z.string().trim().max(40);
+/** The channel an advertising expense bought; '' when not said. */
+const source = z.enum(['', ...Object.keys(AD_CHANNELS) as AdChannel[]]);
 /** The gateway group to report on; '' is what is in none, and leaving it out is everything. */
 const picked = channel.transform(matching).optional();
 const entry = z.object({
@@ -33,10 +36,11 @@ const entry = z.object({
   party: party.default(''),
   channel: channel.default(''),
   vat: z.number().min(0).max(1e15).default(0),
+  source: source.default(''),
 }).refine((e) => e.vat < e.amount, 'مالیات باید از مبلغ کمتر باشد').refine((e) => !e.due || ['expense', 'purchase', 'asset'].includes(e.kind), 'نسیه فقط برای خرید و هزینه است')
   .refine((e) => !e.due || !e.monthly, 'نسیه ماهانه نمی‌شود')
   .refine((e) => !e.due || e.party, 'بنویسید به چه کسی بدهکارید');
-const change = z.object({ until: day.optional(), category: category.removeDefault().optional(), channel: channel.optional() });
+const change = z.object({ until: day.optional(), category: category.removeDefault().optional(), channel: channel.optional(), source: source.optional() });
 const payment = z.object({
   method: z.enum(['cash', 'cheque', 'endorsed']),
   /** Less than the whole leaves the rest owed. */
@@ -99,7 +103,7 @@ export class CashController {
     const { workspace, list } = await this.scope(wid, user);
     const input = parse(entry, body);
     await this.db.insert(expenses).values({
-      ...input, category: input.kind === 'expense' ? input.category : '', amount: String(input.amount),
+      ...input, category: input.kind === 'expense' ? input.category : '', source: input.kind === 'expense' && input.category === 'ads' ? input.source : '', amount: String(input.amount),
       vat: String(['expense', 'purchase', 'asset'].includes(input.kind) ? input.vat : 0), workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit),
     });
     return { ok: true };
@@ -110,7 +114,7 @@ export class CashController {
   async change(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User, @Body() body: unknown) {
     const { workspace } = await this.scope(wid, user);
     const input = parse(change, body);
-    if (input.until === undefined && input.category === undefined && input.channel === undefined) throw new BadRequestException('چیزی برای تغییر نیست');
+    if (input.until === undefined && input.category === undefined && input.channel === undefined && input.source === undefined) throw new BadRequestException('چیزی برای تغییر نیست');
     await this.db.update(expenses).set(input).where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id))));
     return { ok: true };
   }

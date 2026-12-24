@@ -18,6 +18,9 @@ import { ProfitPage } from './pages/Profit';
 import { Dashboard } from './pages/Dashboard';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
+import { NotificationsPage } from './pages/Notifications';
+import { forgetDevice } from './push';
+import { QuickEntry } from './quick';
 import { Reset } from './pages/Reset';
 import { ServerPage } from './pages/Server';
 import { Search, type PageLink } from './Search';
@@ -103,6 +106,7 @@ function App() {
   ]);
   const manage = items([
     ['/stores', 'فروشگاه‌ها', 'stores'],
+    ['/notifications', 'اعلان‌ها', 'bell'],
     workspace.role === 'owner' && ['/members', 'کاربران و دسترسی‌ها', 'members'],
     me.isAdmin && ['/server', 'پشتیبان‌ها', 'server'],
     !me.authDisabled && ['/account', 'حساب من', 'account'],
@@ -111,8 +115,9 @@ function App() {
   const menu = groups.flatMap(([, list]) => list);
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
-    '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
+    '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل اینستاگرام گوگل تبلیغ منبع از کجا',
     '/profit': 'قیمت خرید حاشیه کارمزد', '/accounting': 'گزارش سود و زیان ترازنامه گردش نقد طلب بدهی تأمین‌کننده طرف حساب مالیات ارزش افزوده انبار تطبیق درگاه دفتر تراکنش اکسل حسابدار', '/cash': 'کارت حساب پول تسویه درگاه هزینه خرید سود خالص چک سررسید', '/customers': 'مشتری بازگشت وفاداری مرجوعی پردردسر وقت خرید', '/discount': 'تخفیف کمپین قیمت سود حراج', '/stock': 'انبار تمام ناموجود اتمام سرعت فروش محموله ورود راکد پیشنهاد خرید سفارش', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده سبد معطل ارسال نتیجه پیگیری', '/time': 'ساعت روز هفته مناسبت',
+    '/notifications': 'اعلان نوتیفیکیشن خبر هشدار گوشی',
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
     '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
   };
@@ -154,6 +159,7 @@ function App() {
       <ThemeToggle />
       {!me.authDisabled && (
         <button type="button" className="ghost" onClick={async () => {
+          await forgetDevice().catch(() => {});
           await api('auth/logout', 'POST');
           setSelected('');
           setMe(null);
@@ -167,6 +173,7 @@ function App() {
         <Logo />
         {chooser}
         {finder}
+        {profit && <QuickEntry key={workspace.id} workspace={workspace} className="finder quick-side" />}
         <Glide as="nav" aria-label="بخش‌ها">
           {grouped(() => true)}
         </Glide>
@@ -194,6 +201,7 @@ function App() {
           {(close) => <div className="options menu">{grouped((item) => !daily.includes(item), close)}{session}</div>}
         </Popover>
       </Glide>
+      {profit && <QuickEntry key={`quick-${workspace.id}`} workspace={workspace} className="primary fab" />}
       <PullToRefresh />
       <Search key={`search-${workspace.id}`} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
@@ -210,6 +218,7 @@ function App() {
           {profit && <Route path="/cash" element={<CashPage workspace={workspace} />} />}
           {profit && <Route path="/accounting" element={<AccountingPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
+          <Route path="/notifications" element={<NotificationsPage workspace={workspace} />} />
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/stores/:sid" element={<StorePageSettings workspace={workspace} />} />}
           {workspace.role === 'owner' && <Route path="/members" element={<Members workspace={workspace} authDisabled={me.authDisabled} isAdmin={me.isAdmin} />} />}

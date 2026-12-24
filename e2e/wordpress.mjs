@@ -58,6 +58,8 @@ try {
       "address_1"=>"خیابان یک","city"=>"تهران","state"=>"THR","country"=>"IR"], "billing");
     $fee = new WC_Order_Item_Fee(); $fee->set_name("بسته‌بندی"); $fee->set_total("5000"); $o->add_item($fee);
     $o->set_payment_method_title("درگاه آزمایشی"); $o->calculate_totals(false); $o->update_status("${status}");
+    foreach (["source_type"=>"utm","utm_source"=>"instagram","utm_medium"=>"social","utm_campaign"=>"yalda"] as $k => $v) { $o->update_meta_data("_wc_order_attribution_" . $k, $v); }
+    $o->save();
     echo $o->get_id();`));
   const first = create('processing');
   const second = create('on-hold');
@@ -77,6 +79,7 @@ try {
   assert.ok(row.province && row.province !== 'THR', `province name, got ${row.province}`);
   assert.equal(row.customer.mobile, '09120000000');
   assert.ok(row.paid_at);
+  assert.deepEqual(row.source, { type: 'utm', name: 'instagram', medium: 'social', campaign: 'yalda' });
   const item = await one('select * from order_items where order_id = $1', first);
   assert.equal(Number(item.quantity), 2);
   assert.equal(item.categories[0].name, 'دسته');

@@ -192,6 +192,8 @@ export const orders = pgTable('orders', {
   province: text('province').notNull(),
   city: text('city').notNull(),
   customerKey: text('customer_key').notNull(),
+  /** Which way the buyer came; null from plugins before 0.11.0 and for orders WooCommerce recorded nothing of. */
+  source: jsonb('source').$type<{ type: string; name: string; medium: string; campaign: string }>(),
   customer: jsonb('customer').$type<Customer>(),
   coupons: jsonb('coupons').$type<{ code: string; discount: number }[]>().notNull(),
   createdAt: time('created_at').notNull(),
@@ -304,6 +306,8 @@ export const expenses = pgTable('expenses', {
   category: text('category').notNull().default(''),
   /** The gateway group it belongs to, by name; '' is shared by the whole business. */
   channel: text('channel').notNull().default(''),
+  /** Of an advertising expense: the channel it bought, see AD_CHANNELS. */
+  source: text('source').notNull().default(''),
   /** Bought on account: owed to `party` until `due`, and no money has moved on `date`. */
   party: text('party').notNull().default(''),
   due: date('due'),
@@ -360,3 +364,28 @@ export const deposits = pgTable('deposits', {
   date: date('date').notNull(),
   createdAt: createdAt(),
 }, (t) => [index('deposits_workspace').on(t.workspaceId)]);
+
+/** The server's own key pair for notifications; one row. */
+export const pushKeys = pgTable('push_keys', {
+  id: integer('id').primaryKey(),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+});
+
+/** A device that asked to be told of news in a workspace. */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  endpoint: text('endpoint').notNull(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  kinds: text('kinds').array().notNull(),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.endpoint, t.workspaceId] })]);
+
+/** What a device has already been told, so it hears it once. */
+export const pushSent = pgTable('push_sent', {
+  endpoint: text('endpoint').notNull(),
+  key: text('key').notNull(),
+  at: time('at').notNull(),
+}, (t) => [primaryKey({ columns: [t.endpoint, t.key] })]);

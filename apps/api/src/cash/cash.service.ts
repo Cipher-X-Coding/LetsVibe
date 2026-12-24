@@ -247,7 +247,7 @@ export class CashService {
         .map((m) => ({ id: m.id!, date: isoDay(m.day), title: m.title, amount: round(m.amount) })),
       entries: entries.map((e) => ({
         id: e.id, title: e.title, kind: e.kind, category: e.category as Category, monthly: e.monthly, date: e.date, until: e.until,
-        party: e.party, due: e.due, paidOn: e.paidOn, channel: e.channel, amount: round(worth(e.amount, e.currency)), vat: round(worth(e.vat, e.currency)),
+        party: e.party, due: e.due, paidOn: e.paidOn, channel: e.channel, source: e.source, amount: round(worth(e.amount, e.currency)), vat: round(worth(e.vat, e.currency)),
       })).reverse(),
       profit: await this.net(stores, entries, written, worth, start, today, period, unitOfAll, clock, channel),
     };
