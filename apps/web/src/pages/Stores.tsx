@@ -9,12 +9,12 @@ import { CombinedSettings, StoreSettings } from './StoreSettings';
 const number = (n: number) => n.toLocaleString('fa-IR');
 const dateTime = (v: string) => new Date(v).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });
 
-function ConnectCard({ workspace }: { workspace: Workspace }) {
+function ConnectCard({ workspace, title = 'اتصال فروشگاه تازه' }: { workspace: Workspace; title?: string }) {
   const [code, setCode] = useState<{ code: string; expiresAt: string }>();
   const [error, setError] = useState('');
   return (
     <div className="card">
-      <h2>اتصال فروشگاه تازه</h2>
+      <h2>{title}</h2>
       <ol className="steps">
         <li><a href="/ravand-plugin.zip" download>افزونهٔ روند را دانلود کنید</a> و در وردپرس از «افزونه‌ها ← افزودن ← بارگذاری» نصب و فعال کنید.</li>
         <li>در وردپرس به «ووکامرس ← روند» بروید.</li>
@@ -104,6 +104,30 @@ export function Stores({ workspace }: { workspace: Workspace }) {
   );
 }
 
+/** Whether the site is still sending, and what to do when it is not. */
+function Health({ store }: { store: Store }) {
+  const heard = [store.lastSyncAt, store.stockAt].flatMap((t) => (t ? [Date.parse(t)] : []));
+  const last = heard.length ? Math.max(...heard) : 0;
+  return (
+    <div className="card">
+      <div className="row"><h2>وضعیت اتصال</h2>{status(store)}</div>
+      <p className="muted" dir="ltr">{store.url}</p>
+      <dl className="stats">
+        <div><dt>آخرین دریافت</dt><dd>{last ? dateTime(new Date(last).toISOString()) : 'هنوز هیچ'}</dd></div>
+        <div><dt>سفارش‌ها</dt><dd>{number(store.orderCount)}{store.pending > 0 && <small> · {number(store.pending)} در صف</small>}</dd></div>
+        <div><dt>مشخصات مشتری</dt><dd>{store.piiEnabled ? 'ارسال می‌شود' : 'ارسال نمی‌شود'}</dd></div>
+      </dl>
+      {store.connected && store.importDone < store.importTotal && (
+        <label className="field">
+          <span>انتقال سفارش‌های قبلی: {number(store.importDone)} از {number(store.importTotal)}</span>
+          <progress value={store.importDone} max={store.importTotal} />
+        </label>
+      )}
+      {!store.connected && <p className="notice">داده‌ای از سایت دریافت نمی‌شود. با کد تازه همین سایت را دوباره وصل کنید؛ داده‌های قبلی می‌مانند.</p>}
+    </div>
+  );
+}
+
 /** One store: its report settings, then the actions that are hard to undo. */
 export function StorePageSettings({ workspace }: { workspace: Workspace }) {
   const { sid } = useParams();
@@ -111,6 +135,10 @@ export function StorePageSettings({ workspace }: { workspace: Workspace }) {
   const load = useCallback(() => api<Store[]>(`workspaces/${workspace.id}/stores`), [workspace.id]);
   const { data, error, reload } = useLoad(load);
   const [failed, setFailed] = useState('');
+  useEffect(() => {
+    const timer = setInterval(() => void reload(), 10_000);
+    return () => clearInterval(timer);
+  }, [reload]);
   const path = `workspaces/${workspace.id}/stores/${sid}`;
   const store = data?.find((s) => s.id === sid);
 
@@ -136,24 +164,29 @@ export function StorePageSettings({ workspace }: { workspace: Workspace }) {
             <h1>{store.name}</h1>
             {status(store)}
           </div>
-          <StoreSettings path={path} />
-          <Section title="اتصال و داده‌ها" hint="قطع اتصال، دریافت داده‌های تازه را متوقف می‌کند. حذف فروشگاه برگشت ندارد.">
-            {failed && <p className="error" role="alert">{failed}</p>}
-            <div className="row start">
-              {store.connected && (
-                <button type="button" onClick={async () => {
-                  if (await ask({ title: 'اتصال قطع شود؟', text: 'داده‌های دریافت‌شده باقی می‌ماند.', yes: 'قطع اتصال' }) !== null && await run(() => api(`${path}/disconnect`, 'POST'))) await reload();
-                }}>قطع اتصال</button>
-              )}
-              <button type="button" className="danger" onClick={async () => {
-                const confirmName = await ask({
-                  title: `حذف «${store.name}»`, text: 'همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود.',
-                  input: 'برای تأیید، نام فروشگاه را بنویسید', yes: 'حذف برای همیشه', danger: true,
-                });
-                if (confirmName !== null && await run(() => api(path, 'DELETE', { confirmName }))) navigate('/stores');
-              }}>حذف فروشگاه و داده‌ها</button>
-            </div>
-          </Section>
+          <StoreSettings key={path} path={path} connection={(
+            <>
+              <Health store={store} />
+              {!store.connected && <ConnectCard workspace={workspace} title="اتصال دوباره" />}
+              <Section title="اتصال و داده‌ها" hint="قطع اتصال، دریافت داده‌های تازه را متوقف می‌کند. حذف فروشگاه برگشت ندارد.">
+                {failed && <p className="error" role="alert">{failed}</p>}
+                <div className="row start">
+                  {store.connected && (
+                    <button type="button" onClick={async () => {
+                      if (await ask({ title: 'اتصال قطع شود؟', text: 'داده‌های دریافت‌شده باقی می‌ماند.', yes: 'قطع اتصال' }) !== null && await run(() => api(`${path}/disconnect`, 'POST'))) await reload();
+                    }}>قطع اتصال</button>
+                  )}
+                  <button type="button" className="danger" onClick={async () => {
+                    const confirmName = await ask({
+                      title: `حذف «${store.name}»`, text: 'همهٔ داده‌های این فروشگاه برای همیشه حذف می‌شود.',
+                      input: 'برای تأیید، نام فروشگاه را بنویسید', yes: 'حذف برای همیشه', danger: true,
+                    });
+                    if (confirmName !== null && await run(() => api(path, 'DELETE', { confirmName }))) navigate('/stores');
+                  }}>حذف فروشگاه و داده‌ها</button>
+                </div>
+              </Section>
+            </>
+          )} />
         </>
       )}
     </>

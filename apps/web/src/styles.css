@@ -396,7 +396,23 @@ a.button:hover { background: var(--hover); }
 .stats dd { margin: 0; font-weight: 600; font-size: .85rem; }
 .section { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 0 1.5rem; }
 .section > div:first-child p { margin: 0 0 1rem; font-size: .85rem; }
-.settings form > .primary { position: sticky; bottom: 1rem; z-index: 5; display: block; margin: 0 auto 1.5rem 0; box-shadow: var(--lift); }
+.settings .members { margin: 0; font-size: .85rem; }
+/* One gateway: a line that says where it stands, opening to its terms. */
+.gate { border: 1px solid var(--border); border-radius: 12px; margin-bottom: .6rem; }
+.gate summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .7rem .8rem; cursor: pointer; list-style: none; }
+.gate summary::-webkit-details-marker { display: none; }
+.gate summary > span { display: flex; flex-direction: column; min-width: 0; }
+.gate summary .muted { font-size: .8rem; }
+.gate summary > .icon { flex: none; color: var(--muted); transition: rotate .2s var(--ease); }
+.gate[open] summary > .icon { rotate: 180deg; }
+.gate .terms { padding: .75rem .8rem; border-top: 1px solid var(--border); border-bottom: 0; }
+.example { background: var(--soft); border-radius: 10px; padding: .6rem .8rem; font-size: .85rem; }
+.example p { margin: 0; }
+.example ul { margin: .3rem 0 0; padding-inline-start: 1.1rem; }
+.example .bad, .example.bad { color: var(--danger); }
+/* Shown only while something is unsaved, and kept in reach until it is. */
+.savebar { position: sticky; bottom: 1rem; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; padding: .6rem .8rem; margin-bottom: 1rem; background: var(--surface); border: 1px solid var(--primary); border-radius: 14px; box-shadow: var(--lift); animation: enter .25s var(--ease) backwards; }
+.savebar > :first-child { flex: 1; min-width: 8rem; margin: 0; font-size: .9rem; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
 .chips .check { border: 1px solid var(--border); border-radius: 99px; padding: .2rem .75rem; cursor: pointer; }
 .chips .check:has(input:checked) { background: var(--soft); border-color: var(--primary); color: var(--accent); }
@@ -416,7 +432,7 @@ input[type=checkbox][role=switch]:checked::before { inset-inline-start: 1.15rem;
 @media (max-width: 860px) {
   .section { grid-template-columns: minmax(0, 1fr); }
   .stats { grid-template-columns: 1fr 1fr; }
-  .settings form > .primary { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .savebar { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 }
 @media print { .back { display: none; } }
 
