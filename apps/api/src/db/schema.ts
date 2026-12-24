@@ -296,6 +296,8 @@ export const expenses = pgTable('expenses', {
   vat: numeric('vat', { precision: 20, scale: 4 }).notNull().default('0'),
   /** Of an expense; see CATEGORIES. */
   category: text('category').notNull().default(''),
+  /** The gateway group it belongs to, by name; '' is shared by the whole business. */
+  channel: text('channel').notNull().default(''),
   /** Bought on account: owed to `party` until `due`, and no money has moved on `date`. */
   party: text('party').notNull().default(''),
   due: date('due'),
@@ -331,6 +333,8 @@ export const cheques = pgTable('cheques', {
   vat: numeric('vat', { precision: 20, scale: 4 }).notNull().default('0'),
   /** Of an expense paid by this cheque. */
   category: text('category').notNull().default(''),
+  /** The gateway group it belongs to, by name; '' is shared by the whole business. */
+  channel: text('channel').notNull().default(''),
   /** What the goods sold for a taken one had cost; null when not known. */
   cost: numeric('cost', { precision: 20, scale: 4 }),
   status: text('status', { enum: ['pending', 'cleared', 'bounced', 'spent'] }).notNull().default('pending'),

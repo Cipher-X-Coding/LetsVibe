@@ -2,7 +2,7 @@ import { jalaliDate } from '../reports/export.service.js';
 import type { Table, Value } from '../reports/files.js';
 import { dayNumber, MONTHS, toJalali } from '../reports/jalali.js';
 import { CATEGORIES, FLOWS, FLOWS_IN, SEASONS, type Flow } from './categories.js';
-import { statementLines } from './lines.js';
+import { comparisonLines, statementLines } from './lines.js';
 import type { CashService } from './cash.service.js';
 
 type Books = Awaited<ReturnType<CashService['books']>>;
@@ -16,7 +16,13 @@ export function booksTables(books: Books): Table[] {
   const row = (label: string, values: number[]): Value[] => [label, ...values.map(round), sum(values)];
   const statements = books.months.map((m) => m.statement);
   const categories = statementLines(statements).filter((l) => l.category !== undefined);
+  const columns = books.comparison;
+  const compared: Table[] = columns.length ? [{ name: 'مقایسهٔ دسته‌ها', rows: [
+    [`شرح (${money})`, ...columns.map((c) => c.name)],
+    ...comparisonLines(columns).map((l): Value[] => [l.label, ...l.values.map(round)]),
+  ] }] : [];
   return [
+    ...compared,
     { name: 'سود و زیان', rows: [
       [`شرح (${money})`, ...heads, 'جمع'],
       ...statementLines(statements).map((l) => row(l.label, statements.map(l.of))),

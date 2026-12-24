@@ -20,3 +20,27 @@ export function statementLines(statements: Statement[]): Line[] {
     { label: 'سود خالص', of: (s) => s.net, strong: true },
   ];
 }
+
+export interface Column {
+  statement: Statement; incoming: number; outgoing: number;
+  sheet: { assets: { label: string; amount: number }[]; liabilities: { label: string; amount: number }[]; totalAssets: number; totalLiabilities: number; equity: number };
+}
+
+/** The whole business beside its gateway groups: profit, money moved, then what is owned and owed today. */
+export function comparisonLines(columns: Column[]) {
+  const row = (label: string, of: (c: Column) => number, strong = false, section = '') => ({ label, strong, section, values: columns.map(of) });
+  const sheet = (side: 'assets' | 'liabilities') => (columns[0]?.sheet[side] ?? [])
+    .map((l, i) => row(l.label, (c) => c.sheet[side][i]!.amount))
+    .filter((l) => l.values.some(Boolean));
+  return [
+    ...statementLines(columns.map((c) => c.statement)).map((l, i) => row(l.label, (c) => l.of(c.statement), l.strong, i ? '' : 'سود و زیان دوره')),
+    row('دریافتی', (c) => c.incoming, false, 'پول جابه‌جاشده در دوره'),
+    row('پرداختی', (c) => c.outgoing),
+    row('خالص', (c) => c.incoming - c.outgoing, true),
+    ...sheet('assets').map((l, i) => (i ? l : { ...l, section: 'دارایی‌ها، امروز' })),
+    row('جمع دارایی‌ها', (c) => c.sheet.totalAssets, true),
+    ...sheet('liabilities').map((l, i) => (i ? l : { ...l, section: 'بدهی‌ها، امروز' })),
+    row('جمع بدهی‌ها', (c) => c.sheet.totalLiabilities, true),
+    row('خالص دارایی', (c) => c.sheet.equity, true),
+  ];
+}

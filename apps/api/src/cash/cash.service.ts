@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { cheques, deposits, expenses, workspaces, type GatewayTerms } from '../db/schema.js';
-import { matching, normalize } from '../reports/breakdown.service.js';
+import { gatewayGroups, matching, normalize } from '../reports/breakdown.service.js';
 import { dayNumber, findMonth, isoDay, monthLength, monthStart, nextMonth, previousMonth, toJalali } from '../reports/jalali.js';
 import { balanceSheet, parties, reconcile } from './statements.js';
 import { ProfitService } from '../reports/profit.service.js';
@@ -21,11 +21,16 @@ export type Cheque = typeof cheques.$inferSelect;
 export type Worth = (amount: string | number, currency: string) => number;
 
 /** Money that moved, or is to move, on a day; always a positive amount, `flow` says which way. */
-export interface Move { day: number; amount: number; flow: Flow; title: string; category?: Category; id?: string; gateway?: string }
+export interface Move { day: number; amount: number; flow: Flow; title: string; category?: Category; id?: string; gateway?: string; channel: string }
 const round = (v: number) => Math.round(v * 100) / 100;
 const total = <T>(list: T[], of: (v: T) => number) => list.reduce((n, v) => n + of(v), 0);
 const sum = (list: Move[], ...flows: Flow[]) => round(total(list.filter((m) => flows.includes(m.flow)), (m) => m.amount));
 const signed = (m: Move) => (FLOWS_IN.includes(m.flow) ? m.amount : -m.amount);
+/** The gateway groups of the stores, by the key they are matched with. */
+export const channelsOf = (stores: ReportStore[]) =>
+  new Map(stores.flatMap((s) => s.paymentGroups ?? []).map((g) => [matching(g.name), g.name]));
+/** The group key of a store's payment method; '' is in none. */
+const channelBy = (store: ReportStore) => { const groupOf = gatewayGroups(store); return (method: string) => matching(groupOf(method) ?? ''); };
 const zoneOf = (store?: ReportStore) => (store?.timezone.includes('/') ? store.timezone : 'Asia/Tehran');
 
 /** The days a written-down payment falls on, from the first to `to`. */
@@ -75,7 +80,11 @@ export class CashService {
     const today = dayNumber(clock.toLocaleDateString('en-CA', { timeZone: zoneOf(stores[0]) }));
     const start = dayNumber(since);
 
-    const gateways = new Map<string, { name: string; received: number; pending: number; kept: number; next: Map<number, number>; settles: boolean }>();
+    const channels = channelsOf(stores);
+    const tagged = <T extends { channel: string }>(row: T): T =>
+      ({ ...row, channel: channels.has(matching(row.channel)) ? matching(row.channel) : '' });
+
+    const gateways = new Map<string, { channel: string; name: string; received: number; pending: number; kept: number; next: Map<number, number>; settles: boolean }>();
     /** By day and gateway. */
     const settled = new Map<string, Move>();
     const coming: Move[] = [];
@@ -83,6 +92,7 @@ export class CashService {
       const { rate } = units(store, stores.length > 1 ? unitOfAll : undefined);
       const terms = new Map((store.gatewayFees ?? []).map((f) => [matching(f.gateway), f as GatewayTerms]));
       const tz = zoneOf(store);
+      const channelFor = channelBy(store);
       const sales = sql.join(store.saleStatuses.filter((s) => s !== 'refunded').map((s) => sql`${s}`), sql`, `);
       const { rows } = await this.db.execute<{ day: string; method: string; amount: string }>(sql`
         select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz}, 'YYYY-MM-DD') as day, o.payment_method as method,
@@ -95,8 +105,9 @@ export class CashService {
         const name = normalize(row.method) || 'نامشخص';
         const key = matching(name);
         const own = terms.get(key);
-        const found = gateways.get(key) ?? { name, received: 0, pending: 0, kept: 0, next: new Map<number, number>(), settles: false };
-        gateways.set(key, found);
+        const channel = channelFor(row.method);
+        const found = gateways.get(`${channel}:${key}`) ?? { channel, name, received: 0, pending: 0, kept: 0, next: new Map<number, number>(), settles: false };
+        gateways.set(`${channel}:${key}`, found);
         if (own?.stages?.length) found.settles = true;
         const paid = Number(row.amount);
         const share = ((own?.percent ?? 0) + (own?.tax ?? 0)) / 100;
@@ -105,21 +116,21 @@ export class CashService {
           found.kept += part * share / (1 - share || 1);
           if (day <= today) {
             found.received += part;
-            const at = `${day}:${key}`;
-            const move = settled.get(at) ?? { day, amount: 0, flow: 'gateway' as const, title: `واریز ${found.name}`, gateway: found.name };
+            const at = `${day}:${channel}:${key}`;
+            const move = settled.get(at) ?? { day, amount: 0, flow: 'gateway' as const, title: `واریز ${found.name}`, gateway: found.name, channel };
             move.amount += part;
             settled.set(at, move);
           } else {
             found.pending += part;
             found.next.set(day, (found.next.get(day) ?? 0) + part);
-            coming.push({ day, amount: part, flow: 'gateway', title: found.name });
+            coming.push({ day, amount: part, flow: 'gateway', title: found.name, channel });
           }
         }
       }
     }
 
-    const entries = await this.db.select().from(expenses).where(eq(expenses.workspaceId, workspaceId)).orderBy(expenses.date, expenses.createdAt);
-    const written = await this.db.select().from(cheques).where(eq(cheques.workspaceId, workspaceId)).orderBy(cheques.due, cheques.createdAt);
+    const entries = (await this.db.select().from(expenses).where(eq(expenses.workspaceId, workspaceId)).orderBy(expenses.date, expenses.createdAt)).map(tagged);
+    const written = (await this.db.select().from(cheques).where(eq(cheques.workspaceId, workspaceId)).orderBy(cheques.due, cheques.createdAt)).map(tagged);
     const rial: Record<string, number> = { IRT: 10, IRR: 1 };
     const worth: Worth = (amount, from) => (from === currency ? Number(amount) : Number(amount) * (rial[from] ?? 0) / (rial[currency] ?? 1));
 
@@ -136,7 +147,7 @@ export class CashService {
     const moved: Move[] = [...settled.values()];
     const put = (move: Move) => { if (move.day >= start) (move.day <= today ? moved : coming).push(move); };
     for (const e of entries) {
-      const move = { amount: worth(e.amount, e.currency), flow: e.kind, title: e.title, category: e.category as Category, id: e.id };
+      const move = { amount: worth(e.amount, e.currency), flow: e.kind, title: e.title, category: e.category as Category, id: e.id, channel: e.channel };
       if (!e.due) {
         for (const day of occurrences(e, end - 1)) put({ ...move, day });
         // Single payments planned beyond the horizon are still to be listed.
@@ -152,7 +163,7 @@ export class CashService {
       if (c.status !== 'cleared' && c.status !== 'pending') continue;
       const flow: Flow = c.direction === 'in' ? (c.kind === 'capital' || c.kind === 'loan' ? c.kind : 'sale') : (c.kind as Flow);
       const move = {
-        amount: worth(c.amount, c.currency), flow, id: c.id, category: c.category as Category,
+        amount: worth(c.amount, c.currency), flow, id: c.id, category: c.category as Category, channel: c.channel,
         title: `چک ${c.direction === 'in' ? 'از' : 'به'} ${c.party}`,
       };
       // A cheque still waiting moves money on its due date, or any day now when that has passed.
@@ -161,12 +172,33 @@ export class CashService {
     }
     moved.sort((a, b) => a.day - b.day || signed(b) - signed(a));
     coming.sort((a, b) => a.day - b.day);
-    return { currency, today, start, end, gateways, entries, written, worth, moved, coming };
+    return { currency, today, start, end, channels, gateways: [...gateways.values()], entries, written, worth, moved, coming };
   }
 
-  async report(workspaceId: string, stores: ReportStore[], since: string, period: Period, unitOfAll: 'IRT' | 'IRR', clock = new Date()) {
-    const { currency, today, start, end, gateways, entries, written, worth, moved, coming } =
-      await this.gather(workspaceId, stores, since, unitOfAll, clock);
+  /** What belongs to one gateway group; '' is what belongs to none. */
+  private only<T extends Awaited<ReturnType<CashService['gather']>>>(data: T, channel?: string): T {
+    if (channel === undefined) return data;
+    const own = <R extends { channel: string }>(rows: R[]) => rows.filter((r) => r.channel === channel);
+    return { ...data, gateways: own(data.gateways), entries: own(data.entries), written: own(data.written), moved: own(data.moved), coming: own(data.coming) };
+  }
+
+  async report(workspaceId: string, stores: ReportStore[], since: string, period: Period, unitOfAll: 'IRT' | 'IRR', clock = new Date(), channel?: string) {
+    const data = await this.gather(workspaceId, stores, since, unitOfAll, clock);
+    const { currency, today, start, end, channels, gateways, entries, written, worth, moved, coming } = this.only(data, channel);
+    // The same gateway may sit in different groups in different stores.
+    const byName = new Map<string, (typeof gateways)[number]>();
+    for (const g of gateways) {
+      const key = matching(g.name);
+      const found = byName.get(key);
+      if (!found) byName.set(key, { ...g, next: new Map(g.next) });
+      else {
+        found.received += g.received;
+        found.pending += g.pending;
+        found.kept += g.kept;
+        found.settles ||= g.settles;
+        for (const [day, amount] of g.next) found.next.set(day, (found.next.get(day) ?? 0) + amount);
+      }
+    }
     const cash = total(moved, signed);
     const waiting = written.filter((c) => c.status === 'pending');
 
@@ -182,6 +214,7 @@ export class CashService {
 
     return {
       since, currency, today: isoDay(today),
+      channels: [...channels].map(([id, name]) => ({ id, name })),
       cash: round(cash), received: sum(moved, 'gateway'), collected: sum(moved, 'sale'),
       spent: {
         expenses: sum(moved, 'expense'),
@@ -189,7 +222,7 @@ export class CashService {
         other: sum(moved, 'asset', 'repayment', 'vat', 'draw'),
         added: sum(moved, 'capital', 'loan'),
       },
-      pending: round(total([...gateways.values()], (g) => g.pending)),
+      pending: round(total(gateways, (g) => g.pending)),
       waiting: {
         in: round(total(waiting.filter((c) => c.direction === 'in'), (c) => worth(c.amount, c.currency))),
         out: round(total(waiting.filter((c) => c.direction === 'out'), (c) => worth(c.amount, c.currency))),
@@ -200,10 +233,10 @@ export class CashService {
         id: c.id, direction: c.direction, party: c.party, number: c.number, issued: c.issued, due: c.due, kind: c.kind,
         category: c.category as Category,
         amount: round(worth(c.amount, c.currency)), vat: round(worth(c.vat, c.currency)), cost: c.cost === null ? null : round(worth(c.cost, c.currency)),
-        status: c.status, statusOn: c.statusOn, spentTo: c.spentTo, spentKind: c.spentKind,
+        status: c.status, statusOn: c.statusOn, spentTo: c.spentTo, spentKind: c.spentKind, channel: c.channel,
       })),
       months,
-      gateways: [...gateways.values()].filter((g) => g.received || g.pending).map((g) => {
+      gateways: [...byName.values()].filter((g) => g.received || g.pending).map((g) => {
         const next = [...g.next].sort((a, b) => a[0] - b[0])[0];
         return {
           name: g.name, settles: g.settles, received: round(g.received), pending: round(g.pending), kept: round(g.kept),
@@ -214,15 +247,16 @@ export class CashService {
         .map((m) => ({ id: m.id!, date: isoDay(m.day), title: m.title, amount: round(m.amount) })),
       entries: entries.map((e) => ({
         id: e.id, title: e.title, kind: e.kind, category: e.category as Category, monthly: e.monthly, date: e.date, until: e.until,
-        party: e.party, due: e.due, paidOn: e.paidOn, amount: round(worth(e.amount, e.currency)), vat: round(worth(e.vat, e.currency)),
+        party: e.party, due: e.due, paidOn: e.paidOn, channel: e.channel, amount: round(worth(e.amount, e.currency)), vat: round(worth(e.vat, e.currency)),
       })).reverse(),
-      profit: await this.net(stores, entries, written, worth, start, today, period, unitOfAll, clock),
+      profit: await this.net(stores, entries, written, worth, start, today, period, unitOfAll, clock, channel),
     };
   }
 
   /** The accountant's reports: profit and loss and cash flow by Jalali month, what is owed, and every movement of money. */
-  async books(workspaceId: string, stores: ReportStore[], since: string, count: number, unitOfAll: 'IRT' | 'IRR', clock = new Date()) {
-    const { currency, today, start, gateways, entries, written, worth, moved, coming } = await this.gather(workspaceId, stores, since, unitOfAll, clock);
+  async books(workspaceId: string, stores: ReportStore[], since: string, count: number, unitOfAll: 'IRT' | 'IRR', clock = new Date(), channel?: string) {
+    const data = await this.gather(workspaceId, stores, since, unitOfAll, clock);
+    const { currency, today, start, channels, gateways, entries, written, worth, moved, coming } = this.only(data, channel);
 
     // Newest first, and none from before counting began.
     const spans: { from: number; to: number }[] = [];
@@ -230,7 +264,7 @@ export class CashService {
       spans.push({ from: Math.max(start, month), to: Math.min(today, nextMonth(month) - 1) });
     }
     const statements: Statement[] = [];
-    for (const span of spans) statements.push(await this.statement(stores, entries, written, worth, span.from, span.to, unitOfAll, clock));
+    for (const span of spans) statements.push(await this.statement(stores, entries, written, worth, span.from, span.to, unitOfAll, clock, channel));
 
     const flows = spans.map(({ from, to }) => {
       const within = moved.filter((m) => m.day >= from && m.day <= to);
@@ -257,27 +291,57 @@ export class CashService {
     };
 
     const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-    const vat = await this.vat(stores, entries, written, worth, start, today, unitOfAll);
     const inventory = await this.inventory(stores, unitOfAll);
-    const paidIn = await this.db.select().from(deposits).where(eq(deposits.workspaceId, workspaceId)).orderBy(deposits.date, deposits.createdAt);
     const openings = workspace?.openings;
+    /** The stock and what was owned before counting began belong to no one group. */
+    const sheetOf = (part: typeof data, vatOwed: number, id?: string) => {
+      const shared = !id;
+      return balanceSheet({
+        entries: part.entries, written: part.written, worth, today, moved: part.moved, vat: vatOwed,
+        inventory: shared ? inventory.value : 0,
+        cash: total(part.moved, signed), gateways: total(part.gateways, (g) => g.pending),
+        openings: {
+          assets: shared && openings ? worth(openings.assets, openings.currency) : 0,
+          loans: shared && openings ? worth(openings.loans, openings.currency) : 0,
+        },
+      });
+    };
+    const vat = await this.vat(stores, entries, written, worth, start, today, unitOfAll, channel);
+
+    // The whole business beside each group, over the same days; the groups and the rest add up to the whole.
+    const columns: { id: string; name: string; statement: Statement; incoming: number; outgoing: number; sheet: ReturnType<typeof balanceSheet> }[] = [];
+    if (channels.size && spans.length) {
+      const from = spans.at(-1)!.from;
+      for (const [id, name] of [[undefined, 'کل کسب‌وکار'], ...channels, ['', 'بدون دسته']] as [string | undefined, string][]) {
+        const part = this.only(data, id);
+        const within = part.moved.filter((m) => m.day >= from);
+        const owedVat = await this.vat(stores, part.entries, part.written, worth, start, today, unitOfAll, id);
+        const statement = await this.statement(stores, part.entries, part.written, worth, from, today, unitOfAll, clock, id);
+        columns.push({
+          id: id ?? '*', name, statement: { ...statement, items: [] },
+          incoming: round(total(within.filter((m) => FLOWS_IN.includes(m.flow)), (m) => m.amount)),
+          outgoing: round(total(within.filter((m) => !FLOWS_IN.includes(m.flow)), (m) => m.amount)),
+          sheet: sheetOf(part, owedVat.owed, id),
+        });
+      }
+    }
+
+    // A gateway's deposits belong to the group it is in.
+    const channelFors = stores.map(channelBy);
+    const paidIn = (await this.db.select().from(deposits).where(eq(deposits.workspaceId, workspaceId)).orderBy(deposits.date, deposits.createdAt))
+      .filter((d) => channel === undefined || channel === (channelFors.map((of) => of(d.gateway)).find(Boolean) ?? ''));
 
     let balance = 0;
     return {
       vat,
       inventory,
+      channels: [...channels].map(([id, name]) => ({ id, name })),
+      comparison: columns,
       parties: parties(entries, written, worth, today),
-      balanceSheet: balanceSheet({
-        entries, written, worth, today, moved, vat: vat.owed, inventory: inventory.value,
-        cash: total(moved, signed), gateways: total([...gateways.values()], (g) => g.pending),
-        openings: {
-          assets: openings ? worth(openings.assets, openings.currency) : 0,
-          loans: openings ? worth(openings.loans, openings.currency) : 0,
-        },
-      }),
+      balanceSheet: sheetOf(this.only(data, channel), vat.owed, channel),
       reconciliation: reconcile(
         spans, moved, paidIn.map((d) => ({ id: d.id, gateway: d.gateway, date: d.date, amount: round(worth(d.amount, d.currency)) })),
-        [...gateways.values()].map((g) => g.name),
+        [...new Set(gateways.map((g) => g.name))],
       ),
       currency, since, today: isoDay(today),
       months: spans.map((s, i) => ({ from: isoDay(s.from), to: isoDay(s.to), statement: statements[i]!, flow: flows[i]! })),
@@ -299,21 +363,23 @@ export class CashService {
    * expense by cheque to its due date, one bought on account to the day of buying; one that bounced is left out.
    */
   private async statement(stores: ReportStore[], entries: Entry[], written: Cheque[], worth: Worth, from: number, to: number,
-    unitOfAll: 'IRT' | 'IRR', clock: Date): Promise<Statement> {
+    unitOfAll: 'IRT' | 'IRR', clock: Date, channel?: string): Promise<Statement> {
     const query = { preset: 'custom' as const, from: isoDay(from), to: isoDay(to), compare: 'previous' as const };
-    const { current } = await this.profits.profit(stores, query, clock, unitOfAll);
+    const { current } = await this.profits.profit(stores, query, clock, unitOfAll, channel);
     let charged = 0;
     for (const store of stores) {
       const { rate } = units(store, stores.length > 1 ? unitOfAll : undefined);
       const tz = zoneOf(store);
       const sales = sql.join(store.saleStatuses.filter((s) => s !== 'refunded').map((s) => sql`${s}`), sql`, `);
-      const { rows } = await this.db.execute<{ amount: string }>(sql`
-        select coalesce(sum(greatest(0, o.shipping_total + o.fee_total
+      const channelFor = channelBy(store);
+      const { rows } = await this.db.execute<{ method: string; amount: string }>(sql`
+        select o.payment_method as method, coalesce(sum(greatest(0, o.shipping_total + o.fee_total
           - coalesce((select sum(r.shipping) from refunds r where r.store_id = o.store_id and r.order_id = o.order_id), 0)) * ${rate}), 0) as amount
         from orders o
         where o.store_id = ${store.id} and not o.deleted and o.status in (${sales})
-          and (coalesce(o.paid_at, o.created_at) at time zone ${tz})::date between ${isoDay(from)}::date and ${isoDay(to)}::date`);
-      charged += Number(rows[0]!.amount);
+          and (coalesce(o.paid_at, o.created_at) at time zone ${tz})::date between ${isoDay(from)}::date and ${isoDay(to)}::date
+        group by 1`);
+      charged += total(rows.filter((r) => channel === undefined || channelFor(r.method) === channel), (r) => Number(r.amount));
     }
     const within = (iso: string) => dayNumber(iso) >= from && dayNumber(iso) <= to;
     const items: Statement['items'] = [];
@@ -357,7 +423,7 @@ export class CashService {
   }
 
   /** Value added tax by Jalali season: what was taken on sales, less what was paid on buying. */
-  private async vat(stores: ReportStore[], entries: Entry[], written: Cheque[], worth: Worth, start: number, today: number, unitOfAll: 'IRT' | 'IRR') {
+  private async vat(stores: ReportStore[], entries: Entry[], written: Cheque[], worth: Worth, start: number, today: number, unitOfAll: 'IRT' | 'IRR', channel?: string) {
     const seasonOf = (day: number) => {
       const { year, month } = toJalali(day);
       return findMonth(year, month - ((month - 1) % 3));
@@ -371,8 +437,9 @@ export class CashService {
       const { rate } = units(store, stores.length > 1 ? unitOfAll : undefined);
       const tz = zoneOf(store);
       const sales = sql.join(store.saleStatuses.filter((s) => s !== 'refunded').map((s) => sql`${s}`), sql`, `);
-      const { rows } = await this.db.execute<{ day: string; base: string; tax: string }>(sql`
-        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz}, 'YYYY-MM-DD') as day,
+      const channelFor = channelBy(store);
+      const { rows } = await this.db.execute<{ day: string; method: string; base: string; tax: string }>(sql`
+        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz}, 'YYYY-MM-DD') as day, o.payment_method as method,
           sum(greatest(0, o.total - o.total_tax - coalesce(r.total - r.tax, 0)) * ${rate}) as base,
           sum(greatest(0, o.total_tax - coalesce(r.tax, 0)) * ${rate}) as tax
         from orders o
@@ -380,8 +447,8 @@ export class CashService {
           on r.order_id = o.order_id
         where o.store_id = ${store.id} and not o.deleted and o.status in (${sales})
           and coalesce(o.paid_at, o.created_at) >= ${isoDay(start - 1)}
-        group by 1`);
-      for (const row of rows) {
+        group by 1, 2`);
+      for (const row of rows.filter((r) => channel === undefined || channelFor(r.method) === channel)) {
         const season = at(dayNumber(row.day));
         if (season) {
           season.base += Number(row.base);
@@ -458,12 +525,12 @@ export class CashService {
   }
 
   private async net(stores: ReportStore[], entries: Entry[], written: Cheque[], worth: Worth, start: number, today: number,
-    period: Period, unitOfAll: 'IRT' | 'IRR', clock: Date) {
+    period: Period, unitOfAll: 'IRT' | 'IRR', clock: Date, channel?: string) {
     const thisMonth = monthStart(today);
     const from = Math.max(start, period === 'month' ? thisMonth : period === 'last' ? previousMonth(thisMonth) : start);
     const to = period === 'last' ? thisMonth - 1 : today;
     if (from > to || !stores.length) return { period, from: null, to: null };
-    const { byCategory: _, items: __, ...figures } = await this.statement(stores, entries, written, worth, from, to, unitOfAll, clock);
+    const { byCategory: _, items: __, ...figures } = await this.statement(stores, entries, written, worth, from, to, unitOfAll, clock, channel);
     return { period, from: isoDay(from), to: isoDay(to), ...figures };
   }
 }

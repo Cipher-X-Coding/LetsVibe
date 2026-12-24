@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
 import { occasions, stores, workspaces } from '../db/schema.js';
+import { renameChannels } from '../cash/channels.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
@@ -423,7 +424,9 @@ export class ReportsController {
   @Patch('stores/:sid/settings')
   async update(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
     const store = await this.owned(wid, sid, user);
-    await this.db.update(stores).set(parse(settings, body)).where(eq(stores.id, store.id));
+    const next = parse(settings, body);
+    await this.db.update(stores).set(next).where(eq(stores.id, store.id));
+    if (next.paymentGroups) await renameChannels(this.db, store, next.paymentGroups);
     return { ok: true };
   }
 

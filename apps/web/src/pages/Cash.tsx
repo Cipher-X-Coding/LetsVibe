@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from '../../../api/src/cash/categories';
 import { api, currencyName, type Cash, type CashReport, type Cheque, type Workspace } from '../api';
+import { ChannelField, ChannelPick, channelQuery, type Channels } from '../channels';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { amountIn, Figure, number, useLive } from '../Filters';
 import { Field, Form, Glide, Help, Select, Status } from '../ui';
@@ -19,7 +20,10 @@ const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_00
 const digits = (text: string) => text.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) & 0xf)).replace(/[^0-9]/g, '');
 const monthName = (iso: string) => jalaliText(iso).split(' ').slice(1).join(' ');
 
-function Add({ path, money, done }: { path: string; money: string; done: () => Promise<void> }) {
+interface Adding { path: string; money: string; channels: Channels; picked: string; done: () => Promise<void> }
+
+function Add({ path, money, channels, picked, done }: Adding) {
+  const [channel, setChannel] = useState(picked === '*' ? '' : picked);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [kind, setKind] = useState<EntryKind>('expense');
@@ -36,7 +40,7 @@ function Add({ path, money, done }: { path: string; money: string; done: () => P
     <Form submit="ثبت" onSubmit={async () => {
       if (later && !due) throw new Error('موعد پرداخت را انتخاب کنید');
       await api(`${path}/entries`, 'POST', {
-        title, amount: Number(amount), kind, category: kind === 'expense' ? category : '', monthly: !later && monthly === 1, date,
+        title, amount: Number(amount), kind, category: kind === 'expense' ? category : '', monthly: !later && monthly === 1, date, channel,
         ...(buying ? { party, vat: Number(vat) } : {}), ...(later ? { due } : {}),
       });
       setTitle('');
@@ -49,6 +53,7 @@ function Add({ path, money, done }: { path: string; money: string; done: () => P
       <div className="toolbar">
         <Select label="نوع" value={kind} options={KINDS} onChange={setKind} />
         {kind === 'expense' && <Select label="دسته" prefix="دسته: " value={category} options={CATEGORY_OPTIONS} onChange={setCategory} />}
+        <ChannelField channels={channels} value={channel} onChange={setChannel} />
         {buying && <Select label="پرداخت" prefix="پرداخت: " value={payment} options={PAYMENTS} onChange={setPayment} />}
         {!later && <Select label="تکرار" value={monthly} options={REPEATS} onChange={setMonthly} />}
       </div>
@@ -85,8 +90,8 @@ function Pay({ owed, money, done }: { owed: number; money: string; done: (body: 
   );
 }
 
-function EntryRow({ entry: e, money, amount, send, remove, end }: {
-  entry: CashReport['entries'][number]; money: string; amount: (v: number) => string;
+function EntryRow({ entry: e, money, channels, amount, send, remove, end }: {
+  entry: CashReport['entries'][number]; money: string; channels: Channels; amount: (v: number) => string;
   send: (path: string, method: string, body?: object) => Promise<void>; remove: () => void; end: () => void;
 }) {
   const [paying, setPaying] = useState(false);
@@ -101,6 +106,7 @@ function EntryRow({ entry: e, money, amount, send, remove, end }: {
       {e.due && <span className={owed ? 'negative' : 'muted'}>{owed ? `بدهی به ${e.party}، موعد ${jalaliText(e.due)}` : `به ${e.party} پرداخت شد، ${jalaliText(e.paidOn!)}`}</span>}
       <div className="actions">
         {e.kind === 'expense' && <Select label={`دستهٔ ${e.title}`} value={e.category} options={CATEGORY_OPTIONS} onChange={(category) => void send(e.id, 'PATCH', { category })} />}
+        <ChannelField channels={channels} label={`دستهٔ درگاه ${e.title}`} value={e.channel} onChange={(channel) => void send(e.id, 'PATCH', { channel })} />
         {owed && <button type="button" aria-expanded={paying} onClick={() => setPaying(!paying)}>پرداخت</button>}
         {e.due && e.paidOn && <button type="button" className="ghost" onClick={() => { if (confirm('این پرداخت برگردانده شود؟ اگر برایش چک ثبت شده، آن را از بخش چک‌ها حذف کنید.')) void send(`${e.id}/unpay`, 'POST', {}); }}>برگرداندن پرداخت</button>}
         {e.monthly && !e.until && <button type="button" className="ghost" onClick={end}>پایان</button>}
@@ -120,7 +126,8 @@ function Money({ label, value, onChange, optional }: { label: string; value: str
 
 const DIRECTIONS = [['in', 'دریافتی'], ['out', 'پرداختی']] as const;
 
-function AddCheque({ path, money, done }: { path: string; money: string; done: () => Promise<void> }) {
+function AddCheque({ path, money, channels, picked, done }: Adding) {
+  const [channel, setChannel] = useState(picked === '*' ? '' : picked);
   const [direction, setDirection] = useState<'in' | 'out'>('in');
   const [amount, setAmount] = useState('');
   const [cost, setCost] = useState('');
@@ -138,7 +145,7 @@ function AddCheque({ path, money, done }: { path: string; money: string; done: (
     <Form submit="ثبت چک" onSubmit={async () => {
       if (!due) throw new Error('تاریخ سررسید را انتخاب کنید');
       await api(`${path}/cheques`, 'POST', {
-        direction, amount: Number(amount), party, number: num, issued, due, vat: taxed ? Number(vat) : 0,
+        direction, amount: Number(amount), party, number: num, issued, due, channel, vat: taxed ? Number(vat) : 0,
         ...(taken ? { kind: purpose || null, cost: !purpose && cost ? Number(cost) : null } : { kind, category: kind === 'expense' ? category : '' }),
       });
       setAmount('');
@@ -158,6 +165,7 @@ function AddCheque({ path, money, done }: { path: string; money: string; done: (
       {taken && !purpose && <Money label="قیمت خرید کالای این چک (اختیاری، برای سود)" value={cost} onChange={setCost} optional />}
       {taxed && <Money label="مالیات بر ارزش افزودهٔ داخل این مبلغ (اختیاری)" value={vat} onChange={setVat} optional />}
       <div className="toolbar">
+        <ChannelField channels={channels} value={channel} onChange={setChannel} />
         {taken
           ? <Select label="بابت" prefix="بابت: " value={purpose} options={PURPOSES} onChange={setPurpose} />
           : <Select label="بابت" prefix="بابت: " value={kind} options={CHEQUE_OPTIONS} onChange={setKind} />}
@@ -187,8 +195,8 @@ function Spend({ done }: { done: (body: object) => Promise<void> }) {
   );
 }
 
-function ChequeRow({ cheque: c, today: now, amount, settle, remove }: {
-  cheque: Cheque; today: string; amount: (v: number) => string;
+function ChequeRow({ cheque: c, today: now, channels, amount, file, settle, remove }: {
+  cheque: Cheque; today: string; channels: Channels; file: (channel: string) => void; amount: (v: number) => string;
   settle: (body: object) => Promise<void>; remove: () => void;
 }) {
   const [spending, setSpending] = useState(false);
@@ -205,6 +213,7 @@ function ChequeRow({ cheque: c, today: now, amount, settle, remove }: {
       </div>
       {c.spentTo && <span className="muted">به {c.spentTo} داده شد ({CHEQUE_KINDS[c.spentKind!]})</span>}
       <div className="actions">
+        <ChannelField channels={channels} label={`دستهٔ درگاه چک ${c.party}`} value={c.channel} onChange={file} />
         {c.status === 'pending' ? (
           <>
             <button type="button" onClick={() => void settle({ status: 'cleared' })}>پاس شد</button>
@@ -237,7 +246,8 @@ function Start({ path, since, done }: { path: string; since: string; done: () =>
 export function CashPage({ workspace }: { workspace: Workspace }) {
   const path = `workspaces/${workspace.id}/cash`;
   const [period, setPeriod] = useState<'month' | 'last' | 'all'>('month');
-  const load = useCallback(() => api<Cash>(`${path}?period=${period}`), [path, period]);
+  const [channel, setChannel] = useState('*');
+  const load = useCallback(() => api<Cash>(`${path}?period=${period}${channelQuery(channel)}`), [path, period, channel]);
   const { data, error, reload } = useLive(load);
   const [failed, setFailed] = useState('');
   const [tab, setTab] = useState<'summary' | 'cheques' | 'payments'>('summary');
@@ -264,6 +274,8 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
     ));
     return (
       <>
+        {d.channels.length > 0 && <ChannelPick channels={d.channels} value={channel} onChange={setChannel} />}
+        {channel !== '*' && <p className="muted">فقط پول همین دسته. ممکن است منفی شود، چون خرج آن از پول دستهٔ دیگری داده شده باشد.</p>}
         <div className="bankcard">
           <span>موجودی نقدی</span>
           <b className={d.cash < 0 ? 'negative' : ''}><bdi>{amount(d.cash)}</bdi> <small>{money}</small></b>
@@ -295,7 +307,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
       if (finished) listed.reverse();
       return (
         <>
-          <div className="card"><AddCheque path={path} money={money} done={reload} /></div>
+          <div className="card"><AddCheque key={channel} path={path} money={money} channels={d.channels} picked={channel} done={reload} /></div>
           <Glide className="tabs">
             <button type="button" aria-pressed={!finished} onClick={() => setFinished(false)}>در جریان</button>
             <button type="button" aria-pressed={finished} onClick={() => setFinished(true)}>تعیین‌تکلیف‌شده</button>
@@ -304,7 +316,8 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
             {listed.length === 0 ? <p className="muted">چکی اینجا نیست.</p> : (
               <ul className="ledger">
                 {listed.map((c) => (
-                  <ChequeRow key={c.id} cheque={c} today={d.today} amount={amount}
+                  <ChequeRow key={c.id} cheque={c} today={d.today} channels={d.channels} amount={amount}
+                    file={(channel) => void act(() => api(`${path}/cheques/${c.id}/channel`, 'PATCH', { channel }))}
                     settle={(body) => act(() => api(`${path}/cheques/${c.id}`, 'PATCH', body))}
                     remove={() => { if (confirm(`چک ${c.party} حذف شود؟ اثرش هم از حساب برداشته می‌شود.`)) void act(() => api(`${path}/cheques/${c.id}`, 'DELETE')); }} />
                 ))}
@@ -403,7 +416,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
       return (
       <>
         <div className="card">
-          <Add path={path} money={money} done={reload} />
+          <Add key={channel} path={path} money={money} channels={d.channels} picked={channel} done={reload} />
         </div>
         {d.upcoming.length > 0 && (
           <div className="card">
@@ -420,7 +433,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
             <h3>ثبت‌شده‌ها</h3>
             <ul className="ledger">
               {d.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} money={money} amount={amount}
+                <EntryRow key={e.id} entry={e} money={money} channels={d.channels} amount={amount}
                   send={(to, method, body) => act(() => api(`${path}/entries/${to}`, method, body))}
                   end={() => { if (confirm(`پرداخت ماهانهٔ «${e.title}» از فردا متوقف شود؟`)) void act(() => api(`${path}/entries/${e.id}`, 'PATCH', { until: today() })); }}
                   remove={() => { if (confirm(`«${e.title}» حذف شود؟ پرداخت‌های گذشتهٔ آن هم از حساب برداشته می‌شود.`)) void act(() => api(`${path}/entries/${e.id}`, 'DELETE')); }} />

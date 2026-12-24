@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES, FLOWS, FLOWS_IN, type Category, type Flow } from '../../../api/src/cash/categories';
-import { statementLines } from '../../../api/src/cash/lines';
+import { comparisonLines, statementLines } from '../../../api/src/cash/lines';
 import { api, currencyName, type Books, type BooksReport, type Due, type Workspace } from '../api';
+import { ChannelPick, channelQuery } from '../channels';
 import { jalaliText } from '../DatePicker';
 import { canExport, download, PrintButton } from '../Export';
 import { amountIn, useLive } from '../Filters';
@@ -11,7 +12,7 @@ import { Balance, Parties, Reconcile, StockValue, Vat } from './Books';
 
 const SPANS = [[3, '۳ ماه اخیر'], [6, '۶ ماه اخیر'], [12, '۱۲ ماه اخیر']] as const;
 const TABS = [
-  ['pnl', 'سود و زیان'], ['balance', 'ترازنامه'], ['flow', 'گردش وجوه نقد'], ['dues', 'طلب و بدهی به تفکیک سررسید'],
+  ['compare', 'کلی و به تفکیک دسته'], ['pnl', 'سود و زیان'], ['balance', 'ترازنامه'], ['flow', 'گردش وجوه نقد'], ['dues', 'طلب و بدهی به تفکیک سررسید'],
   ['parties', 'طرف‌حساب‌ها'], ['vat', 'مالیات بر ارزش افزوده'], ['spend', 'هزینه‌ها'], ['stock', 'ارزش موجودی انبار'],
   ['recon', 'تطبیق واریز درگاه‌ها'], ['ledger', 'دفتر تراکنش‌ها'],
 ] as const;
@@ -24,6 +25,16 @@ const Sum = ({ value, amount }: { value: number; amount: (v: number) => string }
   value === 0 ? <span className="muted">—</span>
     : <bdi dir="ltr" className={value < 0 ? 'minus' : ''}>{value < 0 ? '−' : ''}{amount(Math.abs(value))}</bdi>
 );
+
+/** The comparison's lines under the heading each one follows. */
+function sections<T extends { section: string }>(lines: T[]) {
+  const found: [string, T[]][] = [];
+  for (const line of lines) {
+    if (line.section) found.push([line.section, []]);
+    found.at(-1)![1].push(line);
+  }
+  return found;
+}
 
 const AGES: [string, (days: number) => boolean][] = [
   ['سررسید گذشته', (d) => d < 0], ['تا ۳۰ روز', (d) => d >= 0 && d <= 30], ['۳۱ تا ۶۰ روز', (d) => d > 30 && d <= 60],
@@ -58,8 +69,9 @@ function Dues({ title, list, amount, money }: { title: string; list: Due[]; amou
 export function AccountingPage({ workspace }: { workspace: Workspace }) {
   const path = `workspaces/${workspace.id}/cash/books`;
   const [span, setSpan] = useState<number>(3);
-  const [tab, setTab] = useState<Tab>('pnl');
-  const load = useCallback(() => api<Books>(`${path}?months=${span}`), [path, span]);
+  const [chosen, setTab] = useState<Tab>();
+  const [channel, setChannel] = useState('*');
+  const load = useCallback(() => api<Books>(`${path}?months=${span}${channelQuery(channel)}`), [path, span, channel]);
   const { data, error, reload } = useLive(load);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
@@ -67,6 +79,11 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
   const [opened, setOpened] = useState<{ month: number; category: Category }>();
   const [only, setOnly] = useState<{ month: string; flow: string }>({ month: '', flow: '' });
   const [limit, setLimit] = useState(PAGE);
+
+  const grouped = !!data && data.since !== null && data.channels.length > 0;
+  // The comparison is where to start when the owner has grouped the gateways.
+  const tab: Tab = chosen ?? (grouped ? 'compare' : 'pnl');
+  const tabs = TABS.filter(([key]) => grouped || key !== 'compare');
 
   const body = (d: BooksReport) => {
     const amount = amountIn(['IRT', 'IRR'].includes(d.currency) ? 'IR' : d.currency);
@@ -150,12 +167,43 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
         </div>
       );
     }
+    if (tab === 'compare') {
+      const columns = d.comparison;
+      return (
+        <>
+          {/* One table a section, so the names of the columns are never far away. */}
+          {sections(comparisonLines(columns)).map(([title, lines]) => (
+            <div className="card scroll" key={title}>
+              <h3>{title} <small className="muted">{money}</small></h3>
+              <table className="book compare">
+                <thead><tr><th>شرح</th>{columns.map((c) => (
+                  <th key={c.id}><button type="button" className="cell" onClick={() => { setChannel(c.id); setOpened(undefined); setTab('pnl'); }}>{c.name}</button></th>
+                ))}</tr></thead>
+                <tbody>
+                  {lines.map((l) => (
+                    <tr key={l.label} className={l.strong ? 'strong' : ''}>
+                      <td>{l.label}</td>{l.values.map((v, i) => <td key={i}><Sum value={v} amount={amount} /></td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          <p className="muted">فروش، کارمزد و پولی که از درگاه می‌آید از روی درگاه هر سفارش تفکیک می‌شود. هزینه، خرید و چک به دسته‌ای می‌روند که در «موجودی نقدی» برایشان انتخاب کرده‌اید؛ بقیه «بدون دسته» است. موجودی انبار و مانده‌های اول دوره مشترک‌اند. جمع دسته‌ها و «بدون دسته» با کل برابر است. برای ریز گزارش‌های هر دسته، نام آن را بزنید.</p>
+        </>
+      );
+    }
     const cashPath = `workspaces/${workspace.id}/cash`;
-    if (tab === 'balance') return <Balance d={d} amount={amount} money={money} path={cashPath} done={reload} />;
+    if (tab === 'balance') return <Balance key={channel} d={d} amount={amount} money={money} path={cashPath} done={reload} part={channel !== '*' && channel !== ''} />;
     if (tab === 'parties') return <Parties d={d} amount={amount} money={money} />;
     if (tab === 'vat') return <Vat d={d} amount={amount} money={money} />;
-    if (tab === 'stock') return <StockValue d={d} amount={amount} money={money} />;
-    if (tab === 'recon') return <Reconcile d={d} amount={amount} money={money} path={cashPath} done={reload} />;
+    if (tab === 'stock') return (
+      <>
+        {grouped && channel !== '*' && <p className="notice">انبار مشترک است و به دسته تقسیم نمی‌شود؛ این کل موجودی است.</p>}
+        <StockValue d={d} amount={amount} money={money} />
+      </>
+    );
+    if (tab === 'recon') return <Reconcile key={channel} d={d} amount={amount} money={money} path={cashPath} done={reload} />;
     if (tab === 'dues') {
       return (
         <>
@@ -202,7 +250,7 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
           <p>سود و زیان بدون مالیات بر ارزش افزوده است و گردش نقد با آن.</p>
         </Help>
       </div>
-      <p className="print-only">{TABS.find(([k]) => k === tab)![1]}</p>
+      <p className="print-only">{tabs.find(([k]) => k === tab)?.[1]}{channel !== '*' && data && data.since !== null && ` · ${data.channels.find((c) => c.id === channel)?.name ?? 'بدون دسته'}`}</p>
       <Status error={error || failed} loading={!data} />
       {data && data.since === null && <div className="card"><p>اول در <Link to="/cash">موجودی نقدی</Link> تاریخ شروع را تعیین کنید.</p></div>}
       {data && data.since !== null && (
@@ -215,7 +263,7 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
                   setBusy(true);
                   setFailed('');
                   try {
-                    await download(`/api/${path}/export?months=${span}`);
+                    await download(`/api/${path}/export?months=${span}${channelQuery(channel)}`);
                   } catch (e) {
                     setFailed((e as Error).message);
                   } finally {
@@ -226,7 +274,8 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
               {' '}<PrintButton label="چاپ" />
             </span>
           </div>
-          <Select label="گزارش" prefix="گزارش: " className="report-pick" value={tab} options={TABS} onChange={(key) => { setTab(key); setOpened(undefined); }} />
+          <Select label="گزارش" prefix="گزارش: " className="report-pick" value={tab} options={tabs} onChange={(key) => { setTab(key); setOpened(undefined); }} />
+          {grouped && tab !== 'compare' && <ChannelPick channels={data.channels} value={channel} onChange={(v) => { setChannel(v); setOpened(undefined); }} />}
           {body(data)}
         </>
       )}
