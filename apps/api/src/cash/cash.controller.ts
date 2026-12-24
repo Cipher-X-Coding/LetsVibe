@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
-import { cheques, expenses, stores, workspaces } from '../db/schema.js';
+import { cheques, deposits, expenses, stores, workspaces } from '../db/schema.js';
 import { toXlsx } from '../reports/files.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
@@ -27,7 +27,8 @@ const entry = z.object({
   /** Given for one bought on account. */
   due: day.nullable().default(null),
   party: party.default(''),
-}).refine((e) => !e.due || e.kind === 'expense' || e.kind === 'purchase', 'نسیه فقط برای خرید و هزینه است')
+  vat: z.number().min(0).max(1e15).default(0),
+}).refine((e) => e.vat < e.amount, 'مالیات باید از مبلغ کمتر باشد').refine((e) => !e.due || ['expense', 'purchase', 'asset'].includes(e.kind), 'نسیه فقط برای خرید و هزینه است')
   .refine((e) => !e.due || !e.monthly, 'نسیه ماهانه نمی‌شود')
   .refine((e) => !e.due || e.party, 'بنویسید به چه کسی بدهکارید');
 const change = z.object({ until: day.optional(), category: category.removeDefault().optional() });
@@ -47,13 +48,14 @@ const cheque = z.object({
   kind: z.enum([...Object.keys(CHEQUE_KINDS) as [ChequeKind, ...ChequeKind[]], ...INCOMING as ['capital', 'loan']]).nullable().default(null),
   category,
   cost: z.number().min(0).max(1e15).nullable().default(null),
-}).refine((c) => (c.direction === 'in' ? !c.kind || INCOMING.includes(c.kind) : c.kind && !INCOMING.includes(c.kind)), 'بابت چک را انتخاب کنید');
+  vat: z.number().min(0).max(1e15).default(0),
+}).refine((c) => c.vat < c.amount, 'مالیات باید از مبلغ کمتر باشد').refine((c) => (c.direction === 'in' ? !c.kind || INCOMING.includes(c.kind) : c.kind && !INCOMING.includes(c.kind)), 'بابت چک را انتخاب کنید');
 const state = z.discriminatedUnion('status', [
   z.object({ status: z.enum(['pending', 'cleared', 'bounced']) }),
   z.object({
     status: z.literal('spent'),
     spentTo: party.min(1, 'بنویسید چک را به چه کسی دادید'),
-    spentKind: z.enum(['expense', 'purchase', 'settlement', 'repayment', 'draw']),
+    spentKind: z.enum(Object.keys(CHEQUE_KINDS) as [ChequeKind, ...ChequeKind[]]),
     category,
   }),
 ]);
@@ -91,7 +93,8 @@ export class CashController {
     const { workspace, list } = await this.scope(wid, user);
     const input = parse(entry, body);
     await this.db.insert(expenses).values({
-      ...input, category: input.kind === 'expense' ? input.category : '', party: input.due ? input.party : '', amount: String(input.amount), workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit),
+      ...input, category: input.kind === 'expense' ? input.category : '', amount: String(input.amount),
+      vat: String(['expense', 'purchase', 'asset'].includes(input.kind) ? input.vat : 0), workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit),
     });
     return { ok: true };
   }
@@ -126,8 +129,10 @@ export class CashController {
       const { id: _, createdAt: __, ...copy } = found;
       // A part payment is split off, so each part keeps its own day of payment.
       if (paid < owed - 0.001) {
-        await tx.update(expenses).set({ amount: String(owed - paid) }).where(eq(expenses.id, found.id));
-        await tx.insert(expenses).values({ ...copy, amount: String(paid), paidOn: today, paidBy: input.method });
+        // The tax within it is split the same way.
+        const tax = Math.round(Number(found.vat) * paid / owed * 1e4) / 1e4;
+        await tx.update(expenses).set({ amount: String(owed - paid), vat: String(Number(found.vat) - tax) }).where(eq(expenses.id, found.id));
+        await tx.insert(expenses).values({ ...copy, amount: String(paid), vat: String(tax), paidOn: today, paidBy: input.method });
       } else await tx.update(expenses).set({ paidOn: today, paidBy: input.method }).where(eq(expenses.id, found.id));
       if (input.method === 'cheque') {
         await tx.insert(cheques).values({
@@ -145,6 +150,34 @@ export class CashController {
     const { workspace } = await this.scope(wid, user);
     await this.db.update(expenses).set({ paidOn: null, paidBy: null })
       .where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id))));
+    return { ok: true };
+  }
+
+  /** What the business had and owed besides money when counting began. */
+  @Put('openings')
+  async openings(@Param('wid') wid: string, @CurrentUser() user: User, @Body() body: unknown) {
+    const { workspace, list } = await this.scope(wid, user);
+    const value = z.number().min(0).max(1e15);
+    const input = parse(z.object({ assets: value, loans: value }), body);
+    await this.db.update(workspaces).set({ openings: { ...input, currency: this.cash.unit(list, workspace.displayUnit) } })
+      .where(eq(workspaces.id, workspace.id));
+    return { ok: true };
+  }
+
+  @Post('deposits') @HttpCode(200)
+  async deposit(@Param('wid') wid: string, @CurrentUser() user: User, @Body() body: unknown) {
+    const { workspace, list } = await this.scope(wid, user);
+    const input = parse(z.object({ gateway: party.min(1, 'درگاه را انتخاب کنید'), amount, date: day }), body);
+    await this.db.insert(deposits).values({
+      ...input, amount: String(input.amount), workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit),
+    });
+    return { ok: true };
+  }
+
+  @Delete('deposits/:id')
+  async removeDeposit(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User) {
+    const { workspace } = await this.scope(wid, user);
+    await this.db.delete(deposits).where(and(eq(deposits.workspaceId, workspace.id), eq(deposits.id, parse(uuid, id))));
     return { ok: true };
   }
 
@@ -186,6 +219,7 @@ export class CashController {
     await this.db.insert(cheques).values({
       ...input, category: expense ? input.category : '', workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit), amount: String(input.amount),
       cost: taken && !input.kind && input.cost !== null ? String(input.cost) : null,
+      vat: String((taken ? !input.kind : ['expense', 'purchase', 'asset'].includes(input.kind!)) ? input.vat : 0),
     });
     return { ok: true };
   }

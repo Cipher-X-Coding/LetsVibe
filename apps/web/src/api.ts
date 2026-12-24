@@ -247,6 +247,23 @@ export interface BooksReport {
   since: string; currency: string; today: string;
   months: { from: string; to: string; statement: Statement; flow: { opening: number; closing: number; by: Record<Flow, number> } }[];
   dues: { receivable: Due[]; payable: Due[] };
+  vat: { seasons: { year: number; season: number; base: number; output: number; input: number; net: number }[]; paid: number; owed: number };
+  inventory: {
+    value: number; pieces: number; estimatedValue: number; unknownPieces: number; uncounted: number;
+    rows: { product: string; quantity: number; value: number; estimated: boolean }[];
+  };
+  parties: {
+    name: string; bought: number; paid: number; owed: number; chequesOut: number; chequesIn: number; bounced: number;
+    moves: { date: string; title: string; amount: number }[];
+  }[];
+  balanceSheet: {
+    assets: { label: string; amount: number }[]; liabilities: { label: string; amount: number }[];
+    totalAssets: number; totalLiabilities: number; equity: number; openings: { assets: number; loans: number };
+  };
+  reconciliation: {
+    gateways: { name: string; months: { from: string; expected: number; actual: number; difference: number }[] }[];
+    names: string[]; deposits: { id: string; gateway: string; date: string; amount: number }[];
+  };
   ledger: { date: string; title: string; flow: Flow; category: Category | null; amount: number; balance: number }[];
 }
 export type Books = BooksReport | { since: null; currency: string };

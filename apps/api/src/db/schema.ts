@@ -57,6 +57,8 @@ export const workspaces = pgTable('workspaces', {
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }).notNull().default('IRT'),
   /** From when the cash is counted, starting at nothing; null until the owner begins. */
   cashSince: date('cash_since'),
+  /** What the business had and owed besides money when counting began, for the balance sheet. */
+  openings: jsonb('openings').$type<{ assets: number; loans: number; currency: string }>(),
   createdAt: createdAt(),
 });
 
@@ -119,6 +121,8 @@ export const stock = pgTable('stock', {
   /** The address of its small picture in the shop; empty when there is none. */
   image: text('image').notNull().default(''),
   snapshotAt: bigint('snapshot_at', { mode: 'number' }).notNull(),
+  /** What one piece cost the shop, where the site says. */
+  cost: numeric('cost', { precision: 20, scale: 4 }),
   /** Pieces in orders that had been taken out of this stock when the picture was taken. */
   held: numeric('held', { precision: 14, scale: 4 }),
 }, (t) => [primaryKey({ columns: [t.storeId, t.productId, t.variationId] })]);
@@ -287,7 +291,9 @@ export const expenses = pgTable('expenses', {
   amount: money('amount'),
   currency: text('currency').notNull(),
   /** Buying goods takes cash, but its cost reaches profit only as the goods are sold. */
-  kind: text('kind', { enum: ['expense', 'purchase', 'repayment', 'draw', 'capital', 'loan'] }).notNull(),
+  kind: text('kind', { enum: ['expense', 'purchase', 'asset', 'repayment', 'vat', 'draw', 'capital', 'loan'] }).notNull(),
+  /** The value added tax within the amount, which can be set off against the tax on sales. */
+  vat: numeric('vat', { precision: 20, scale: 4 }).notNull().default('0'),
   /** Of an expense; see CATEGORIES. */
   category: text('category').notNull().default(''),
   /** Bought on account: owed to `party` until `due`, and no money has moved on `date`. */
@@ -320,7 +326,9 @@ export const cheques = pgTable('cheques', {
   issued: date('issued').notNull(),
   due: date('due').notNull(),
   /** What a written one pays for, or what a taken one is when it is not for a sale. */
-  kind: text('kind', { enum: ['expense', 'purchase', 'settlement', 'repayment', 'draw', 'capital', 'loan'] }),
+  kind: text('kind', { enum: ['expense', 'purchase', 'asset', 'settlement', 'repayment', 'vat', 'draw', 'capital', 'loan'] }),
+  /** The value added tax within the amount. */
+  vat: numeric('vat', { precision: 20, scale: 4 }).notNull().default('0'),
   /** Of an expense paid by this cheque. */
   category: text('category').notNull().default(''),
   /** What the goods sold for a taken one had cost; null when not known. */
@@ -328,6 +336,17 @@ export const cheques = pgTable('cheques', {
   status: text('status', { enum: ['pending', 'cleared', 'bounced', 'spent'] }).notNull().default('pending'),
   statusOn: date('status_on'),
   spentTo: text('spent_to'),
-  spentKind: text('spent_kind', { enum: ['expense', 'purchase', 'settlement', 'repayment', 'draw'] }),
+  spentKind: text('spent_kind', { enum: ['expense', 'purchase', 'asset', 'settlement', 'repayment', 'vat', 'draw'] }),
   createdAt: createdAt(),
 }, (t) => [index('cheques_workspace').on(t.workspaceId)]);
+
+/** What a gateway actually paid into the account, to check against what it should have. */
+export const deposits = pgTable('deposits', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  gateway: text('gateway').notNull(),
+  amount: money('amount'),
+  currency: text('currency').notNull(),
+  date: date('date').notNull(),
+  createdAt: createdAt(),
+}, (t) => [index('deposits_workspace').on(t.workspaceId)]);

@@ -95,14 +95,7 @@ final class Ravand_Serializer
         if (!$product) {
             return null;
         }
-        $cost = null;
-        foreach (array('_cost', '_variation_cost', '_cogs_value') as $key) {
-            $value = '_cogs_value' === $key ? get_post_meta($product->get_id(), $key, true) : $product->get_meta($key);
-            if (is_numeric($value) && (float) $value >= 0) {
-                $cost = (float) $value;
-                break;
-            }
-        }
+        $cost = self::cost_of($product);
         $shop = get_woocommerce_currency();
         if (null === $cost || $currency === $shop) {
             return $cost;
@@ -110,6 +103,18 @@ final class Ravand_Serializer
         // Costs are entered in the shop's money; only toman and rial can be told into each other.
         $rials = array('IRT' => 10, 'IRR' => 1);
         return isset($rials[$shop], $rials[$currency]) ? $cost * $rials[$shop] / $rials[$currency] : null;
+    }
+
+    /** What one piece of a product cost the shop, in the shop's money; null when it was not written. */
+    public static function cost_of(WC_Product $product): ?float
+    {
+        foreach (array('_cost', '_variation_cost', '_cogs_value') as $key) {
+            $value = '_cogs_value' === $key ? get_post_meta($product->get_id(), $key, true) : $product->get_meta($key);
+            if (is_numeric($value) && (float) $value >= 0) {
+                return (float) $value;
+            }
+        }
+        return null;
     }
 
     /** The options that make this a variation, such as its colour and size, as the shopper sees them. */

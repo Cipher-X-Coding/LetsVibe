@@ -1,7 +1,7 @@
 import { jalaliDate } from '../reports/export.service.js';
 import type { Table, Value } from '../reports/files.js';
 import { dayNumber, MONTHS, toJalali } from '../reports/jalali.js';
-import { CATEGORIES, FLOWS, FLOWS_IN, type Flow } from './categories.js';
+import { CATEGORIES, FLOWS, FLOWS_IN, SEASONS, type Flow } from './categories.js';
 import { statementLines } from './lines.js';
 import type { CashService } from './cash.service.js';
 
@@ -42,6 +42,36 @@ export function booksTables(books: Books): Table[] {
       [`دسته (${money})`, ...heads, 'جمع'],
       ...categories.map((l) => row(l.label, statements.map((s) => -l.of(s)))),
       row('جمع هزینه‌ها', statements.map((s) => s.expenses)),
+    ] },
+    { name: 'ترازنامه', rows: [
+      ['شرح', `مبلغ (${money})`],
+      ...books.balanceSheet.assets.map((l): Value[] => [l.label, l.amount]),
+      ['جمع دارایی‌ها', books.balanceSheet.totalAssets],
+      ...books.balanceSheet.liabilities.map((l): Value[] => [l.label, l.amount]),
+      ['جمع بدهی‌ها', books.balanceSheet.totalLiabilities],
+      ['خالص دارایی (سرمایه)', books.balanceSheet.equity],
+    ] },
+    { name: 'مالیات ارزش افزوده', rows: [
+      ['فصل', `فروش بدون مالیات (${money})`, 'مالیات فروش', 'مالیات خرید و هزینه', 'تفاوت'],
+      ...books.vat.seasons.map((s): Value[] => [`${SEASONS[s.season - 1]} ${s.year}`, s.base, s.output, s.input, s.net]),
+      ['پرداخت‌شده', null, null, null, books.vat.paid],
+      ['ماندهٔ قابل پرداخت', null, null, null, books.vat.owed],
+    ] },
+    { name: 'طرف‌حساب‌ها', rows: [
+      ['طرف حساب', `خرید از او (${money})`, 'پرداخت‌شده', 'بدهی ما', 'چک پرداختی در جریان', 'چک دریافتی در جریان', 'چک برگشتی او'],
+      ...books.parties.map((p): Value[] => [p.name, p.bought, p.paid, p.owed, p.chequesOut, p.chequesIn, p.bounced]),
+    ] },
+    { name: 'گردش طرف‌حساب‌ها', rows: [
+      ['طرف حساب', 'تاریخ', 'شرح', `مبلغ (${money})`],
+      ...books.parties.flatMap((p) => p.moves.map((m): Value[] => [p.name, jalaliDate(m.date), m.title, m.amount])),
+    ] },
+    { name: 'ارزش انبار', rows: [
+      ['کالا', 'تعداد', `ارزش به قیمت خرید (${money})`, 'منبع قیمت'],
+      ...books.inventory.rows.map((r): Value[] => [r.product, r.quantity, r.value, r.estimated ? 'آخرین فروش' : 'سایت']),
+    ] },
+    { name: 'تطبیق درگاه', rows: [
+      ['درگاه', 'ماه', `باید واریز می‌شد (${money})`, 'واریز ثبت‌شده', 'اختلاف'],
+      ...books.reconciliation.gateways.flatMap((g) => g.months.map((m): Value[] => [g.name, month(m.from), m.expected, m.actual, m.difference])),
     ] },
     { name: 'دفتر تراکنش‌ها', rows: [
       ['تاریخ', 'نوع', 'دسته', 'شرح', `دریافت (${money})`, `پرداخت (${money})`, `مانده (${money})`],

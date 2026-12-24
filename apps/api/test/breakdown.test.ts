@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { eq } from 'drizzle-orm';
-import { cheques, expenses, stores, users, workspaces } from '../src/db/schema.js';
+import { cheques, deposits, expenses, stores, users, workspaces } from '../src/db/schema.js';
 import { booksTables } from '../src/cash/books.js';
 import { statementLines } from '../src/cash/lines.js';
 import { CashService, occurrences as payments } from '../src/cash/cash.service.js';
@@ -733,7 +733,7 @@ describe('what to buy', () => {
       { id: 4, paid: '2026-12-11T13:00:00+03:30', lines: [line(2, 10), line(3, 1)] },
     ]);
     await new SyncService(server.db).applyStock(store.id, { snapshotAt: 1, done: true, items: [[1, 5], [2, 0], [3, 0]].map(([productId, quantity]) =>
-      ({ productId: productId!, variationId: 0, productName: `کالا ${productId}`, name: '', quantity: quantity!, status: quantity ? 'instock' : 'outofstock', image: '' })) });
+      ({ productId: productId!, variationId: 0, productName: `کالا ${productId}`, name: '', quantity: quantity!, status: quantity ? 'instock' : 'outofstock', image: '', cost: null })) });
     const found = await new StockService(server.db).restock([store], 7, 30, NOW);
     // Product 3 has sold once: no pace to speak of.
     assert.deepEqual(found.rows.map((r) => [r.product, r.sold, r.days, r.suggested, r.orderIn]), [['کالا 2', 20, 10, 74, -7], ['کالا 1', 30, 30, 32, -2]]);
@@ -748,7 +748,7 @@ describe('deliveries', () => {
     const picture = (quantity: number, extra: [number, number][] = []) => sync.applyStock(store.id, {
       snapshotAt: ++shot, done: true,
       items: [[1, quantity] as [number, number], ...extra].map(([productId, n]) =>
-        ({ productId, variationId: 0, productName: `کالا ${productId}`, name: '', quantity: n, status: 'instock', image: '' })),
+        ({ productId, variationId: 0, productName: `کالا ${productId}`, name: '', quantity: n, status: 'instock', image: '', cost: null })),
     });
     const service = new ArrivalService(server.db);
     const report = async () => {
@@ -932,7 +932,8 @@ describe('cash on hand', () => {
     const lines = statementLines([azar!.statement]);
     assert.equal(lines.at(-1)!.of(azar!.statement), lines.filter((l) => !l.strong).reduce((n, l) => n + l.of(azar!.statement), 0));
     const sheets = booksTables(r);
-    assert.deepEqual(sheets.map((s) => s.name), ['سود و زیان', 'گردش وجوه نقد', 'طلب و بدهی', 'ریز هزینه‌ها', 'هزینه به تفکیک دسته', 'دفتر تراکنش‌ها']);
+    assert.deepEqual(sheets.map((s) => s.name), ['سود و زیان', 'گردش وجوه نقد', 'طلب و بدهی', 'ریز هزینه‌ها', 'هزینه به تفکیک دسته',
+      'ترازنامه', 'مالیات ارزش افزوده', 'طرف‌حساب‌ها', 'گردش طرف‌حساب‌ها', 'ارزش انبار', 'تطبیق درگاه', 'دفتر تراکنش‌ها']);
   });
 
   it('repeats a monthly payment on its day, or the last day of a shorter month, until it is ended', () => {
@@ -940,5 +941,41 @@ describe('cash on hand', () => {
     // 31 Shahrivar; Mehr onwards have 30 days.
     assert.deepEqual(payments({ date: '2026-09-22', monthly: true, until: '2026-11-25' }, last).map(isoDay),
       ['2026-09-22', '2026-10-22', '2026-11-21']);
+  });
+});
+
+describe('books, second stage', () => {
+  it('tells tax by season, accounts by name, the stock at cost, what is owned and owed, and what gateways really paid', async () => {
+    const [own] = await server.db.insert(workspaces).values({ name: 'دوم', ownerId: (await server.db.select().from(users))[0]!.id, openings: { assets: 1000, loans: 300, currency: 'IRT' } }).returning();
+    const store = await newStore('https://second.example');
+    await load(store, [{ id: 1, paid: at(15), lines: [{ product: 1, name: 'مانتو', total: 1000, quantity: 1, cost: 600 }] }]);
+    await new SyncService(server.db).applyStock(store.id, { snapshotAt: 1, done: true, items: ([[1, 3, null], [2, 2, 50], [3, 4, null]] as const)
+      .map(([productId, quantity, cost]) => ({ productId, variationId: 0, productName: `کالا ${productId}`, name: '', quantity, status: 'instock', image: '', cost })) });
+    const e = { workspaceId: own!.id, currency: 'IRT' };
+    await server.db.insert(expenses).values([
+      { ...e, title: 'پارچه', amount: '550', vat: '50', kind: 'purchase', date: '2026-12-03', due: '2027-01-10', party: 'احمدی' },
+      { ...e, title: 'چرخ', amount: '220', vat: '20', kind: 'asset', date: '2026-12-04' },
+    ]);
+    await server.db.insert(cheques).values([
+      { ...e, direction: 'out', amount: '100', party: 'احمدي', issued: '2026-12-05', due: '2027-02-01', kind: 'purchase' },
+      { ...e, direction: 'in', amount: '440', vat: '40', cost: '200', party: 'بوتیک', issued: '2026-12-06', due: '2027-02-01' },
+    ]);
+    await server.db.insert(deposits).values({ ...e, gateway: 'درگاه', amount: '990', date: '2026-12-16' });
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    const r = await cash.books(own!.id, [store], '2026-12-01', 3, 'IRT', NOW);
+    // Azar is in autumn.
+    assert.deepEqual(r.vat.seasons.at(-1), { year: 1405, season: 3, base: 1400, output: 40, input: 70, net: -30 });
+    assert.deepEqual(r.months[1]!.statement.chequeSales, 400);
+    const supplier = r.parties.find((p) => p.name === 'احمدی')!;
+    assert.deepEqual([supplier.bought, supplier.owed, supplier.chequesOut, supplier.paid], [650, 550, 100, 0]);
+    assert.equal(r.parties.find((p) => p.name === 'بوتیک')!.chequesIn, 440);
+    // Product 1 is valued as it last sold, product 2 as the site says, product 3 not at all.
+    assert.deepEqual([r.inventory.value, r.inventory.estimatedValue, r.inventory.unknownPieces], [1900, 1800, 4]);
+    const sheet = r.balanceSheet;
+    // Cash is 1000 from the gateway less 220 for the machine.
+    assert.deepEqual(sheet.assets.map((l) => l.amount), [780, 0, 440, 1900, 1200, 30]);
+    assert.deepEqual(sheet.liabilities.map((l) => l.amount), [550, 100, 0, 300]);
+    assert.equal(sheet.equity, 4350 - 950);
+    assert.deepEqual(r.reconciliation.gateways[0]!.months[1], { from: '2026-12-01', expected: 1000, actual: 990, difference: -10 });
   });
 });

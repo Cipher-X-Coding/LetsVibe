@@ -140,7 +140,7 @@ try {
 
   // A product, a variation counted on its own, and variations sharing their product's stock.
   const [simple, shared, own] = php(`
-    $p = new WC_Product_Simple(); $p->set_name("موجودی ساده"); $p->set_manage_stock(true); $p->set_stock_quantity(7); $p->save();
+    $p = new WC_Product_Simple(); $p->set_name("موجودی ساده"); $p->set_manage_stock(true); $p->set_stock_quantity(7); $p->update_meta_data("_cost", "1500"); $p->save();
     $parent = new WC_Product_Variable(); $parent->set_name("موجودی مشترک"); $parent->set_manage_stock(true); $parent->set_stock_quantity(12); $parent->save();
     $v = new WC_Product_Variation(); $v->set_parent_id($parent->get_id()); $v->set_regular_price("1"); $v->save();
     $mine = new WC_Product_Variation(); $mine->set_parent_id($parent->get_id()); $mine->set_regular_price("1"); $mine->set_manage_stock(true); $mine->set_stock_quantity(3); $mine->save();
@@ -150,6 +150,8 @@ try {
     .rows.map((r) => [Number(r.variation_id), Number(r.quantity)]);
   assert.deepEqual(await stocked(simple), [[0, 7]]);
   assert.deepEqual(await stocked(shared), [[0, 12], [own, 3]]);
+  const bought = (await db.query('select cost from stock where product_id = $1', [simple])).rows;
+  assert.equal(Number(bought[0].cost), 1500);
   php(`wp_delete_post(${simple}, true); Ravand_Stock::start();`);
   assert.deepEqual(await stocked(simple), []);
   step('stock arrives, and what is gone is removed');

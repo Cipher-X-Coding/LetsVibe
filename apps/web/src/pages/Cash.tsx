@@ -29,19 +29,21 @@ function Add({ path, money, done }: { path: string; money: string; done: () => P
   const [payment, setPayment] = useState<'now' | 'later'>('now');
   const [party, setParty] = useState('');
   const [due, setDue] = useState('');
-  const buying = kind === 'expense' || kind === 'purchase';
+  const [vat, setVat] = useState('');
+  const buying = kind === 'expense' || kind === 'purchase' || kind === 'asset';
   const later = buying && payment === 'later';
   return (
     <Form submit="ثبت" onSubmit={async () => {
       if (later && !due) throw new Error('موعد پرداخت را انتخاب کنید');
       await api(`${path}/entries`, 'POST', {
         title, amount: Number(amount), kind, category: kind === 'expense' ? category : '', monthly: !later && monthly === 1, date,
-        ...(later ? { party, due } : {}),
+        ...(buying ? { party, vat: Number(vat) } : {}), ...(later ? { due } : {}),
       });
       setTitle('');
       setAmount('');
       setParty('');
       setDue('');
+      setVat('');
       await done();
     }}>
       <div className="toolbar">
@@ -53,7 +55,8 @@ function Add({ path, money, done }: { path: string; money: string; done: () => P
       <Field label="بابت" placeholder={kind === 'purchase' ? 'مثلاً محمولهٔ پاییز' : kind === 'expense' ? 'مثلاً اجارهٔ انبار' : 'شرح کوتاه'}
         value={title} maxLength={80} required onChange={(e) => setTitle(e.target.value)} />
       <Money label={`مبلغ (${money})`} value={amount} onChange={setAmount} />
-      {later && <Field label="از چه کسی نسیه خریدید؟" value={party} maxLength={80} required onChange={(e) => setParty(e.target.value)} />}
+      {buying && <Field label={later ? 'از چه کسی نسیه خریدید؟' : 'طرف حساب (اختیاری)'} value={party} maxLength={80} required={later} onChange={(e) => setParty(e.target.value)} />}
+      {buying && <Money label="مالیات بر ارزش افزودهٔ داخل این مبلغ (اختیاری)" value={vat} onChange={setVat} optional />}
       <div className="toolbar">
         <DatePicker label={later ? 'تاریخ خرید' : monthly ? 'اولین پرداخت' : 'تاریخ'} value={date} onChange={setDate} future />
         {later && <DatePicker label="موعد پرداخت" value={due} onChange={setDue} future />}
@@ -126,14 +129,16 @@ function AddCheque({ path, money, done }: { path: string; money: string; done: (
   const [kind, setKind] = useState<ChequeKind>('purchase');
   const [purpose, setPurpose] = useState<'' | 'loan' | 'capital'>('');
   const [category, setCategory] = useState<Category>('other');
+  const [vat, setVat] = useState('');
   const [issued, setIssued] = useState(today);
   const [due, setDue] = useState('');
   const taken = direction === 'in';
+  const taxed = taken ? !purpose : kind === 'purchase' || kind === 'expense' || kind === 'asset';
   return (
     <Form submit="ثبت چک" onSubmit={async () => {
       if (!due) throw new Error('تاریخ سررسید را انتخاب کنید');
       await api(`${path}/cheques`, 'POST', {
-        direction, amount: Number(amount), party, number: num, issued, due,
+        direction, amount: Number(amount), party, number: num, issued, due, vat: taxed ? Number(vat) : 0,
         ...(taken ? { kind: purpose || null, cost: !purpose && cost ? Number(cost) : null } : { kind, category: kind === 'expense' ? category : '' }),
       });
       setAmount('');
@@ -141,6 +146,7 @@ function AddCheque({ path, money, done }: { path: string; money: string; done: (
       setParty('');
       setNum('');
       setDue('');
+      setVat('');
       await done();
     }}>
       <Glide className="tabs">
@@ -150,6 +156,7 @@ function AddCheque({ path, money, done }: { path: string; money: string; done: (
       <Field label={taken ? 'از چه کسی' : 'در وجه'} value={party} maxLength={80} required onChange={(e) => setParty(e.target.value)} />
       <Field label="شمارهٔ چک (اختیاری)" value={num} maxLength={30} onChange={(e) => setNum(e.target.value)} />
       {taken && !purpose && <Money label="قیمت خرید کالای این چک (اختیاری، برای سود)" value={cost} onChange={setCost} optional />}
+      {taxed && <Money label="مالیات بر ارزش افزودهٔ داخل این مبلغ (اختیاری)" value={vat} onChange={setVat} optional />}
       <div className="toolbar">
         {taken
           ? <Select label="بابت" prefix="بابت: " value={purpose} options={PURPOSES} onChange={setPurpose} />
@@ -319,7 +326,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
             <div className="kpi"><span className="muted">خرید کالا</span><b>{figure(d.spent.purchases)}</b></div>
             <div className="kpi"><span className="muted">چک‌های وصول‌شده</span><b>{figure(d.collected)}</b></div>
             {d.spent.added > 0 && <div className="kpi"><span className="muted">وام و سرمایه</span><b>{figure(d.spent.added)}</b></div>}
-            {d.spent.other > 0 && <div className="kpi"><span className="muted">برداشت و اقساط</span><b>{figure(d.spent.other)}</b></div>}
+            {d.spent.other > 0 && <div className="kpi"><span className="muted">برداشت، اقساط و سایر</span><b>{figure(d.spent.other)}</b></div>}
           </div>
         </div>
 
