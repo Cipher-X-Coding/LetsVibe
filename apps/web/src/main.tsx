@@ -28,7 +28,7 @@ import { Icon, type IconName } from './icons';
 import { InstallButton } from './install';
 import { togglePrivacy, usePrivacy } from './privacy';
 import { PullToRefresh } from './pull';
-import { applyTheme, Glide, Logo, Popover, Select, ThemeToggle } from './ui';
+import { applyTheme, Glide, Loader, Logo, Popover, Select, ThemeToggle } from './ui';
 
 let saved: string | null = null;
 try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked in an iframe */ }
@@ -69,7 +69,7 @@ function App() {
 
   if (location.pathname === '/reset') return <Reset token={location.hash.slice(1)} />;
   if (error) return <main className="auth"><p className="error">{error}</p></main>;
-  if (me === undefined) return <main className="auth"><p className="muted">در حال بارگذاری…</p></main>;
+  if (me === undefined) return <main className="auth"><Loader /></main>;
   if (location.pathname === '/invite') {
     return <Invite token={location.hash.slice(1)} signedIn={!!me} onDone={reload}
       onAccepted={async (id) => { await reload(); setSelected(id); navigate('/stores'); }} />;

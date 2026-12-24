@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from '../../../api/src/cash/categories';
 import { BankCard } from '../BankCard';
+import { stamp } from '../celebrate';
 import { api, currencyName, type Cash, type CashReport, type Cheque, type Workspace } from '../api';
 import { ChannelField, ChannelPick, channelQuery, type Channels } from '../channels';
 import { DatePicker, jalaliText } from '../DatePicker';
@@ -80,7 +81,7 @@ function Pay({ owed, money, done }: { owed: number; money: string; done: (body: 
   const [method, setMethod] = useState<'cash' | 'cheque' | 'endorsed'>('cash');
   const [due, setDue] = useState('');
   return (
-    <Form submit="ثبت پرداخت" saved="پرداخت ثبت شد" onSubmit={async () => {
+    <Form submit="ثبت پرداخت" onSubmit={async () => {
       if (method === 'cheque' && !due) throw new Error('سررسید چک را انتخاب کنید');
       await done({ method, ...(Number(amount) < Math.round(owed) ? { amount: Number(amount) } : {}), ...(method === 'cheque' ? { due } : {}) });
     }}>
@@ -96,12 +97,13 @@ function Pay({ owed, money, done }: { owed: number; money: string; done: (body: 
 
 function EntryRow({ entry: e, money, channels, amount, send, remove, end }: {
   entry: CashReport['entries'][number]; money: string; channels: Channels; amount: (v: number) => string;
-  send: (path: string, method: string, body?: object) => Promise<void>; remove: () => void; end: () => void;
+  send: (path: string, method: string, body?: object, stamped?: boolean) => Promise<boolean>; remove: () => void; end: () => void;
 }) {
   const [paying, setPaying] = useState(false);
   const owed = e.due && !e.paidOn;
+  const row = useRef<HTMLLIElement>(null);
   return (
-    <li className="cheque">
+    <li className="cheque" ref={row}>
       <div className="row">
         <span><b>{e.title}</b>
           <span className="muted block">{ENTRY_KINDS[e.kind]} · {e.monthly ? `هر ماه از ${jalaliText(e.date)}` : jalaliText(e.date)}{e.until && ` تا ${jalaliText(e.until)}`}</span></span>
@@ -116,7 +118,11 @@ function EntryRow({ entry: e, money, channels, amount, send, remove, end }: {
         {e.monthly && !e.until && <button type="button" className="ghost" onClick={end}>پایان</button>}
         <button type="button" className="ghost danger" onClick={remove}>حذف</button>
       </div>
-      {paying && owed && <Pay owed={e.amount} money={money} done={async (body) => { await send(`${e.id}/pay`, 'POST', body); setPaying(false); }} />}
+      {paying && owed && <Pay owed={e.amount} money={money} done={async (body) => {
+        const down = stamp('پرداخت شد', row.current!);
+        if (await send(`${e.id}/pay`, 'POST', body, true)) down();
+        setPaying(false);
+      }} />}
     </li>
   );
 }
@@ -189,7 +195,7 @@ function Spend({ done }: { done: (body: object) => Promise<void> }) {
   const [spentKind, setKind] = useState<ChequeKind>('purchase');
   const [category, setCategory] = useState<Category>('other');
   return (
-    <Form submit="ثبت" saved="خرج چک ثبت شد" onSubmit={() => done({ spentTo, spentKind, category: spentKind === 'expense' ? category : '' })}>
+    <Form submit="ثبت" onSubmit={() => done({ spentTo, spentKind, category: spentKind === 'expense' ? category : '' })}>
       <Field label="چک را به چه کسی دادید؟" value={spentTo} maxLength={80} required onChange={(e) => setTo(e.target.value)} />
       <div className="toolbar">
         <Select label="بابت" prefix="بابت: " value={spentKind} options={CHEQUE_OPTIONS} onChange={setKind} />
@@ -201,12 +207,18 @@ function Spend({ done }: { done: (body: object) => Promise<void> }) {
 
 function ChequeRow({ cheque: c, today: now, channels, amount, file, settle, remove }: {
   cheque: Cheque; today: string; channels: Channels; file: (channel: string) => void; amount: (v: number) => string;
-  settle: (body: object) => Promise<void>; remove: () => void;
+  settle: (body: object) => Promise<boolean>; remove: () => void;
 }) {
   const [spending, setSpending] = useState(false);
   const late = c.status === 'pending' && c.due < now;
+  const row = useRef<HTMLLIElement>(null);
+  const stamped = async (body: object, text: string, bad?: boolean) => {
+    // Measured first: once saved, the cheque leaves this list.
+    const down = stamp(text, row.current!, bad);
+    if (await settle(body)) down();
+  };
   return (
-    <li className="cheque">
+    <li className="cheque" ref={row}>
       <div className="row">
         <span><b>{c.direction === 'in' ? 'از' : 'به'} {c.party}</b>
           <span className="muted block">{c.direction === 'in' ? 'دریافتی' : 'پرداختی'}{c.kind && ` · ${INCOMING.includes(c.kind) ? ENTRY_KINDS[c.kind as EntryKind] : CHEQUE_KINDS[c.kind as ChequeKind]}`}{c.number && ` · شمارهٔ ${c.number}`} · سررسید {jalaliText(c.due)}</span></span>
@@ -220,19 +232,19 @@ function ChequeRow({ cheque: c, today: now, channels, amount, file, settle, remo
         <ChannelField channels={channels} label={`دستهٔ درگاه چک ${c.party}`} value={c.channel} onChange={file} />
         {c.status === 'pending' ? (
           <>
-            <button type="button" onClick={() => void settle({ status: 'cleared' })}>پاس شد</button>
-            <button type="button" onClick={() => { if (confirm(`چک ${c.party} برگشت خورده است؟`)) void settle({ status: 'bounced' }); }}>برگشت خورد</button>
+            <button type="button" onClick={() => void stamped({ status: 'cleared' }, 'پاس شد')}>پاس شد</button>
+            <button type="button" onClick={() => { if (confirm(`چک ${c.party} برگشت خورده است؟`)) void stamped({ status: 'bounced' }, 'برگشت خورد', true); }}>برگشت خورد</button>
             {c.direction === 'in' && <button type="button" aria-expanded={spending} onClick={() => setSpending(!spending)}>خرج کردم</button>}
           </>
         ) : (
           <>
-            {c.status === 'spent' && <button type="button" onClick={() => { if (confirm(`چک ${c.party} برگشت خورده است؟`)) void settle({ status: 'bounced' }); }}>برگشت خورد</button>}
+            {c.status === 'spent' && <button type="button" onClick={() => { if (confirm(`چک ${c.party} برگشت خورده است؟`)) void stamped({ status: 'bounced' }, 'برگشت خورد', true); }}>برگشت خورد</button>}
             <button type="button" className="ghost" onClick={() => void settle({ status: 'pending' })}>برگرداندن به «در جریان»</button>
           </>
         )}
         <button type="button" className="ghost danger" onClick={remove}>حذف</button>
       </div>
-      {spending && c.status === 'pending' && <Spend done={(body) => settle({ status: 'spent', ...body })} />}
+      {spending && c.status === 'pending' && <Spend done={(body) => stamped({ status: 'spent', ...body }, 'خرج شد')} />}
     </li>
   );
 }
@@ -257,14 +269,18 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
   const [tab, setTab] = useState<'summary' | 'cheques' | 'payments'>('summary');
   const [finished, setFinished] = useState(false);
   const removed = useRemoved();
-  const act = async (run: () => Promise<unknown>) => {
+  /** Says whether it was saved, for those who celebrate it. */
+  const act = async (run: () => Promise<unknown>, stamped?: boolean) => {
     try {
       await run();
       setFailed('');
-      toast('ثبت شد');
+      // A stamp on the spot says it better than a message.
+      if (!stamped) toast('ثبت شد');
       await reload();
+      return true;
     } catch (err) {
       setFailed((err as Error).message);
+      return false;
     }
   };
 
@@ -326,7 +342,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
                 {listed.map((c) => (
                   <ChequeRow key={c.id} cheque={c} today={d.today} channels={d.channels} amount={amount}
                     file={(channel) => void act(() => api(`${path}/cheques/${c.id}/channel`, 'PATCH', { channel }))}
-                    settle={(body) => act(() => api(`${path}/cheques/${c.id}`, 'PATCH', body))}
+                    settle={(body) => act(() => api(`${path}/cheques/${c.id}`, 'PATCH', body), (body as { status: string }).status !== 'pending')}
                     remove={() => removeLater(c.id, `چک ${c.party} و اثرش از حساب حذف می‌شود`, () => api(`${path}/cheques/${c.id}`, 'DELETE'), reload)} />
                 ))}
               </ul>
@@ -442,7 +458,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
             <ul className="ledger">
               {d.entries.filter((e) => !removed.has(e.id)).map((e) => (
                 <EntryRow key={e.id} entry={e} money={money} channels={d.channels} amount={amount}
-                  send={(to, method, body) => act(() => api(`${path}/entries/${to}`, method, body))}
+                  send={(to, method, body, stamped) => act(() => api(`${path}/entries/${to}`, method, body), stamped)}
                   end={() => { if (confirm(`پرداخت ماهانهٔ «${e.title}» از فردا متوقف شود؟`)) void act(() => api(`${path}/entries/${e.id}`, 'PATCH', { until: today() })); }}
                   remove={() => removeLater(e.id, `«${e.title}» و پرداخت‌های گذشته‌اش حذف می‌شود`, () => api(`${path}/entries/${e.id}`, 'DELETE'), reload)} />
               ))}

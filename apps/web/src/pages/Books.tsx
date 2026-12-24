@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { SEASONS } from '../../../api/src/cash/categories';
 import { api, type BooksReport } from '../api';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { number } from '../Filters';
 import { same } from '../Search';
+import { stamp } from '../celebrate';
 import { removeLater, useRemoved } from '../toast';
 import { Field, Form, Select } from '../ui';
 
@@ -163,13 +164,16 @@ export function Reconcile({ d, amount, money, path, done }: Editing) {
   const [value, setValue] = useState('');
   const [date, setDate] = useState(today);
   const removed = useRemoved();
+  const form = useRef<HTMLDivElement>(null);
   return (
     <>
       {r.names.length > 0 && (
-        <div className="card no-print">
+        <div className="card no-print" ref={form}>
           <h3>ثبت واریزی که در حساب دیدید</h3>
-          <Form submit="ثبت واریز" saved="واریز ثبت شد" onSubmit={async () => {
+          <Form submit="ثبت واریز" onSubmit={async () => {
+            const down = stamp('واریز ثبت شد', form.current!);
             await api(`${path}/deposits`, 'POST', { gateway: gateway || r.names[0], amount: Number(value), date });
+            down();
             setValue('');
             await done();
           }}>

@@ -1,7 +1,8 @@
 import { Link } from 'react-router';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
 import { api, type Alerts, currencyName, type Report, type Metrics, type Store, type Workspace } from '../api';
+import { chime, confetti, saleSound, setSaleSound } from '../celebrate';
 import { Chart, Spark, whole } from '../Chart';
 import { ExportBar } from '../Export';
 import { ChannelPick, channelQuery } from '../channels';
@@ -100,8 +101,53 @@ function Freshness({ workspace, path }: { workspace: Workspace; path: string }) 
   );
 }
 
+interface Gain { id: number; orders: number; amount: number }
+
+/** Which question each answer was for, so a change of filter is not taken for a sale. */
+const asked = new WeakMap<Report, string>();
+
+/** What arrived while the page was open: more orders than the last answer to the same question had. */
+function useNewSales(data: Report | undefined) {
+  const [gain, setGain] = useState<Gain>();
+  const last = useRef<{ key: string; orders: number; amount: number }>(undefined);
+  useEffect(() => {
+    if (!data) return;
+    const now = { key: asked.get(data)!, orders: data.totals.orders, amount: data.totals.netSales };
+    const before = last.current;
+    last.current = now;
+    if (!before || before.key !== now.key) { setGain(undefined); return; }
+    // Only a period that runs up to today can receive new ones.
+    if (data.period.to < new Date().toLocaleDateString('en-CA') || now.orders <= before.orders) return;
+    setGain({ id: Date.now(), orders: now.orders - before.orders, amount: now.amount - before.amount });
+    chime();
+  }, [data]);
+  useEffect(() => {
+    if (!gain) return;
+    const timer = setTimeout(() => setGain(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [gain]);
+  return gain;
+}
+
+function SoundSwitch() {
+  const [on, setOn] = useState(saleSound);
+  return (
+    <button type="button" className="link sound no-print" aria-pressed={on} onClick={() => { setSaleSound(!on); setOn(!on); }}>
+      صدای سفارش تازه: {on ? 'روشن' : 'خاموش'}
+    </button>
+  );
+}
+
+/** When the dashboard has been seen once, it arrives quicker the next time. */
+function useSeen() {
+  useEffect(() => {
+    const since = performance.now();
+    return () => { if (performance.now() - since > 600) document.documentElement.classList.add('seen-dash'); };
+  }, []);
+}
+
 /** The indicator cards and the trend of the chosen one. */
-export function Indicators({ data, hide, controls }: { data: Report; hide: boolean; controls?: ReactNode }) {
+export function Indicators({ data, hide, controls, gain }: { data: Report; hide: boolean; controls?: ReactNode; gain?: Gain }) {
   const [chosen, setMetric] = useState<Key>('netSales');
   const visible = ([key]: [Key, string]) => !hide || COUNTS.includes(key);
   const main = MAIN.filter(visible);
@@ -118,12 +164,17 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
   return (
     <>
       <p className="muted period">{range(data.period)}<span> در برابر {range(data.comparedPeriod)}</span></p>
-      <div className="card trend">
+      <div className="card trend staged">
         <div className="metrics" role="group" aria-label="شاخص نمودار">
           {main.map(([key, title]) => (
             <button type="button" key={key} className="kpi" aria-pressed={metric === key} onClick={() => setMetric(key)}>
               <span className="muted">{title}</span>
               <b data-copy={hide && !COUNTS.includes(key) ? undefined : data.totals[key]}>{value(key)}</b>
+              {gain && key === main[0]![0] && (
+                <span className="gain no-print" key={gain.id} role="status">
+                  {!hide && gain.amount > 0 ? `+${brief(gain.amount, data.currency)} ${money}` : `+${number(gain.orders)} سفارش`}
+                </span>
+              )}
               {/* The chosen card also says its figure to the last digit. */}
               {metric === key && !COUNTS.includes(key) && brief(data.totals[key], data.currency) !== amount(data.totals[key]) && (
                 <span className="muted exact">دقیق: {amount(data.totals[key])}</span>
@@ -194,9 +245,28 @@ interface Target { month: null | { name: string; passed: number; length: number;
 
 /** This month's sales against the owner's hope, with whether today's pace would get there. */
 function Hope({ path }: { path: string }) {
+  const meter = useRef<HTMLDivElement>(null);
   const load = useCallback(() => api<Target>(`${path}/target`), [path]);
   const { data } = useLive(load);
   const m = data?.month;
+  // Half way and arrival are each celebrated once a month on a device.
+  const reached = !m ? 0 : m.percent >= 100 ? 100 : m.percent >= 50 ? 50 : 0;
+  const month = m?.name;
+  const [shine, setShine] = useState(false);
+  useEffect(() => {
+    if (!reached) return;
+    const key = `goal:${path}:${toJalali(dayNumber(new Date().toLocaleDateString('en-CA'))).year}:${month}`;
+    // After the bar has filled.
+    const timer = setTimeout(() => {
+      try {
+        if (Number(localStorage.getItem(key)) >= reached) return;
+        localStorage.setItem(key, String(reached));
+      } catch { return; /* without storage it would repeat on every visit */ }
+      if (reached === 100 && meter.current) confetti(meter.current);
+      else setShine(true);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [path, month, reached]);
   if (!m) return null;
   const due = (m.passed / m.length) * 100;
   const left = m.length - m.passed;
@@ -204,7 +274,7 @@ function Hope({ path }: { path: string }) {
   return (
     <section className="card hope no-print">
       <div className="row"><h2>هدف فروش {m.name}</h2><b>{number(m.percent, 1)}٪</b></div>
-      <div className="meter" role="progressbar" aria-valuenow={Math.min(100, m.percent)} aria-valuemin={0} aria-valuemax={100}>
+      <div ref={meter} className={shine ? 'meter shine' : 'meter'} role="progressbar" aria-valuenow={Math.min(100, m.percent)} aria-valuemin={0} aria-valuemax={100}>
         <i style={{ width: `${Math.min(100, m.percent)}%` }} />
         {/* Where an even pace would be today. */}
         <span style={{ insetInlineStart: `${due}%` }} />
@@ -252,16 +322,24 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
 
   const load = useCallback(async () => {
     if (!ready) return undefined;
-    return api<Report>(`${path}/report?${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`);
+    const key = `${path}/report?${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`;
+    const found = await api<Report>(key);
+    asked.set(found, key);
+    return found;
   }, [path, ready, query, channel, chosenUnit]);
   const { data, error } = useLive(load);
+  const gain = useNewSales(data);
+  useSeen();
   // Kept while the next figures load, so the choice does not leave the page and come back.
   const [channels, setChannels] = useState<string[]>([]);
   if (data?.channels && data.channels.join('\n') !== channels.join('\n')) setChannels(data.channels);
 
   return (
     <>
-      <Freshness workspace={workspace} path={path} />
+      <div className="pulse-line">
+        <Freshness workspace={workspace} path={path} />
+        <SoundSwitch />
+      </div>
       <Warnings path={path} all={all} />
       {channel === '*' && <Hope path={path} />}
       {channels.length > 0 && <ChannelPick channels={channels.map((name) => ({ id: name, name }))} value={channel} onChange={setChannel} />}
@@ -272,7 +350,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
       <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && (
         <>
-          <Indicators data={data} hide={workspace.hideAmounts} controls={data.period.from !== data.period.to && (
+          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} controls={data.period.from !== data.period.to && (
             <Select label="واحد زمان" className="no-print" value={chosenUnit} options={Object.entries(UNITS) as [keyof typeof UNITS | '', string][]} onChange={(v) => {
               setUnit(v);
               setUnitFor(`${preset}${from}${to}`);

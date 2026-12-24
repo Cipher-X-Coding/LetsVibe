@@ -855,3 +855,66 @@ button.share { display: block; width: 100%; border: 0; background: none; padding
 button.share i { display: block; height: 8px; border-radius: 8px; background: var(--primary); animation: grow .6s var(--ease) backwards; }
 button.share i.loss { background: var(--danger); }
 @keyframes grow { from { width: 0; } }
+
+/* The signature line: the logo draws itself once, loading repeats it, and saving signs with it. */
+@keyframes ink { from { stroke-dashoffset: 1; } }
+.logo .mark { stroke-dasharray: 1; animation: ink .9s .15s var(--ease) backwards; }
+.loader { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.loader path { fill: none; stroke: var(--primary); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.loader .track { stroke: var(--soft); }
+.loader .ink { stroke-dasharray: 1; animation: ink 1.1s ease-in-out infinite alternate; }
+.done-mark { flex: none; margin-inline-end: -.4rem; }
+.done-mark path { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: ink .5s .2s var(--ease) backwards; }
+
+/* Lines draw themselves the way time runs, from the right, and the latest day lands as a dot. */
+@keyframes draw { from { clip-path: inset(-6px -6px -6px 100%); } to { clip-path: inset(-6px -6px -6px -6px); } }
+@keyframes land { from { stroke-width: 0; } 70% { stroke-width: 9; } }
+.spark { animation: draw .9s .15s cubic-bezier(.4, 0, .2, 1) backwards; }
+.spark path { fill: none; stroke: var(--primary); stroke-width: 5.5; stroke-linecap: round; vector-effect: non-scaling-stroke; animation: land .35s 1s var(--ease) backwards; }
+.bars .bar { animation-delay: calc(var(--base, 0s) + var(--at, 0) * .45s); }
+
+/* The dashboard arrives in order of importance: the main figure, its line, then the rest. */
+@keyframes hero { from { opacity: 0; scale: .94; } }
+.staged .kpi { animation-delay: .12s; }
+.staged .kpi:first-child { animation: hero .4s var(--ease) backwards; }
+.staged .kpi .spark { animation-delay: .4s; }
+.staged .kpi:first-child .spark { animation-delay: .2s; }
+.staged .kpi .spark path { animation-delay: 1.25s; }
+.staged .kpi:first-child .spark path { animation-delay: 1.05s; }
+.hope { animation: enter .35s .2s var(--ease) backwards; }
+.board > .card { animation: enter .35s .3s var(--ease) backwards; }
+.board .bars { --base: .35s; }
+html.seen-dash :is(.staged .kpi, .hope, .board > .card) { animation-duration: .18s; animation-delay: 0s; }
+html.seen-dash .staged .kpi .spark { animation-duration: .35s; animation-delay: 0s; }
+html.seen-dash .staged .kpi .spark path { animation-delay: .35s; }
+html.seen-dash .board .bars { --base: 0s; }
+html.seen-dash .board .bars .bar { animation-duration: .25s; animation-delay: calc(var(--at, 0) * .12s); }
+
+/* The goal: the bar fills past its mark and settles; half way it glints. */
+.meter i { animation: fill .9s .3s cubic-bezier(.34, 1.45, .64, 1) backwards; }
+@keyframes fill { from { width: 0; } }
+.meter.shine i { position: relative; overflow: hidden; }
+.meter.shine i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .85) 50%, transparent 70%); translate: -100% 0; animation: glint .9s 2 ease-in-out; }
+@keyframes glint { from { translate: 100% 0; } to { translate: -100% 0; } }
+.confetti { position: fixed; z-index: 60; pointer-events: none; }
+.confetti i { position: absolute; width: 7px; height: 11px; border-radius: 2px; }
+
+/* A new order */
+.pulse-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; margin: -.5rem 0 .75rem; }
+.pulse-line .freshness { margin: 0; }
+.sound { font-size: .75rem; margin-inline-start: auto; color: var(--muted); }
+.gain { position: absolute; bottom: .4rem; inset-inline-start: .75rem; padding: 0 .55rem; border-radius: 9px; background: #16a34a; color: #fff; font-size: .75rem; font-weight: 700; pointer-events: none; animation: gain 3.8s var(--ease) forwards; }
+.staged .kpi { position: relative; }
+@keyframes gain { from { opacity: 0; translate: 0 14px; scale: .7; } 10% { opacity: 1; translate: 0 0; scale: 1.1; } 15%, 80% { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 -10px; } }
+
+/* A rubber stamp */
+.stamp { position: fixed; z-index: 60; translate: -50% -50%; rotate: -12deg; padding: .2rem 1rem; border: 3px double currentColor; border-radius: 10px; background: color-mix(in srgb, var(--surface) 88%, transparent); color: #16a34a; font-size: 1.6rem; font-weight: 800; white-space: nowrap; pointer-events: none; animation: stamp 1.3s forwards; }
+.stamp.bad { color: var(--danger); }
+@keyframes stamp { from { opacity: 0; scale: 2.4; animation-timing-function: cubic-bezier(.6, 0, 1, .6); } 14% { opacity: 1; scale: .92; } 20% { scale: 1.04; } 26%, 80% { opacity: 1; scale: 1; } to { opacity: 0; scale: 1; } }
+
+.flying { position: fixed; z-index: 45; border-radius: 8px; object-fit: cover; pointer-events: none; box-shadow: var(--lift); }
+
+/* Less movement: the badge and the stamp simply stand until they are taken away. */
+@media (prefers-reduced-motion: reduce) {
+  .gain.gain, .stamp.stamp { animation: none !important; }
+}

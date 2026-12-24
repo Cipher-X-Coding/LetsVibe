@@ -58,7 +58,7 @@ export function Chart({ points, format, money }: { points: Point[]; format: (v: 
         <div className={point ? 'bars picking' : 'bars'} role="img" aria-label="نمودار ستونی روند"
           onPointerMove={move} onPointerDown={move} onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(undefined)}>
           {points.map((p, i) => (
-            <div className={i === active ? 'slot on' : 'slot'} key={i}>
+            <div className={i === active ? 'slot on' : 'slot'} key={i} style={{ '--at': i / points.length } as React.CSSProperties}>
               {p.previous !== undefined && <i className="bar previous" style={column(p.previous)} />}
               <i className={p.value < 0 ? 'bar current loss' : 'bar current'} style={column(p.value)}>
                 {valued && p.value !== 0 && <span>{narrow ? figure(p.value).split(/\s/)[0] : figure(p.value)}</span>}
@@ -101,10 +101,13 @@ export function Spark({ values }: { values: number[] }) {
   if (values.length < 3 || values.every((v) => v === 0)) return null;
   const min = Math.min(0, ...values);
   const span = Math.max(0, ...values) - min || 1;
-  const points = values.map((v, i) => `${100 - (i / (values.length - 1)) * 100},${22 - ((v - min) / span) * 20}`).join(' ');
+  const at = values.map((v, i) => `${100 - (i / (values.length - 1)) * 100},${22 - ((v - min) / span) * 20}`);
+  const points = at.join(' ');
   return (
     <svg className="spark no-print" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
       <polyline points={points} />
+      {/* A line of no length with round ends: a dot that stays round however the picture is stretched. */}
+      <path d={`M${at.at(-1)!.replace(',', ' ')}h0`} />
     </svg>
   );
 }
