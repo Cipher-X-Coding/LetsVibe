@@ -110,9 +110,9 @@ export function ThemeToggle() {
     try { localStorage.setItem('theme', next); } catch { /* storage may be blocked in an iframe */ }
   }
   return (
-    <button type="button" className="ghost" onClick={toggle}>
+    <button type="button" className="ghost" title={theme === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره'} onClick={toggle}>
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-      {theme === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره'}
+      <span>{theme === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره'}</span>
     </button>
   );
 }

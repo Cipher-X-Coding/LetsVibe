@@ -157,7 +157,7 @@ function App() {
           await api('auth/logout', 'POST');
           setSelected('');
           setMe(null);
-        }}><Icon name="logout" />خروج از حساب</button>
+        }} title="خروج از حساب"><Icon name="logout" /><span>خروج از حساب</span></button>
       )}
     </>
   );
@@ -172,9 +172,12 @@ function App() {
         </Glide>
         <div className="bottom">
           <span className="who"><b>{me.user.name}</b><span className="muted">{workspace.name}</span></span>
-          <InstallButton />
-          {eye}
-          {session}
+          {/* Small switches, side by side; each is named when pointed at. */}
+          <div className="tools">
+            <InstallButton />
+            {eye}
+            {session}
+          </div>
         </div>
       </aside>
       <header className="topbar">
@@ -184,12 +187,13 @@ function App() {
         {eye}
         <InstallButton />
       </header>
-      <nav className="tabbar" aria-label="بخش‌ها">
+      <Glide as="nav" className="tabbar" aria-label="بخش‌ها">
         {links(daily)}
-        <Popover key={location.pathname} icon="more" label="بیشتر" title="بیشتر" className="end">
+        <Popover key={location.pathname} icon="more" label="بیشتر" title="بیشتر"
+          className={`end ${menu.some((item) => !daily.includes(item) && item[0] === `/${location.pathname.split('/')[1]}`) ? 'active' : ''}`}>
           {(close) => <div className="options menu">{grouped((item) => !daily.includes(item), close)}{session}</div>}
         </Popover>
-      </nav>
+      </Glide>
       <PullToRefresh />
       <Search key={`search-${workspace.id}`} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
