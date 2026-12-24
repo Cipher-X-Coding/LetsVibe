@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { expenses, type GatewayTerms } from '../db/schema.js';
+import { cheques, expenses, type GatewayTerms } from '../db/schema.js';
 import { matching, normalize } from '../reports/breakdown.service.js';
 import { dayNumber, findMonth, isoDay, monthLength, monthStart, nextMonth, previousMonth, toJalali } from '../reports/jalali.js';
 import { ProfitService } from '../reports/profit.service.js';
@@ -15,6 +15,10 @@ const AHEAD = 3;
 
 export type Period = 'month' | 'last' | 'all';
 type Entry = typeof expenses.$inferSelect;
+type Cheque = typeof cheques.$inferSelect;
+type Worth = (amount: string | number, currency: string) => number;
+
+interface Payment { day: number; amount: number; id: string; title: string; kind: 'expense' | 'purchase' }
 
 /** The days a written-down payment falls on, from the first to `to`. */
 export function occurrences(entry: { date: string; monthly: boolean; until: string | null }, to: number): number[] {
@@ -42,8 +46,9 @@ export function payouts(sold: number, amount: number, stages: GatewayTerms['stag
 
 /**
  * The cash of the business, counted from a chosen day and from nothing: what gateways have handed over
- * less what was paid out. What they still owe and what is still to be paid are told apart. Gateways are
- * taken to pay on time, as the owner described them.
+ * and cheques have brought in, less what was paid out. What is still to come and still to be paid are told
+ * apart. Gateways are taken to pay on time, as the owner described them; a cheque counts only once a person
+ * has said it cleared.
  */
 @Injectable()
 export class CashService {
@@ -101,23 +106,38 @@ export class CashService {
 
     const entries = await this.db.select().from(expenses).where(eq(expenses.workspaceId, workspaceId)).orderBy(expenses.date, expenses.createdAt);
     const rial: Record<string, number> = { IRT: 10, IRR: 1 };
-    const worth = (e: Entry) => (e.currency === currency ? Number(e.amount) : Number(e.amount) * (rial[e.currency] ?? 0) / (rial[currency] ?? 1));
+    const worth: Worth = (amount, from) => (from === currency ? Number(amount) : Number(amount) * (rial[from] ?? 0) / (rial[currency] ?? 1));
     // The horizon: a few months, or as far as money is still owed.
     let end = monthStart(today);
     for (let i = 0; i <= AHEAD; i++) end = nextMonth(end);
     for (const [day] of incoming) while (day >= end) end = nextMonth(end);
-    const paidOut: { day: number; amount: number; entry: Entry }[] = entries.flatMap((entry) =>
-      occurrences(entry, end - 1).filter((day) => day >= start).map((day) => ({ day, amount: worth(entry), entry })));
+    const written = await this.db.select().from(cheques).where(eq(cheques.workspaceId, workspaceId)).orderBy(cheques.due, cheques.createdAt);
+    // A cheque still waiting moves money on its due date, or any day now when that has passed.
+    const waiting = written.filter((c) => c.status === 'pending')
+      .map((c) => ({ day: Math.max(today, dayNumber(c.due)), amount: worth(c.amount, c.currency), cheque: c }));
+    for (const { day } of waiting) while (day >= end) end = nextMonth(end);
+    const cleared = written.filter((c) => c.status === 'cleared' && dayNumber(c.statusOn!) >= start);
+    const paidOut: Payment[] = entries.flatMap((entry) => occurrences(entry, end - 1).filter((day) => day >= start)
+      .map((day) => ({ day, amount: worth(entry.amount, entry.currency), id: entry.id, title: entry.title, kind: entry.kind })));
     // Single payments planned beyond the horizon are still to be listed.
     for (const entry of entries) {
-      if (!entry.monthly && dayNumber(entry.date) >= end) paidOut.push({ day: dayNumber(entry.date), amount: worth(entry), entry });
+      if (!entry.monthly && dayNumber(entry.date) >= end) paidOut.push({ day: dayNumber(entry.date), amount: worth(entry.amount, entry.currency), id: entry.id, title: entry.title, kind: entry.kind });
     }
 
     const total = <T>(list: T[], of: (v: T) => number) => list.reduce((n, v) => n + of(v), 0);
     const received = total([...gateways.values()], (g) => g.received);
-    const spent = paidOut.filter((p) => p.day <= today);
-    const due = paidOut.filter((p) => p.day > today).sort((a, b) => a.day - b.day);
-    const cash = received - total(spent, (p) => p.amount);
+    const spent = [
+      ...paidOut.filter((p) => p.day <= today),
+      ...cleared.filter((c) => c.direction === 'out').map((c) => ({ amount: worth(c.amount, c.currency), kind: c.kind })),
+    ];
+    const due: Payment[] = [
+      ...paidOut.filter((p) => p.day > today),
+      ...waiting.filter((w) => w.cheque.direction === 'out')
+        .map((w) => ({ day: w.day, amount: w.amount, id: w.cheque.id, title: `چک به ${w.cheque.party}`, kind: w.cheque.kind! })),
+    ].sort((a, b) => a.day - b.day);
+    for (const w of waiting) if (w.cheque.direction === 'in') incoming.push([w.day, w.amount]);
+    const collected = total(cleared.filter((c) => c.direction === 'in'), (c) => worth(c.amount, c.currency));
+    const cash = received + collected - total(spent, (p) => p.amount);
 
     const months: { from: string; incoming: number; outgoing: number; balance: number }[] = [];
     let balance = cash;
@@ -131,12 +151,23 @@ export class CashService {
 
     return {
       since, currency, today: isoDay(today),
-      cash: round(cash), received: round(received),
+      cash: round(cash), received: round(received), collected: round(collected),
       spent: {
-        expenses: round(total(spent.filter((p) => p.entry.kind === 'expense'), (p) => p.amount)),
-        purchases: round(total(spent.filter((p) => p.entry.kind === 'purchase'), (p) => p.amount)),
+        expenses: round(total(spent.filter((p) => p.kind === 'expense'), (p) => p.amount)),
+        purchases: round(total(spent.filter((p) => p.kind === 'purchase'), (p) => p.amount)),
       },
-      pending: round(total(incoming, ([, v]) => v)),
+      pending: round(total([...gateways.values()], (g) => g.pending)),
+      waiting: {
+        in: round(total(waiting.filter((w) => w.cheque.direction === 'in'), (w) => w.amount)),
+        out: round(total(waiting.filter((w) => w.cheque.direction === 'out'), (w) => w.amount)),
+        /** Past their day with nothing said about them. */
+        overdue: waiting.filter((w) => dayNumber(w.cheque.due) < today).length,
+      },
+      cheques: written.map((c) => ({
+        id: c.id, direction: c.direction, party: c.party, number: c.number, issued: c.issued, due: c.due, kind: c.kind,
+        amount: round(worth(c.amount, c.currency)), cost: c.cost === null ? null : round(worth(c.cost, c.currency)),
+        status: c.status, statusOn: c.statusOn, spentTo: c.spentTo, spentKind: c.spentKind,
+      })),
       months,
       gateways: [...gateways.values()].filter((g) => g.received || g.pending).map((g) => {
         const next = [...g.next].sort((a, b) => a[0] - b[0])[0];
@@ -145,19 +176,21 @@ export class CashService {
           next: next ? { date: isoDay(next[0]), amount: round(next[1]) } : null,
         };
       }).sort((a, b) => b.pending - a.pending || b.received - a.received),
-      upcoming: due.map((p) => ({ id: p.entry.id, date: isoDay(p.day), title: p.entry.title, kind: p.entry.kind, amount: round(p.amount) })),
+      upcoming: due.map((p) => ({ id: p.id, date: isoDay(p.day), title: p.title, kind: p.kind, amount: round(p.amount) })),
       entries: entries.map((e) => ({
-        id: e.id, title: e.title, kind: e.kind, monthly: e.monthly, date: e.date, until: e.until, amount: round(worth(e)),
+        id: e.id, title: e.title, kind: e.kind, monthly: e.monthly, date: e.date, until: e.until, amount: round(worth(e.amount, e.currency)),
       })).reverse(),
-      profit: await this.net(stores, entries, worth, start, today, period, unitOfAll, clock),
+      profit: await this.net(stores, entries, written, worth, start, today, period, unitOfAll, clock),
     };
   }
 
   /**
    * What is left of a period's sales after everything: the gross profit of the profit report (cost of the
-   * goods and the gateways' share taken off), with the shipping and fees customers paid, less the expenses.
+   * goods and the gateways' share taken off), with the shipping and fees customers paid and the sales paid by
+   * cheque outside the site, less the expenses. A sale by cheque belongs to the day the cheque was taken, an
+   * expense by cheque to its due date; one that bounced is left out.
    */
-  private async net(stores: ReportStore[], entries: Entry[], worth: (e: Entry) => number, start: number, today: number,
+  private async net(stores: ReportStore[], entries: Entry[], written: Cheque[], worth: Worth, start: number, today: number,
     period: Period, unitOfAll: 'IRT' | 'IRR', clock: Date) {
     const thisMonth = monthStart(today);
     const from = Math.max(start, period === 'month' ? thisMonth : period === 'last' ? previousMonth(thisMonth) : start);
@@ -178,13 +211,32 @@ export class CashService {
           and (coalesce(o.paid_at, o.created_at) at time zone ${tz})::date between ${isoDay(from)}::date and ${isoDay(to)}::date`);
       charged += Number(rows[0]!.amount);
     }
-    const spent = entries.filter((e) => e.kind === 'expense')
-      .reduce((n, e) => n + worth(e) * occurrences(e, to).filter((day) => day >= from).length, 0);
+    const within = (iso: string) => dayNumber(iso) >= from && dayNumber(iso) <= to;
+    let spent = entries.filter((e) => e.kind === 'expense')
+      .reduce((n, e) => n + worth(e.amount, e.currency) * occurrences(e, to).filter((day) => day >= from).length, 0);
+    const outside = { sales: 0, cost: 0, unknown: 0 };
+    for (const c of written) {
+      if (c.status === 'bounced') continue;
+      const amount = worth(c.amount, c.currency);
+      if (c.direction === 'out') {
+        if (c.kind === 'expense' && within(c.due)) spent += amount;
+        continue;
+      }
+      if (c.status === 'spent' && c.spentKind === 'expense' && within(c.statusOn!)) spent += amount;
+      if (!within(c.issued)) continue;
+      if (c.cost === null) outside.unknown += amount;
+      else {
+        outside.sales += amount;
+        outside.cost += worth(c.cost, c.currency);
+      }
+    }
     const round = (v: number) => Math.round(v * 100) / 100;
     return {
       period, from: isoDay(from), to: isoDay(to),
       sales: current.costedSales, cost: current.cost, fee: current.fee, returned: current.bareRefunds,
-      charged: round(charged), expenses: round(spent), net: round(current.profit + charged - spent),
+      charged: round(charged), expenses: round(spent),
+      chequeSales: round(outside.sales), chequeCost: round(outside.cost), chequeUnknown: round(outside.unknown),
+      net: round(current.profit + charged + outside.sales - outside.cost - spent),
       /** Sales with no known cost; they are in neither the sales above nor the profit. */
       unknownSales: current.unknownSales,
     };

@@ -146,6 +146,9 @@ progress { width: 100%; accent-color: var(--primary); }
 .ledger li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .ledger .end { text-align: end; }
 .ledger li:last-child, .sum li:last-child { border-bottom: 0; }
+.ledger li.cheque { display: flex; flex-direction: column; align-items: stretch; gap: .4rem; }
+.cheque .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.badge.negative { color: var(--danger); }
 .sum .total { font-weight: 700; font-size: 1.15rem; }
 .tabs.three { grid-template-columns: 1fr 1fr 1fr; }
 .terms { display: flex; flex-direction: column; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid var(--border); }

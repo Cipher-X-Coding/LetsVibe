@@ -294,3 +294,30 @@ export const expenses = pgTable('expenses', {
   until: date('until'),
   createdAt: createdAt(),
 }, (t) => [index('expenses_workspace').on(t.workspaceId)]);
+
+/**
+ * A cheque, taken for a sale made outside the site or written to pay. Money moves only when a person says
+ * it has cleared; one taken in may instead be passed on to someone else.
+ */
+export const cheques = pgTable('cheques', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  direction: text('direction', { enum: ['in', 'out'] }).notNull(),
+  amount: money('amount'),
+  currency: text('currency').notNull(),
+  /** Who it came from, or is written to. */
+  party: text('party').notNull(),
+  number: text('number').notNull().default(''),
+  /** The day it was taken or written. */
+  issued: date('issued').notNull(),
+  due: date('due').notNull(),
+  /** What a written one pays for. */
+  kind: text('kind', { enum: ['expense', 'purchase'] }),
+  /** What the goods sold for a taken one had cost; null when not known. */
+  cost: numeric('cost', { precision: 20, scale: 4 }),
+  status: text('status', { enum: ['pending', 'cleared', 'bounced', 'spent'] }).notNull().default('pending'),
+  statusOn: date('status_on'),
+  spentTo: text('spent_to'),
+  spentKind: text('spent_kind', { enum: ['expense', 'purchase'] }),
+  createdAt: createdAt(),
+}, (t) => [index('cheques_workspace').on(t.workspaceId)]);

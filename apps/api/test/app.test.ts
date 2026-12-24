@@ -186,6 +186,16 @@ describe('invites and access', () => {
     assert.equal((await other.c('DELETE', `${path}/cash/entries/${saved.id}`)).status, 404);
     assert.equal((await member.c('PATCH', `${path}/cash/entries/${saved.id}`, { until: '2026-03-01' })).status, 200);
     assert.equal((await member.c('DELETE', `${path}/cash/entries/${saved.id}`)).status, 200);
+    const taken = { direction: 'in', amount: 900, party: 'آقای رضایی', issued: '2026-03-01', due: '2026-04-01' };
+    assert.equal((await member.c('POST', `${path}/cash/cheques`, { ...taken, direction: 'out' })).status, 400);
+    assert.equal((await member.c('POST', `${path}/cash/cheques`, taken)).status, 200);
+    const [held] = (await member.c('GET', `${path}/cash`)).body.cheques;
+    assert.equal((await other.c('PATCH', `${path}/cash/cheques/${held.id}`, { status: 'cleared' })).status, 404);
+    assert.equal((await member.c('PATCH', `${path}/cash/cheques/${held.id}`, { status: 'spent' })).status, 400);
+    assert.equal((await member.c('PATCH', `${path}/cash/cheques/${held.id}`, { status: 'cleared' })).status, 200);
+    const after = (await member.c('GET', `${path}/cash`)).body;
+    assert.deepEqual([after.cash, after.cheques[0].statusOn], [900, '2026-04-01']);
+    assert.equal((await member.c('DELETE', `${path}/cash/cheques/${held.id}`)).status, 200);
     assert.equal((await owner.c('PATCH', `${path}/stores/${a!.id}/settings`,
       { saleStatuses: ['completed'], displayUnit: null, gatewayFees: [{ gateway: 'قسطی', percent: 7, stages: [{ share: 60, months: 1, day: 10 }] }] })).status, 400);
     assert.equal((await owner.c('DELETE', `${path}/members/${member.userId}`)).status, 200);
