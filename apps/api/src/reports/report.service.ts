@@ -14,6 +14,8 @@ export interface ReportStore {
   saleStatuses: string[];
   displayUnit: 'IRT' | 'IRR' | null;
   paymentGroups?: { name: string; gateways: string[] }[];
+  /** Set to report on part of the store only: orders paid through these gateways, as the orders name them. */
+  only?: string[];
   gatewayFees?: { gateway: string; percent: number; tax?: number }[];
 }
 export interface ReportQuery {
@@ -107,7 +109,9 @@ export class ReportService {
     const to = sql`(${wallClock(range.to)}::timestamp at time zone ${tz})`;
     // A fully refunded order stays a sale; its refund is subtracted on the refund's date.
     const statuses = sql.join([...new Set([...store.saleStatuses, 'refunded'])].map((s) => sql`${s}`), sql`, `);
-    const orders = sql`o.store_id = ${store.id} and not o.deleted and o.status in (${statuses})
+    const through = !store.only ? sql`true` : store.only.length
+      ? sql`o.payment_method in (${sql.join(store.only.map((m) => sql`${m}`), sql`, `)})` : sql`false`;
+    const orders = sql`o.store_id = ${store.id} and not o.deleted and o.status in (${statuses}) and ${through}
       and ${currency === 'IR' ? sql`o.currency in ('IRT', 'IRR')` : sql`o.currency = ${currency}`}`;
     const rial = currency === 'IR' ? sql`(case o.currency when 'IRT' then 10 else 1 end)` : sql`1`;
     const saleTime = sql`coalesce(o.paid_at, o.created_at)`;

@@ -13,7 +13,7 @@ import { AccessService } from '../workspaces/access.js';
 import type { Section } from '../workspaces/sections.js';
 import { AlertService } from './alerts.service.js';
 import { ClearanceService } from './clearance.service.js';
-import { BreakdownService, DIMENSIONS, groupTotals, matching, normalize } from './breakdown.service.js';
+import { BreakdownService, DIMENSIONS, gatewayGroups, groupTotals, matching, normalize } from './breakdown.service.js';
 import { CustomerService, SEGMENTS } from './customers.service.js';
 import { ExportService, jalaliDate } from './export.service.js';
 import { OrderInsightService } from './orders.service.js';
@@ -24,7 +24,7 @@ import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
-import { ReportService } from './report.service.js';
+import { ReportService, type ReportStore } from './report.service.js';
 import { TimeService } from './time.service.js';
 
 const day = z.iso.date('تاریخ معتبر نیست');
@@ -79,6 +79,10 @@ const settings = z.object({
 
 /** A gateway group to narrow a report to; empty for gateways in no group. */
 const gatewayGroup = z.string().max(100).optional();
+
+/** The gateway group the whole dashboard is narrowed to, by name; empty for gateways in no group. */
+const narrowed = z.object({ channel: z.string().max(100).optional() });
+type Grouped = ReportStore & { paymentGroups: { name: string; gateways: string[] }[]; groupsOnDashboard: boolean };
 
 const lateKind = z.enum(['slipping', 'due']).default('slipping');
 
@@ -141,10 +145,13 @@ export class ReportsController {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
     const asked = parse(reportQuery, query);
     const clock = new Date();
-    const data = await this.reports.report(list, asked, clock, unit);
-    const shown = viewer.hideAmounts ? redactReport(data) : data;
-    // The owner's choice, so it needs no access to the breakdown section.
-    if (!list.some((s) => s.groupsOnDashboard && s.paymentGroups.length)) return shown;
+    const channels = this.channels(list, viewer.sections);
+    const { channel } = parse(narrowed, query);
+    const picked = channels.length ? channel : undefined;
+    const data = await this.reports.report(await this.narrow(list, picked), asked, clock, unit);
+    const shown = { ...(viewer.hideAmounts ? redactReport(data) : data), channels };
+    // The owner's choice, so it needs no access to the breakdown section. One group alone has nothing to be set against.
+    if (picked !== undefined || !list.some((s) => s.groupsOnDashboard && s.paymentGroups.length)) return shown;
     const payments = await this.breakdowns.breakdown(list, 'payment', asked, clock, unit);
     return { ...shown, paymentGroups: groupTotals((viewer.hideAmounts ? redactBreakdown(payments) : payments).rows as typeof payments.rows) };
   }
@@ -339,11 +346,12 @@ export class ReportsController {
     const { kind, format } = parse(z.object({ kind: z.enum(['report', 'orders']), format: z.enum(['xlsx', 'csv']) }), query);
     const period = parse(reportQuery, query);
     const clock = new Date();
+    const part = await this.narrow(list, this.channels(list, viewer.sections).length ? parse(narrowed, query).channel : undefined);
     // A CSV file holds one table: the orders themselves.
     const write = (tables: Table[]) => (format === 'xlsx' ? toXlsx(tables) : toCsv(kind === 'orders' ? tables.slice(0, 1) : tables));
     const body = kind === 'report'
-      ? await write(await this.exports.report(list, period, viewer, clock, unit))
-      : await this.exports.orders(list, period, viewer, clock, unit, write);
+      ? await write(await this.exports.report(part, period, viewer, clock, unit))
+      : await this.exports.orders(part, period, viewer, clock, unit, write);
     return new StreamableFile(body, {
       type: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8',
       disposition: `attachment; filename="ravand-${kind}-${await this.exports.today(list, period, clock)}.${format}"`,
@@ -428,6 +436,27 @@ export class ReportsController {
     await this.db.update(stores).set(next).where(eq(stores.id, store.id));
     if (next.paymentGroups) await renameChannels(this.db, store, next.paymentGroups);
     return { ok: true };
+  }
+
+  /**
+   * The owner's gateway groups a member may narrow the dashboard by: theirs to see with the breakdown section,
+   * or when the owner has put the groups on the dashboard. Groups of the same name are one across stores.
+   */
+  private channels(list: Grouped[], sections: readonly string[]) {
+    const open = sections.includes('breakdown') ? list : list.filter((s) => s.groupsOnDashboard);
+    return [...new Map(open.flatMap((s) => s.paymentGroups).map((g) => [matching(g.name), g.name])).values()];
+  }
+
+  private async narrow(list: Grouped[], channel: string | undefined): Promise<ReportStore[]> {
+    if (channel === undefined) return list;
+    return Promise.all(list.map(async (store) => {
+      const { rows } = await this.db.$client.query<{ method: string }>(
+        'select distinct payment_method as method from orders where store_id = $1', [store.id],
+      );
+      const groupOf = gatewayGroups(store);
+      const only = rows.map((r) => r.method).filter((m) => matching(groupOf(m) ?? '') === matching(channel));
+      return { ...store, only };
+    }));
   }
 
   /** The stores a report covers, after checking the user's section and store access. */
