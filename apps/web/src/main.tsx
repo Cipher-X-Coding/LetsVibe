@@ -82,17 +82,19 @@ function App() {
   // Profit is money throughout, so hidden amounts hide the page.
   const profit = can('profit') && !workspace.hideAmounts;
   const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : profit ? '/profit' : '/stores';
-  // Three groups: figures to read, things to act on, and what is set up once.
+  // Four groups: the sales figures, the money, things to act on, and what is set up once.
   type Item = [string, string, IconName];
   const items = (list: (false | Item)[]) => list.filter(Boolean) as Item[];
-  const reports = items([
+  const sales = items([
     dashboard && ['/', 'داشبورد', 'dashboard'],
     can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
-    profit && ['/profit', 'سود', 'profit'],
     can('breakdown') && ['/customers', 'مشتریان', 'customers'],
+    can('time') && ['/time', 'تحلیل زمانی', 'time'],
+  ]);
+  const finance = items([
+    profit && ['/profit', 'سود', 'profit'],
     profit && ['/cash', 'موجودی نقدی', 'cash'],
     profit && ['/accounting', 'حسابداری', 'accounting'],
-    can('time') && ['/time', 'تحلیل زمانی', 'time'],
   ]);
   const work = items([
     can('lookup') && ['/followups', 'پیگیری سفارش‌ها', 'followups'],
@@ -105,7 +107,8 @@ function App() {
     me.isAdmin && ['/server', 'پشتیبان‌ها', 'server'],
     !me.authDisabled && ['/account', 'حساب من', 'account'],
   ]);
-  const groups = [['گزارش‌ها', reports], ['کارها', work], ['تنظیمات', manage]] as const;
+  const groups = [['فروش', sales], ['مالی', finance], ['کارها', work], ['تنظیمات', manage]] as const;
+  const menu = groups.flatMap(([, list]) => list);
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
     '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
@@ -113,14 +116,17 @@ function App() {
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
     '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
   };
-  const pages: PageLink[] = [...reports, ...work, ...manage].map(([to, label, icon]) => ({ to, label, icon, words: words[to] ?? '' }));
+  const pages: PageLink[] = menu.map(([to, label, icon]) => ({ to, label, icon, words: words[to] ?? '' }));
   const finder = (
     <button type="button" className="finder" onClick={() => setSearching(true)}>
       <Icon name="search" /><span>جست‌وجو</span><kbd>Ctrl K</kbd>
     </button>
   );
   // A phone's bar has room for four; stores are set up once, so they are there only when little else is.
-  const used = [...reports, ...work];
+  // Profit keeps its place in the bar, ahead of the pages listed above it in the menu.
+  const first = ['/', '/breakdown', '/profit', '/customers'];
+  const rank = ([to]: Item) => (first.indexOf(to) + 1 || first.length + 1);
+  const used = [...sales, ...finance, ...work].sort((a, b) => rank(a) - rank(b));
   const daily = used.length >= 4 ? used.slice(0, 4) : [...used, manage[0]!];
   const links = (list: Item[], onClick?: () => void) => list.map(([to, label, icon]) => (
     // Tapping the page one is already on goes back to its top.
@@ -187,7 +193,7 @@ function App() {
       <PullToRefresh />
       <Search key={`search-${workspace.id}`} workspace={workspace} pages={pages} open={searching} setOpen={setSearching} />
       <main key={workspace.id}>
-        <div className="page" data-from={slide(location.pathname, [...reports, ...work, ...manage].map(([to]) => to))} key={location.pathname}>
+        <div className="page" data-from={slide(location.pathname, menu.map(([to]) => to))} key={location.pathname}>
         <Routes>
           {dashboard && <Route path="/" element={<Dashboard workspace={workspace} />} />}
           {can('breakdown') && <Route path="/breakdown" element={<BreakdownPage workspace={workspace} />} />}
