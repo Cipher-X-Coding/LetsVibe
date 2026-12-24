@@ -215,8 +215,15 @@ export interface StockRow {
 }
 export interface Stock { window: number; updatedAt: string | null; missing: string[]; rows: StockRow[] }
 
+export interface Cheque {
+  id: string; direction: 'in' | 'out'; party: string; number: string; issued: string; due: string; amount: number;
+  kind: 'expense' | 'purchase' | null; cost: number | null;
+  status: 'pending' | 'cleared' | 'bounced' | 'spent'; statusOn: string | null; spentTo: string | null; spentKind: 'expense' | 'purchase' | null;
+}
 export interface CashReport {
-  since: string; currency: string; today: string; cash: number; received: number; pending: number;
+  since: string; currency: string; today: string; cash: number; received: number; collected: number; pending: number;
+  waiting: { in: number; out: number; overdue: number };
+  cheques: Cheque[];
   spent: { expenses: number; purchases: number };
   months: { from: string; incoming: number; outgoing: number; balance: number }[];
   gateways: { name: string; settles: boolean; received: number; pending: number; kept: number; next: { date: string; amount: number } | null }[];
@@ -226,6 +233,7 @@ export interface CashReport {
   profit: {
     from: string | null; to: string | null; sales?: number; cost?: number; fee?: number; returned?: number;
     charged?: number; expenses?: number; net?: number; unknownSales?: number;
+    chequeSales?: number; chequeCost?: number; chequeUnknown?: number;
   };
 }
 export type Cash = CashReport | { since: null; currency: string };

@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { eq } from 'drizzle-orm';
-import { expenses, stores, users, workspaces } from '../src/db/schema.js';
+import { cheques, expenses, stores, users, workspaces } from '../src/db/schema.js';
 import { CashService, occurrences as payments } from '../src/cash/cash.service.js';
 import { AlertService } from '../src/reports/alerts.service.js';
 import { ClearanceService } from '../src/reports/clearance.service.js';
@@ -878,8 +878,31 @@ describe('cash on hand', () => {
     });
     assert.deepEqual(r.profit, {
       period: 'all', from: '2026-12-01', to: '2026-12-31', sales: 1000, cost: 600, fee: 110, returned: 0,
-      charged: 30, expenses: 100, net: 220, unknownSales: 500,
+      charged: 30, expenses: 100, chequeSales: 0, chequeCost: 0, chequeUnknown: 0, net: 220, unknownSales: 500,
     });
+  });
+
+  it('moves money for a cheque only once it clears, and counts sales and expenses paid by cheque', async () => {
+    const [own] = await server.db.insert(workspaces).values({ name: 'چک', ownerId: (await server.db.select().from(users))[0]!.id }).returning();
+    const store = await newStore('https://cheques.example');
+    const c = { workspaceId: own!.id, currency: 'IRT', party: 'طرف', issued: '2026-12-05', due: '2026-12-20' };
+    await server.db.insert(cheques).values([
+      { ...c, direction: 'in', amount: '1000', cost: '600', status: 'cleared', statusOn: '2026-12-20' },
+      { ...c, direction: 'in', amount: '300', due: '2027-02-01' },
+      { ...c, direction: 'in', amount: '200', cost: '150', status: 'spent', statusOn: '2026-12-10', spentTo: 'بنک‌دار', spentKind: 'expense' },
+      { ...c, direction: 'in', amount: '999', cost: '1', status: 'bounced', statusOn: '2026-12-20' },
+      { ...c, direction: 'out', amount: '400', kind: 'purchase', status: 'cleared', statusOn: '2026-12-20' },
+      { ...c, direction: 'out', amount: '50', kind: 'expense' },
+    ]);
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    const r = await cash.report(own!.id, [store], '2026-12-01', 'all', 'IRT', NOW);
+    assert.equal(r.collected, 1000);
+    assert.equal(r.cash, 600);
+    assert.deepEqual(r.waiting, { in: 300, out: 50, overdue: 1 });
+    // The overdue one is taken to move any day now, the other in its own month.
+    assert.deepEqual(r.months.slice(0, 3).map((m) => [m.incoming, m.outgoing, m.balance]), [[0, 50, 550], [300, 0, 850], [0, 0, 850]]);
+    const p = r.profit as Extract<typeof r.profit, { net: number }>;
+    assert.deepEqual([p.chequeSales, p.chequeCost, p.chequeUnknown, p.expenses, p.net], [1200, 750, 300, 250, 200]);
   });
 
   it('repeats a monthly payment on its day, or the last day of a shorter month, until it is ended', () => {
