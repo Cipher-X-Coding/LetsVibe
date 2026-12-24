@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { cheques, deposits, expenses, workspaces, type GatewayTerms } from '../db/schema.js';
-import { gatewayGroups, matching, normalize } from '../reports/breakdown.service.js';
+import { gatewayGroups, feeAt, matching, normalize } from '../reports/breakdown.service.js';
 import { dayNumber, findMonth, isoDay, monthLength, monthStart, nextMonth, previousMonth, toJalali } from '../reports/jalali.js';
 import { balanceSheet, parties, reconcile } from './statements.js';
 import { ProfitService } from '../reports/profit.service.js';
@@ -110,7 +110,7 @@ export class CashService {
         gateways.set(`${channel}:${key}`, found);
         if (own?.stages?.length) found.settles = true;
         const paid = Number(row.amount);
-        const share = ((own?.percent ?? 0) + (own?.tax ?? 0)) / 100;
+        const share = (own ? feeAt(own, row.day) : 0) / 100;
         for (const [day, part] of payouts(dayNumber(row.day), paid * (1 - share), own?.stages)) {
           if (day < start || !part) continue;
           found.kept += part * share / (1 - share || 1);

@@ -122,7 +122,7 @@ function View({ path }: { path: string }) {
                     {figures(g)}
                     <div className="meta">
                       <span className="muted">
-                        {g.percent === 0 ? 'بدون کارمزد' : `کارمزد ${g.percent === null ? 'متفاوت در فروشگاه‌ها' : `${number(g.percent, 2)}٪`}: ${amount(g.feeAll)} ${money}`}
+                        {g.percent === 0 ? 'بدون کارمزد' : `کارمزد ${g.percent === null ? 'متفاوت' : `${number(g.percent, 2)}٪`}: ${amount(g.feeAll)} ${money}`}
                       </span>
                       {g.previousProfit !== 0 && <Change now={g.profit} before={g.previousProfit} />}
                     </div>

@@ -16,7 +16,7 @@ export interface ReportStore {
   paymentGroups?: { name: string; gateways: string[] }[];
   /** Set to report on part of the store only: orders paid through these gateways, as the orders name them. */
   only?: string[];
-  gatewayFees?: { gateway: string; percent: number; tax?: number }[];
+  gatewayFees?: { gateway: string; percent: number; tax?: number; earlier?: { before: string; percent: number; tax?: number }[] }[];
 }
 export interface ReportQuery {
   preset: Preset;

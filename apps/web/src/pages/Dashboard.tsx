@@ -190,6 +190,34 @@ export function Indicators({ data, hide, controls }: { data: Report; hide: boole
   );
 }
 
+interface Target { month: null | { name: string; passed: number; length: number; percent: number; currency: string; target?: number; achieved?: number } }
+
+/** This month's sales against the owner's hope, with whether today's pace would get there. */
+function Hope({ path }: { path: string }) {
+  const load = useCallback(() => api<Target>(`${path}/target`), [path]);
+  const { data } = useLive(load);
+  const m = data?.month;
+  if (!m) return null;
+  const due = (m.passed / m.length) * 100;
+  const left = m.length - m.passed;
+  const money = currencyName(m.currency);
+  return (
+    <section className="card hope no-print">
+      <div className="row"><h2>هدف فروش {m.name}</h2><b>{number(m.percent, 1)}٪</b></div>
+      <div className="meter" role="progressbar" aria-valuenow={Math.min(100, m.percent)} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{ width: `${Math.min(100, m.percent)}%` }} />
+        {/* Where an even pace would be today. */}
+        <span style={{ insetInlineStart: `${due}%` }} />
+      </div>
+      <p className="muted">
+        {m.target !== undefined && `${brief(m.achieved!, m.currency)} از ${brief(m.target, m.currency)} ${money} · `}
+        {m.percent >= 100 ? 'به هدف رسیدید 🎉' : m.percent >= due ? 'جلوتر از برنامه' : 'عقب‌تر از برنامه'}
+        {m.percent < 100 && m.target !== undefined && left > 0 && ` · برای رسیدن، روزی ${brief((m.target - m.achieved!) / left, m.currency)} ${money} لازم است`}
+      </p>
+    </section>
+  );
+}
+
 /** What is unlike usual today, above the figures. */
 function Warnings({ path, all }: { path: string; all: boolean }) {
   const load = useCallback(() => api<Alerts>(`${path}/alerts`), [path]);
@@ -235,6 +263,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
     <>
       <Freshness workspace={workspace} path={path} />
       <Warnings path={path} all={all} />
+      {channel === '*' && <Hope path={path} />}
       {channels.length > 0 && <ChannelPick channels={channels.map((name) => ({ id: name, name }))} value={channel} onChange={setChannel} />}
       {channel !== '*' && <p className="muted period">همهٔ ارقام و نمودار این صفحه فقط برای سفارش‌های همین دسته است؛ هشدارها برای کل کسب‌وکارند.</p>}
       <PeriodControls period={period} data={data} actions={ready && data && (

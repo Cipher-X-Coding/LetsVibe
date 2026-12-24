@@ -164,7 +164,7 @@ export function StorePageSettings({ workspace }: { workspace: Workspace }) {
             <h1>{store.name}</h1>
             {status(store)}
           </div>
-          <StoreSettings key={path} path={path} connection={(
+          <StoreSettings key={path} path={path} connected={store.connected} connection={(
             <>
               <Health store={store} />
               {!store.connected && <ConnectCard workspace={workspace} title="اتصال دوباره" />}
