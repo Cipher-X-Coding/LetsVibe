@@ -201,15 +201,14 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
 
   return (
     <>
-      <PeriodControls period={period} data={data} noCompare={tab === 'together'} actions={ready && shown && (
+      <PeriodControls period={period} data={data} noCompare={tab === 'together'} extra={(
+        <Select label="تفکیک بر اساس" className="narrow-only" icon="breakdown" value={tab} options={tabs} onChange={choose} />
+      )} actions={ready && shown && (
         <ExportBar workspace={workspace} path={path} query={query} files prepare={() => setLimit(Infinity)} />
       )} />
       <Glide className="pills wide-only" role="group" aria-label="تفکیک بر اساس">
         {tabs.map(([d, label]) => <button type="button" key={d} aria-pressed={tab === d} onClick={() => choose(d)}>{label}</button>)}
       </Glide>
-      <div className="toolbar narrow-only">
-        <Select label="تفکیک بر اساس" prefix="نمایش: " icon="breakdown" value={tab} options={tabs} onChange={choose} />
-      </div>
       {tab === 'insight' && <ProductReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'success' && <GatewayReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'together' && <TogetherReport path={path} ready={ready} query={query} hide={hide} />}

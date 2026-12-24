@@ -5,7 +5,8 @@ import { api, currencyName, type Cash, type CashReport, type Cheque, type Worksp
 import { ChannelField, ChannelPick, channelQuery, type Channels } from '../channels';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { amountIn, Figure, number, useLive } from '../Filters';
-import { Field, Form, Glide, Help, Select, Status } from '../ui';
+import { removeLater, toast, useRemoved } from '../toast';
+import { Field, Form, Glide, Help, Select, Sheet, Status } from '../ui';
 
 const PERIODS = [['month', 'این ماه'], ['last', 'ماه قبل'], ['all', 'از ابتدا']] as const;
 const KINDS = Object.entries(ENTRY_KINDS) as [EntryKind, string][];
@@ -37,7 +38,7 @@ function Add({ path, money, channels, picked, done }: Adding) {
   const buying = kind === 'expense' || kind === 'purchase' || kind === 'asset';
   const later = buying && payment === 'later';
   return (
-    <Form submit="ثبت" onSubmit={async () => {
+    <Form submit="ثبت" saved="ثبت شد" onSubmit={async () => {
       if (later && !due) throw new Error('موعد پرداخت را انتخاب کنید');
       await api(`${path}/entries`, 'POST', {
         title, amount: Number(amount), kind, category: kind === 'expense' ? category : '', monthly: !later && monthly === 1, date, channel,
@@ -76,7 +77,7 @@ function Pay({ owed, money, done }: { owed: number; money: string; done: (body: 
   const [method, setMethod] = useState<'cash' | 'cheque' | 'endorsed'>('cash');
   const [due, setDue] = useState('');
   return (
-    <Form submit="ثبت پرداخت" onSubmit={async () => {
+    <Form submit="ثبت پرداخت" saved="پرداخت ثبت شد" onSubmit={async () => {
       if (method === 'cheque' && !due) throw new Error('سررسید چک را انتخاب کنید');
       await done({ method, ...(Number(amount) < Math.round(owed) ? { amount: Number(amount) } : {}), ...(method === 'cheque' ? { due } : {}) });
     }}>
@@ -142,7 +143,7 @@ function AddCheque({ path, money, channels, picked, done }: Adding) {
   const taken = direction === 'in';
   const taxed = taken ? !purpose : kind === 'purchase' || kind === 'expense' || kind === 'asset';
   return (
-    <Form submit="ثبت چک" onSubmit={async () => {
+    <Form submit="ثبت چک" saved="چک ثبت شد" onSubmit={async () => {
       if (!due) throw new Error('تاریخ سررسید را انتخاب کنید');
       await api(`${path}/cheques`, 'POST', {
         direction, amount: Number(amount), party, number: num, issued, due, channel, vat: taxed ? Number(vat) : 0,
@@ -185,7 +186,7 @@ function Spend({ done }: { done: (body: object) => Promise<void> }) {
   const [spentKind, setKind] = useState<ChequeKind>('purchase');
   const [category, setCategory] = useState<Category>('other');
   return (
-    <Form submit="ثبت" onSubmit={() => done({ spentTo, spentKind, category: spentKind === 'expense' ? category : '' })}>
+    <Form submit="ثبت" saved="خرج چک ثبت شد" onSubmit={() => done({ spentTo, spentKind, category: spentKind === 'expense' ? category : '' })}>
       <Field label="چک را به چه کسی دادید؟" value={spentTo} maxLength={80} required onChange={(e) => setTo(e.target.value)} />
       <div className="toolbar">
         <Select label="بابت" prefix="بابت: " value={spentKind} options={CHEQUE_OPTIONS} onChange={setKind} />
@@ -236,7 +237,7 @@ function ChequeRow({ cheque: c, today: now, channels, amount, file, settle, remo
 function Start({ path, since, done }: { path: string; since: string; done: () => Promise<void> }) {
   const [date, setDate] = useState(since);
   return (
-    <Form submit="ذخیرهٔ تاریخ شروع" onSubmit={async () => { await api(`${path}/start`, 'PUT', { since: date }); await done(); }}>
+    <Form submit="ذخیرهٔ تاریخ شروع" saved="تاریخ شروع ذخیره شد" onSubmit={async () => { await api(`${path}/start`, 'PUT', { since: date }); await done(); }}>
       <p className="muted">موجودی از این روز و از صفر حساب می‌شود: فقط واریزها و پرداخت‌هایی که تاریخشان از این روز به بعد است.</p>
       <div className="toolbar"><DatePicker label="تاریخ شروع" value={date} onChange={setDate} /></div>
     </Form>
@@ -252,10 +253,12 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
   const [failed, setFailed] = useState('');
   const [tab, setTab] = useState<'summary' | 'cheques' | 'payments'>('summary');
   const [finished, setFinished] = useState(false);
+  const removed = useRemoved();
   const act = async (run: () => Promise<unknown>) => {
     try {
       await run();
       setFailed('');
+      toast('ثبت شد');
       await reload();
     } catch (err) {
       setFailed((err as Error).message);
@@ -303,11 +306,13 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
     );
 
     function chequeList() {
-      const listed = d.cheques.filter((c) => (c.status !== 'pending') === finished);
+      const listed = d.cheques.filter((c) => (c.status !== 'pending') === finished && !removed.has(c.id));
       if (finished) listed.reverse();
       return (
         <>
-          <div className="card"><AddCheque key={channel} path={path} money={money} channels={d.channels} picked={channel} done={reload} /></div>
+          <Sheet label="ثبت چک" title="چک تازه">
+            {(close) => <AddCheque key={channel} path={path} money={money} channels={d.channels} picked={channel} done={async () => { close(); await reload(); }} />}
+          </Sheet>
           <Glide className="tabs">
             <button type="button" aria-pressed={!finished} onClick={() => setFinished(false)}>در جریان</button>
             <button type="button" aria-pressed={finished} onClick={() => setFinished(true)}>تعیین‌تکلیف‌شده</button>
@@ -319,7 +324,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
                   <ChequeRow key={c.id} cheque={c} today={d.today} channels={d.channels} amount={amount}
                     file={(channel) => void act(() => api(`${path}/cheques/${c.id}/channel`, 'PATCH', { channel }))}
                     settle={(body) => act(() => api(`${path}/cheques/${c.id}`, 'PATCH', body))}
-                    remove={() => { if (confirm(`چک ${c.party} حذف شود؟ اثرش هم از حساب برداشته می‌شود.`)) void act(() => api(`${path}/cheques/${c.id}`, 'DELETE')); }} />
+                    remove={() => removeLater(c.id, `چک ${c.party} و اثرش از حساب حذف می‌شود`, () => api(`${path}/cheques/${c.id}`, 'DELETE'), reload)} />
                 ))}
               </ul>
             )}
@@ -415,9 +420,9 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
     function payments() {
       return (
       <>
-        <div className="card">
-          <Add key={channel} path={path} money={money} channels={d.channels} picked={channel} done={reload} />
-        </div>
+        <Sheet label="ثبت هزینه یا خرید" title="ثبت تازه">
+          {(close) => <Add key={channel} path={path} money={money} channels={d.channels} picked={channel} done={async () => { close(); await reload(); }} />}
+        </Sheet>
         {d.upcoming.length > 0 && (
           <div className="card">
             <h3>پرداخت‌های پیش رو</h3>
@@ -432,11 +437,11 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
           <div className="card">
             <h3>ثبت‌شده‌ها</h3>
             <ul className="ledger">
-              {d.entries.map((e) => (
+              {d.entries.filter((e) => !removed.has(e.id)).map((e) => (
                 <EntryRow key={e.id} entry={e} money={money} channels={d.channels} amount={amount}
                   send={(to, method, body) => act(() => api(`${path}/entries/${to}`, method, body))}
                   end={() => { if (confirm(`پرداخت ماهانهٔ «${e.title}» از فردا متوقف شود؟`)) void act(() => api(`${path}/entries/${e.id}`, 'PATCH', { until: today() })); }}
-                  remove={() => { if (confirm(`«${e.title}» حذف شود؟ پرداخت‌های گذشتهٔ آن هم از حساب برداشته می‌شود.`)) void act(() => api(`${path}/entries/${e.id}`, 'DELETE')); }} />
+                  remove={() => removeLater(e.id, `«${e.title}» و پرداخت‌های گذشته‌اش حذف می‌شود`, () => api(`${path}/entries/${e.id}`, 'DELETE'), reload)} />
               ))}
             </ul>
           </div>
@@ -449,7 +454,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
   return (
     <>
       <div className="row head"><h1>موجودی نقدی</h1></div>
-      <Status error={error || failed} loading={!data} />
+      <Status error={error || failed} loading={!data} shape="bank" />
       {data && (data.since === null
         ? <div className="card"><h2>از چه تاریخی حساب کنیم؟</h2><Start path={path} since={today()} done={reload} /></div>
         : body(data))}

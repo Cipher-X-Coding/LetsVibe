@@ -183,12 +183,12 @@ function View({ path }: { path: string }) {
               options={[['all', 'همهٔ دسته‌ها'], ...data.groups.map((g) => [`g:${g.key}`, g.name] as const)]}
               onChange={(v) => { setGroup(v === 'all' ? null : v.slice(2)); setLimit(PAGE); }} />
       )} />
-      <Status error={error} loading={ready && !data} />
+      <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && body()}
     </>
   );
 }
 
 export function ProfitPage({ workspace }: { workspace: Workspace }) {
-  return <StorePage workspace={workspace} title="سود">{(path) => <View path={path} />}</StorePage>;
+  return <StorePage workspace={workspace} title="سود" shape="figures">{(path) => <View path={path} />}</StorePage>;
 }

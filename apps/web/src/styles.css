@@ -296,6 +296,7 @@ button.sort { border: 0; background: none; padding: 0; text-align: start; }
 @media screen and (max-width: 1150px) {
   .wide-only.pills { display: none; }
   .narrow-only.toolbar { display: flex; }
+  .popover.narrow-only { display: block; }
 }
 @media print {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -431,7 +432,7 @@ tr.open, .rows li.open { cursor: pointer; }
 @keyframes sheet { from { translate: 0 100%; } }
 @keyframes pop { from { scale: .4; opacity: 0; } 60% { scale: 1.2; } }
 
-button, a, input, .card, .badge, .chips .check, .group { transition: background-color .18s, border-color .18s, color .18s, box-shadow .2s var(--ease), translate .2s var(--ease), scale .12s var(--ease), filter .18s; }
+button, a, input, .card, .badge, .chips .check, .group { transition: background-color .18s, border-color .18s, color .18s, box-shadow .2s var(--ease), translate .2s var(--ease), scale .12s var(--ease), filter .18s, opacity .2s; }
 button:active:not(:disabled), a.button:active, nav a:active, .chips .check:active { scale: .96; }
 .kpi:active:not(:disabled), .line:active, .options .option:active:not(:disabled), .heatmap button:active:not(:disabled) { scale: .98; }
 button.primary:hover:not(:disabled) { box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 35%, transparent); translate: 0 -1px; }
@@ -676,3 +677,87 @@ html { overscroll-behavior-y: contain; }
 }
 .held { background: var(--soft); outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 .toast { position: fixed; z-index: 50; left: 50%; translate: -50%; bottom: calc(5.5rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 2rem); padding: .5rem 1rem; border-radius: 10px; background: var(--text); color: var(--surface); box-shadow: var(--lift); font-size: .85rem; pointer-events: none; overflow-wrap: anywhere; }
+
+/* A page slides in from the side the menu says it is on, while the bars stay put. */
+.page[data-from=left] { animation: from-left .28s var(--ease) backwards; }
+.page[data-from=right] { animation: from-right .28s var(--ease) backwards; }
+.page[data-from] > * { animation: none; }
+@keyframes from-left { from { opacity: 0; translate: -28px 0; } }
+@keyframes from-right { from { opacity: 0; translate: 28px 0; } }
+.shell > main { overflow-x: clip; }
+
+/* Waiting for a new choice: a line runs along the top and the old figures step back. */
+html.loading::before { content: ''; position: fixed; z-index: 40; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, transparent, var(--primary), transparent) 0 0 / 45% 100% no-repeat; animation: run 1s linear infinite; pointer-events: none; }
+@keyframes run { from { background-position: 180% 0; } to { background-position: -80% 0; } }
+html.loading .page .card:not(.skeleton .card) { opacity: .55; transition-delay: .15s; }
+
+/* The outline of what is coming. */
+.skeleton, .skeleton .card { animation: none; background: none; }
+.skeleton { height: auto; margin: 0; }
+.skeleton .card { background: var(--surface); }
+.skeleton .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
+.bone { display: block; border-radius: 8px; background: linear-gradient(100deg, var(--hover) 30%, var(--surface) 50%, var(--hover) 70%) 0 0 / 250% 100%; animation: shimmer 1.3s linear infinite; }
+.bone.tile { height: 5rem; }
+.bone.bank { height: 11rem; border-radius: 18px; margin-bottom: 1rem; }
+.bone.entry { height: 2.6rem; margin-bottom: .8rem; }
+.bone.line-bone { height: 1.1rem; margin-bottom: 1.1rem; }
+.bone:last-child { margin-bottom: 0; }
+
+/* What was done, said at the bottom for a moment. */
+.snacks { position: fixed; z-index: 50; inset: auto 1rem 1.5rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; pointer-events: none; }
+.snack { pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: 1rem; max-width: min(28rem, 100%); padding: .55rem 1rem; border-radius: 12px; background: var(--text); color: var(--bg); box-shadow: var(--lift); animation: enter .25s var(--ease) backwards; }
+.snack.failed { background: var(--danger); color: #fff; }
+.snack button { flex: none; border: 0; background: transparent; color: inherit; font-weight: 800; text-decoration: underline; padding: .2rem .4rem; }
+.snack.timed::after { content: ''; position: absolute; bottom: 0; right: 0; height: 3px; width: 100%; background: var(--primary); animation: run-out 6s linear forwards; }
+@keyframes run-out { to { width: 0; } }
+@media (max-width: 860px) { .snacks { bottom: calc(5.5rem + env(safe-area-inset-bottom)); } }
+
+/* Folded sections open and close smoothly where the browser can. */
+:root { interpolate-size: allow-keywords; }
+details::details-content { block-size: 0; overflow: clip; transition: block-size .25s var(--ease), content-visibility .25s allow-discrete; }
+details[open]::details-content { block-size: auto; }
+
+/* A form over the page: from the bottom on phones, in the middle on wide screens. */
+button.opener { display: block; width: 100%; margin-bottom: 1rem; padding: .6rem; font-weight: 700; }
+dialog.sheet-form { width: min(34rem, calc(100vw - 2rem)); max-height: 90vh; overflow-y: auto; overscroll-behavior: contain; padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--lift); }
+dialog.sheet-form > div { padding: 1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom)); }
+dialog.sheet-form[open] { animation: enter .25s var(--ease) backwards; }
+dialog.sheet-form::backdrop { background: rgba(10, 12, 20, .45); animation: fade .2s backwards; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .75rem; }
+.sheet-head h2 { margin: 0; }
+@media (min-width: 861px) { dialog.sheet-form { min-height: min(34rem, 90vh); } button.opener { width: auto; min-width: 16rem; } }
+@media (max-width: 860px) {
+  dialog.sheet-form { width: 100%; max-width: 100%; margin: auto 0 0; max-height: 92vh; border-radius: 20px 20px 0 0; border-width: 1px 0 0; }
+  dialog.sheet-form[open] { animation: sheet .28s var(--ease) backwards; }
+  .sheet-head { position: relative; padding-top: .4rem; }
+  .sheet-head::before { content: ''; position: absolute; top: -.5rem; left: 50%; translate: -50% 0; width: 2.5rem; height: 4px; border-radius: 4px; background: var(--border); }
+}
+
+/* Filters: one short row that stays at the top of a phone. */
+.picks { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.picks .report-pick { flex: 1 1 10rem; margin: 0; }
+@media (max-width: 860px) {
+  .filters { position: sticky; top: 0; z-index: 10; margin-inline: -.75rem; padding: .5rem .75rem; background: var(--bg); }
+  /* An open sheet belongs above the bottom bar. */
+  .filters:has(.scrim) { z-index: 30; }
+  .toolbar.filters { gap: .35rem; margin-bottom: .5rem; }
+  .toolbar.filters .long { display: none; }
+  .toolbar.filters .trigger { gap: .3rem; padding-inline: .55rem; font-size: .85rem; }
+  .toolbar.filters .trigger > .icon:last-child:not(:first-child) { display: none; }
+  .picks.filters { margin-bottom: .5rem; }
+  .picks .report-pick { flex-basis: 8rem; }
+  .period, .lead > p { font-size: .76rem; }
+}
+
+/* The phone's bar: the name on one side, search and the eye together on the other. */
+@media (max-width: 860px) {
+  .topbar .finder { margin: 0; margin-inline-start: auto; padding: .4rem; border: 0; background: transparent; }
+  .topbar .privacy { margin: 0; }
+  .topbar { gap: .5rem; }
+}
+
+/* Each group's part, as bars. */
+button.share { display: block; width: 100%; border: 0; background: none; padding: .35rem 0; text-align: start; }
+button.share i { display: block; height: 8px; border-radius: 8px; background: var(--primary); animation: grow .6s var(--ease) backwards; }
+button.share i.loss { background: var(--danger); }
+@keyframes grow { from { width: 0; } }

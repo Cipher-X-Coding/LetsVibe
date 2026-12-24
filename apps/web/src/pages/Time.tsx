@@ -30,7 +30,7 @@ function HeatmapView({ path, workspace }: { path: string; workspace: Workspace }
   return (
     <>
       <PeriodControls period={period} data={data} noCompare actions={ready && data && <ExportBar workspace={workspace} path={path} query={query} />} />
-      <Status error={error} loading={ready && !data} />
+      <Status error={error} loading={ready && !data} shape="table" />
       {ready && data && (
         <div className="card">
           <div className="row">

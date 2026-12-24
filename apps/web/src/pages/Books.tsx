@@ -4,6 +4,7 @@ import { api, type BooksReport } from '../api';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { number } from '../Filters';
 import { same } from '../Search';
+import { removeLater, useRemoved } from '../toast';
 import { Field, Form, Select } from '../ui';
 
 /** The reports of the books that are not month-by-month tables. */
@@ -48,7 +49,7 @@ export function Balance({ d, amount, money, path, done, part }: Editing & { part
       </div>
       {!part && <details className="card no-print">
         <summary>مانده‌های اول دوره</summary>
-        <Form submit="ذخیره" onSubmit={async () => { await api(`${path}/openings`, 'PUT', { assets: Number(assets), loans: Number(loans) }); await done(); }}>
+        <Form submit="ذخیره" saved="مانده‌ها ذخیره شد" onSubmit={async () => { await api(`${path}/openings`, 'PUT', { assets: Number(assets), loans: Number(loans) }); await done(); }}>
           <p className="muted">آنچه در تاریخ شروع داشتید یا بدهکار بودید. پول حساب آن روز را در «هزینه و خرید» با نوع «آوردهٔ سرمایه» ثبت کنید.</p>
           <Field label={`ارزش تجهیزات و دارایی‌ها (${money})`} inputMode="numeric" dir="ltr" value={typed(assets)} onChange={(e) => setAssets(digits(e.target.value))} />
           <Field label={`ماندهٔ وام‌ها (${money})`} inputMode="numeric" dir="ltr" value={typed(loans)} onChange={(e) => setLoans(digits(e.target.value))} />
@@ -161,13 +162,13 @@ export function Reconcile({ d, amount, money, path, done }: Editing) {
   const [gateway, setGateway] = useState(r.names[0] ?? '');
   const [value, setValue] = useState('');
   const [date, setDate] = useState(today);
-  const [failed, setFailed] = useState('');
+  const removed = useRemoved();
   return (
     <>
       {r.names.length > 0 && (
         <div className="card no-print">
           <h3>ثبت واریزی که در حساب دیدید</h3>
-          <Form submit="ثبت واریز" onSubmit={async () => {
+          <Form submit="ثبت واریز" saved="واریز ثبت شد" onSubmit={async () => {
             await api(`${path}/deposits`, 'POST', { gateway: gateway || r.names[0], amount: Number(value), date });
             setValue('');
             await done();
@@ -199,20 +200,12 @@ export function Reconcile({ d, amount, money, path, done }: Editing) {
       {r.deposits.length > 0 && (
         <div className="card">
           <h3>واریزهای ثبت‌شده</h3>
-          {failed && <p className="error" role="alert">{failed}</p>}
           <ul className="ledger">
-            {r.deposits.map((x) => (
+            {r.deposits.filter((x) => !removed.has(x.id)).map((x) => (
               <li key={x.id}>
                 <span>{x.gateway}<span className="muted block">{jalaliText(x.date)}</span></span>
-                <span className="nowrap">{amount(x.amount)} <button type="button" className="ghost danger no-print" onClick={async () => {
-                  if (!confirm('این واریز حذف شود؟')) return;
-                  try {
-                    await api(`${path}/deposits/${x.id}`, 'DELETE');
-                    await done();
-                  } catch (e) {
-                    setFailed((e as Error).message);
-                  }
-                }}>حذف</button></span>
+                <span className="nowrap">{amount(x.amount)} <button type="button" className="ghost danger no-print"
+                  onClick={() => removeLater(x.id, `واریز ${x.gateway} حذف می‌شود`, () => api(`${path}/deposits/${x.id}`, 'DELETE'), done)}>حذف</button></span>
               </li>
             ))}
           </ul>
