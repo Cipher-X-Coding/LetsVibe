@@ -214,3 +214,18 @@ export interface StockRow {
   sold: number; perDay: number; daysLeft: number | null; state: 'out' | 'soon' | 'enough' | 'idle' | 'uncounted';
 }
 export interface Stock { window: number; updatedAt: string | null; missing: string[]; rows: StockRow[] }
+
+export interface CashReport {
+  since: string; currency: string; today: string; cash: number; received: number; pending: number;
+  spent: { expenses: number; purchases: number };
+  months: { from: string; incoming: number; outgoing: number; balance: number }[];
+  gateways: { name: string; settles: boolean; received: number; pending: number; kept: number; next: { date: string; amount: number } | null }[];
+  upcoming: { id: string; date: string; title: string; kind: 'expense' | 'purchase'; amount: number }[];
+  entries: { id: string; title: string; kind: 'expense' | 'purchase'; monthly: boolean; date: string; until: string | null; amount: number }[];
+  /** `from` is null when the period is all before the start date; the figures are then absent. */
+  profit: {
+    from: string | null; to: string | null; sales?: number; cost?: number; fee?: number; returned?: number;
+    charged?: number; expenses?: number; net?: number; unknownSales?: number;
+  };
+}
+export type Cash = CashReport | { since: null; currency: string };

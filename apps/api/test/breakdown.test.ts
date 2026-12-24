@@ -3,7 +3,8 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { eq } from 'drizzle-orm';
-import { stores, users, workspaces } from '../src/db/schema.js';
+import { expenses, stores, users, workspaces } from '../src/db/schema.js';
+import { CashService, occurrences as payments } from '../src/cash/cash.service.js';
 import { AlertService } from '../src/reports/alerts.service.js';
 import { ClearanceService } from '../src/reports/clearance.service.js';
 import { BreakdownService, type Dimension } from '../src/reports/breakdown.service.js';
@@ -845,5 +846,46 @@ describe('late orders and idle stock', () => {
       [['کلاه', 400, { max: 80, suggested: 30 }, { name: 'ماگ', together: 1 }]]);
     const hidden = await idle.clearance([fresh], 60, { amounts: true, costs: false }, NOW);
     assert.deepEqual([hidden.rows[0]!.cost, hidden.tied, hidden.rows[0]!.price], [undefined, undefined, 200]);
+  });
+});
+
+describe('cash on hand', () => {
+  it('counts what gateways have handed over, what they still owe, payments, and what is left as profit', async () => {
+    const store = await newStore('https://cash.example', { gatewayFees: [
+      { gateway: 'قسطی', percent: 10, tax: 1, stages: [{ share: 50, months: 1, day: 10 }, { share: 50, months: 2, day: 10 }] },
+    ] });
+    await load(store, [
+      // 24 Azar: half is paid on 10 Dey (31 Dec) and half on 10 Bahman.
+      { id: 1, paid: at(15), payment: 'قسطی', lines: [{ product: 1, name: 'مانتو', total: 1000, quantity: 1, cost: 600 }] },
+      { id: 2, paid: at(28), shipping: 30, lines: [{ product: 2, name: 'شال', total: 500, quantity: 1 }] },
+    ]);
+    const entry = { workspaceId: workspace, currency: 'IRT' };
+    await server.db.insert(expenses).values([
+      { ...entry, title: 'اجاره', amount: '100', kind: 'expense', monthly: true, date: '2026-11-05' },
+      { ...entry, title: 'پارچه', amount: '2000', currency: 'IRR', kind: 'purchase', date: '2026-12-10' },
+      { ...entry, title: 'پیش از شروع', amount: '50', kind: 'expense', date: '2026-11-01' },
+    ]);
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    const r = await cash.report(workspace, [store], '2026-12-01', 'all', 'IRT', NOW);
+    assert.equal(r.received, 445 + 530);
+    assert.equal(r.pending, 445);
+    assert.deepEqual(r.spent, { expenses: 100, purchases: 200 });
+    assert.equal(r.cash, 675);
+    assert.deepEqual(r.months.slice(0, 2).map((m) => [m.from, m.incoming, m.outgoing, m.balance]),
+      [['2026-12-22', 0, 100, 575], ['2027-01-21', 445, 100, 920]]);
+    assert.deepEqual(r.gateways[0], {
+      name: 'قسطی', settles: true, received: 445, pending: 445, kept: 110, next: { date: '2027-01-30', amount: 445 },
+    });
+    assert.deepEqual(r.profit, {
+      period: 'all', from: '2026-12-01', to: '2026-12-31', sales: 1000, cost: 600, fee: 110, returned: 0,
+      charged: 30, expenses: 100, net: 220, unknownSales: 500,
+    });
+  });
+
+  it('repeats a monthly payment on its day, or the last day of a shorter month, until it is ended', () => {
+    const last = dayNumber('2027-04-30');
+    // 31 Shahrivar; Mehr onwards have 30 days.
+    assert.deepEqual(payments({ date: '2026-09-22', monthly: true, until: '2026-11-25' }, last).map(isoDay),
+      ['2026-09-22', '2026-10-22', '2026-11-21']);
   });
 });

@@ -40,12 +40,23 @@ export const otpCodes = pgTable('otp_codes', {
   createdAt: createdAt(),
 }, (t) => [index('otp_codes_mobile').on(t.mobile, t.createdAt)]);
 
+/** What a payment gateway keeps of the money paid through it, and when it hands over the rest. */
+export interface GatewayTerms {
+  gateway: string;
+  /** Its fee, and the tax it takes besides, both in percent of the amount paid. */
+  percent: number; tax?: number;
+  /** Parts of each Jalali month's sales, each on a day some months later; none means at once. */
+  stages?: { share: number; months: number; day: number }[];
+}
+
 export const workspaces = pgTable('workspaces', {
   id: id(),
   name: text('name').notNull(),
   ownerId: uuid('owner_id').notNull().references(() => users.id),
   /** Unit of the combined view of all stores. */
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }).notNull().default('IRT'),
+  /** From when the cash is counted, starting at nothing; null until the owner begins. */
+  cashSince: date('cash_since'),
   createdAt: createdAt(),
 });
 
@@ -67,7 +78,7 @@ export const stores = pgTable('stores', {
   /** Whether the dashboard shows the sales of each gateway group. */
   groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
   /** What each payment gateway keeps of the money paid through it, in percent. */
-  gatewayFees: jsonb('gateway_fees').$type<{ gateway: string; percent: number }[]>().notNull().default([]),
+  gatewayFees: jsonb('gateway_fees').$type<GatewayTerms[]>().notNull().default([]),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),
@@ -267,3 +278,19 @@ export const occasions = pgTable('occasions', {
   from: date('from_date').notNull(),
   to: date('to_date').notNull(),
 }, (t) => [unique('occasions_override').on(t.workspaceId, t.key, t.year)]);
+
+/** Money the business pays out, written down by a person. */
+export const expenses = pgTable('expenses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  amount: money('amount'),
+  currency: text('currency').notNull(),
+  /** Buying goods takes cash, but its cost reaches profit only as the goods are sold. */
+  kind: text('kind', { enum: ['expense', 'purchase'] }).notNull(),
+  /** Paid again on the same day of every Jalali month, up to `until` when given. */
+  monthly: boolean('monthly').notNull().default(false),
+  date: date('date').notNull(),
+  until: date('until'),
+  createdAt: createdAt(),
+}, (t) => [index('expenses_workspace').on(t.workspaceId)]);

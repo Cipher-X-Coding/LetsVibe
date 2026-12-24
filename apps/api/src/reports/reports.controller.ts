@@ -64,7 +64,14 @@ const settings = z.object({
   gatewayFees: z.array(z.object({
     gateway: z.string().min(1).max(200),
     percent: z.number().min(0, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد'),
-  })).max(100)
+    tax: z.number().min(0, 'مالیات باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'مالیات باید بین ۰ تا ۱۰۰ درصد باشد').default(0),
+    stages: z.array(z.object({
+      share: z.number().positive('سهم هر مرحله باید بیشتر از صفر باشد').max(100),
+      months: z.number().int().min(0).max(12),
+      day: z.number().int().min(1).max(31),
+    })).max(4).default([])
+      .refine((s) => !s.length || Math.abs(s.reduce((n, x) => n + x.share, 0) - 100) < 0.01, 'جمع سهم مرحله‌های تسویه باید ۱۰۰ درصد باشد'),
+  }).refine((f) => f.percent + f.tax <= 100, 'کارمزد و مالیات با هم بیشتر از ۱۰۰ درصد است')).max(100)
     .refine((f) => new Set(f.map((x) => matching(x.gateway))).size === f.length, 'کارمزد یک درگاه دو بار آمده است')
     .optional(),
 });

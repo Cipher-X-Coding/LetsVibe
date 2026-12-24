@@ -18,6 +18,8 @@ import { OrderInsightService } from './reports/orders.service.js';
 import { AlertService } from './reports/alerts.service.js';
 import { ClearanceService } from './reports/clearance.service.js';
 import { StockService } from './reports/stock.service.js';
+import { CashController } from './cash/cash.controller.js';
+import { CashService } from './cash/cash.service.js';
 import { ArrivalService } from './reports/arrivals.service.js';
 import { ProfitService } from './reports/profit.service.js';
 import { BreakdownService } from './reports/breakdown.service.js';
@@ -45,12 +47,12 @@ class AppModule {
         skipIf: () => !rateLimit,
         errorMessage: 'تعداد درخواست‌ها زیاد است؛ کمی صبر کنید',
       })],
-      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, SearchController, FollowupController, BackupsController],
+      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, SearchController, FollowupController, CashController, BackupsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, StockService, ArrivalService, AlertService, ClearanceService, SearchService, FollowupService,
+        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, StockService, ArrivalService, CashService, AlertService, ClearanceService, SearchService, FollowupService,
       ],
     };
   }
