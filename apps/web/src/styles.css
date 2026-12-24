@@ -149,14 +149,17 @@ progress { width: 100%; accent-color: var(--primary); }
 .ledger li.cheque { display: flex; flex-direction: column; align-items: stretch; gap: .4rem; }
 .cheque .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .badge.negative { color: var(--danger); }
-.tabs.books { grid-template-columns: repeat(3, 1fr); }
-@media (min-width: 640px) { .tabs.books { grid-template-columns: repeat(5, 1fr); } }
+.report-pick { display: block; margin-bottom: 1rem; }
+.report-pick .trigger { width: 100%; justify-content: space-between; font-weight: 700; }
 .book td, .book th { text-align: end; }
 .book td:first-child, .book th:first-child { text-align: start; white-space: normal; min-width: 8.5rem; }
 .book tr.strong td { font-weight: 700; }
 .book .minus, .ledger .minus { color: var(--danger); }
 .book button.cell { border: 0; background: none; padding: 0; min-height: 0; text-decoration: underline dotted; text-underline-offset: .25rem; }
 details.age > summary { cursor: pointer; padding: .5rem 0; }
+.party-search { width: 100%; margin-bottom: 1rem; }
+button.party { display: flex; justify-content: space-between; gap: .75rem; width: 100%; border: 0; background: none; padding: 0; text-align: start; font-weight: 400; }
+.ledger.moves { border-inline-start: 2px solid var(--border); padding-inline-start: .75rem; }
 .sum .total { font-weight: 700; font-size: 1.15rem; }
 .tabs.three { grid-template-columns: 1fr 1fr 1fr; }
 .terms { display: flex; flex-direction: column; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid var(--border); }

@@ -49,8 +49,8 @@ export class SyncService {
   async applyStock(storeId: string, body: StockBody): Promise<void> {
     await this.db.transaction(async (tx) => {
       const held = await noticeArrivals(tx, storeId, body);
-      for (const { quantity, ...item } of body.items) {
-        const row = { ...item, storeId, snapshotAt: body.snapshotAt, quantity: quantity === null ? null : amount(quantity),
+      for (const { quantity, cost, ...item } of body.items) {
+        const row = { ...item, storeId, cost: cost === null ? null : amount(cost), snapshotAt: body.snapshotAt, quantity: quantity === null ? null : amount(quantity),
           held: amount(held.get(`${item.productId}:${item.variationId}`) ?? 0) };
         await tx.insert(stock).values(row).onConflictDoUpdate({
           target: [stock.storeId, stock.productId, stock.variationId], set: row, setWhere: lt(stock.snapshotAt, body.snapshotAt),

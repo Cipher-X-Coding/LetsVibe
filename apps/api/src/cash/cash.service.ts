@@ -1,9 +1,10 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
-import { cheques, expenses, type GatewayTerms } from '../db/schema.js';
+import { cheques, deposits, expenses, workspaces, type GatewayTerms } from '../db/schema.js';
 import { matching, normalize } from '../reports/breakdown.service.js';
 import { dayNumber, findMonth, isoDay, monthLength, monthStart, nextMonth, previousMonth, toJalali } from '../reports/jalali.js';
+import { balanceSheet, parties, reconcile } from './statements.js';
 import { ProfitService } from '../reports/profit.service.js';
 import type { ReportStore } from '../reports/report.service.js';
 import { units } from '../search/search.service.js';
@@ -15,12 +16,12 @@ const LONGEST_SETTLEMENT = 400;
 const AHEAD = 3;
 
 export type Period = 'month' | 'last' | 'all';
-type Entry = typeof expenses.$inferSelect;
-type Cheque = typeof cheques.$inferSelect;
-type Worth = (amount: string | number, currency: string) => number;
+export type Entry = typeof expenses.$inferSelect;
+export type Cheque = typeof cheques.$inferSelect;
+export type Worth = (amount: string | number, currency: string) => number;
 
 /** Money that moved, or is to move, on a day; always a positive amount, `flow` says which way. */
-interface Move { day: number; amount: number; flow: Flow; title: string; category?: Category; id?: string }
+export interface Move { day: number; amount: number; flow: Flow; title: string; category?: Category; id?: string; gateway?: string }
 const round = (v: number) => Math.round(v * 100) / 100;
 const total = <T>(list: T[], of: (v: T) => number) => list.reduce((n, v) => n + of(v), 0);
 const sum = (list: Move[], ...flows: Flow[]) => round(total(list.filter((m) => flows.includes(m.flow)), (m) => m.amount));
@@ -105,7 +106,7 @@ export class CashService {
           if (day <= today) {
             found.received += part;
             const at = `${day}:${key}`;
-            const move = settled.get(at) ?? { day, amount: 0, flow: 'gateway' as const, title: `واریز ${found.name}` };
+            const move = settled.get(at) ?? { day, amount: 0, flow: 'gateway' as const, title: `واریز ${found.name}`, gateway: found.name };
             move.amount += part;
             settled.set(at, move);
           } else {
@@ -185,7 +186,7 @@ export class CashService {
       spent: {
         expenses: sum(moved, 'expense'),
         purchases: sum(moved, 'purchase', 'settlement'),
-        other: sum(moved, 'repayment', 'draw'),
+        other: sum(moved, 'asset', 'repayment', 'vat', 'draw'),
         added: sum(moved, 'capital', 'loan'),
       },
       pending: round(total([...gateways.values()], (g) => g.pending)),
@@ -198,7 +199,7 @@ export class CashService {
       cheques: written.map((c) => ({
         id: c.id, direction: c.direction, party: c.party, number: c.number, issued: c.issued, due: c.due, kind: c.kind,
         category: c.category as Category,
-        amount: round(worth(c.amount, c.currency)), cost: c.cost === null ? null : round(worth(c.cost, c.currency)),
+        amount: round(worth(c.amount, c.currency)), vat: round(worth(c.vat, c.currency)), cost: c.cost === null ? null : round(worth(c.cost, c.currency)),
         status: c.status, statusOn: c.statusOn, spentTo: c.spentTo, spentKind: c.spentKind,
       })),
       months,
@@ -213,7 +214,7 @@ export class CashService {
         .map((m) => ({ id: m.id!, date: isoDay(m.day), title: m.title, amount: round(m.amount) })),
       entries: entries.map((e) => ({
         id: e.id, title: e.title, kind: e.kind, category: e.category as Category, monthly: e.monthly, date: e.date, until: e.until,
-        party: e.party, due: e.due, paidOn: e.paidOn, amount: round(worth(e.amount, e.currency)),
+        party: e.party, due: e.due, paidOn: e.paidOn, amount: round(worth(e.amount, e.currency)), vat: round(worth(e.vat, e.currency)),
       })).reverse(),
       profit: await this.net(stores, entries, written, worth, start, today, period, unitOfAll, clock),
     };
@@ -221,7 +222,7 @@ export class CashService {
 
   /** The accountant's reports: profit and loss and cash flow by Jalali month, what is owed, and every movement of money. */
   async books(workspaceId: string, stores: ReportStore[], since: string, count: number, unitOfAll: 'IRT' | 'IRR', clock = new Date()) {
-    const { currency, today, start, entries, written, worth, moved, coming } = await this.gather(workspaceId, stores, since, unitOfAll, clock);
+    const { currency, today, start, gateways, entries, written, worth, moved, coming } = await this.gather(workspaceId, stores, since, unitOfAll, clock);
 
     // Newest first, and none from before counting began.
     const spans: { from: number; to: number }[] = [];
@@ -255,8 +256,29 @@ export class CashService {
       ].sort((a, b) => a.days - b.days),
     };
 
+    const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
+    const vat = await this.vat(stores, entries, written, worth, start, today, unitOfAll);
+    const inventory = await this.inventory(stores, unitOfAll);
+    const paidIn = await this.db.select().from(deposits).where(eq(deposits.workspaceId, workspaceId)).orderBy(deposits.date, deposits.createdAt);
+    const openings = workspace?.openings;
+
     let balance = 0;
     return {
+      vat,
+      inventory,
+      parties: parties(entries, written, worth, today),
+      balanceSheet: balanceSheet({
+        entries, written, worth, today, moved, vat: vat.owed, inventory: inventory.value,
+        cash: total(moved, signed), gateways: total([...gateways.values()], (g) => g.pending),
+        openings: {
+          assets: openings ? worth(openings.assets, openings.currency) : 0,
+          loans: openings ? worth(openings.loans, openings.currency) : 0,
+        },
+      }),
+      reconciliation: reconcile(
+        spans, moved, paidIn.map((d) => ({ id: d.id, gateway: d.gateway, date: d.date, amount: round(worth(d.amount, d.currency)) })),
+        [...gateways.values()].map((g) => g.name),
+      ),
       currency, since, today: isoDay(today),
       months: spans.map((s, i) => ({ from: isoDay(s.from), to: isoDay(s.to), statement: statements[i]!, flow: flows[i]! })),
       dues,
@@ -299,14 +321,14 @@ export class CashService {
       items.push({ date: isoDay(day), title, amount: round(amount), category: (Object.hasOwn(CATEGORIES, category) ? category : '') as Category });
     for (const e of entries) {
       if (e.kind !== 'expense') continue;
-      for (const day of occurrences(e, to)) if (day >= from) spend(day, e.title, worth(e.amount, e.currency), e.category);
+      for (const day of occurrences(e, to)) if (day >= from) spend(day, e.title, worth(e.amount, e.currency) - worth(e.vat, e.currency), e.category);
     }
     const outside = { sales: 0, cost: 0, unknown: 0 };
     for (const c of written) {
       if (c.status === 'bounced') continue;
       const amount = worth(c.amount, c.currency);
       if (c.direction === 'out') {
-        if (c.kind === 'expense' && within(c.due)) spend(dayNumber(c.due), `چک به ${c.party}`, amount, c.category);
+        if (c.kind === 'expense' && within(c.due)) spend(dayNumber(c.due), `چک به ${c.party}`, amount - worth(c.vat, c.currency), c.category);
         continue;
       }
       if (c.status === 'spent' && c.spentKind === 'expense' && within(c.statusOn!)) {
@@ -314,9 +336,9 @@ export class CashService {
       }
       // Borrowed or put-in money is not a sale.
       if (c.kind || !within(c.issued)) continue;
-      if (c.cost === null) outside.unknown += amount;
+      if (c.cost === null) outside.unknown += amount - worth(c.vat, c.currency);
       else {
-        outside.sales += amount;
+        outside.sales += amount - worth(c.vat, c.currency);
         outside.cost += worth(c.cost, c.currency);
       }
     }
@@ -331,6 +353,107 @@ export class CashService {
       /** Sales with no known cost; they are in neither the sales above nor the profit. */
       unknownSales: current.unknownSales,
       byCategory, items: items.sort((a, b) => a.date.localeCompare(b.date)),
+    };
+  }
+
+  /** Value added tax by Jalali season: what was taken on sales, less what was paid on buying. */
+  private async vat(stores: ReportStore[], entries: Entry[], written: Cheque[], worth: Worth, start: number, today: number, unitOfAll: 'IRT' | 'IRR') {
+    const seasonOf = (day: number) => {
+      const { year, month } = toJalali(day);
+      return findMonth(year, month - ((month - 1) % 3));
+    };
+    const seasons = new Map<number, { base: number; output: number; input: number }>();
+    for (let season = seasonOf(start); season <= today; season = nextMonth(nextMonth(nextMonth(season)))) {
+      seasons.set(season, { base: 0, output: 0, input: 0 });
+    }
+    const at = (day: number) => (day >= start && day <= today ? seasons.get(seasonOf(day)) : undefined);
+    for (const store of stores) {
+      const { rate } = units(store, stores.length > 1 ? unitOfAll : undefined);
+      const tz = zoneOf(store);
+      const sales = sql.join(store.saleStatuses.filter((s) => s !== 'refunded').map((s) => sql`${s}`), sql`, `);
+      const { rows } = await this.db.execute<{ day: string; base: string; tax: string }>(sql`
+        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz}, 'YYYY-MM-DD') as day,
+          sum(greatest(0, o.total - o.total_tax - coalesce(r.total - r.tax, 0)) * ${rate}) as base,
+          sum(greatest(0, o.total_tax - coalesce(r.tax, 0)) * ${rate}) as tax
+        from orders o
+        left join (select order_id, sum(total) as total, sum(tax) as tax from refunds where store_id = ${store.id} group by order_id) r
+          on r.order_id = o.order_id
+        where o.store_id = ${store.id} and not o.deleted and o.status in (${sales})
+          and coalesce(o.paid_at, o.created_at) >= ${isoDay(start - 1)}
+        group by 1`);
+      for (const row of rows) {
+        const season = at(dayNumber(row.day));
+        if (season) {
+          season.base += Number(row.base);
+          season.output += Number(row.tax);
+        }
+      }
+    }
+    let paid = 0;
+    const bought = (day: number, tax: number) => { const season = at(day); if (season) season.input += tax; };
+    for (const e of entries) {
+      const days = occurrences(e, today).filter((day) => day >= start);
+      if (e.kind === 'vat') paid += worth(e.amount, e.currency) * days.length;
+      else for (const day of days) bought(day, worth(e.vat, e.currency));
+    }
+    for (const c of written) {
+      if (c.status === 'bounced') continue;
+      if (c.kind === 'vat' && c.status === 'cleared' && dayNumber(c.statusOn!) >= start) paid += worth(c.amount, c.currency);
+      if (c.direction === 'out') bought(dayNumber(c.kind === 'expense' ? c.due : c.issued), worth(c.vat, c.currency));
+      else if (!c.kind) {
+        const season = at(dayNumber(c.issued));
+        if (season) {
+          season.base += worth(c.amount, c.currency) - worth(c.vat, c.currency);
+          season.output += worth(c.vat, c.currency);
+        }
+      }
+    }
+    const list = [...seasons].reverse().map(([season, f]) => {
+      const { year, month } = toJalali(season);
+      return { year, season: (month + 2) / 3, base: round(f.base), output: round(f.output), input: round(f.input), net: round(f.output - f.input) };
+    });
+    return { seasons: list, paid: round(paid), owed: round(total(list, (s) => s.net) - paid) };
+  }
+
+  /**
+   * The stock on the shelves at what it cost: the cost the site gives, or else the one the piece was last sold
+   * with. Pieces with neither are counted apart, never valued at nothing.
+   */
+  private async inventory(stores: ReportStore[], unitOfAll: 'IRT' | 'IRR') {
+    const rows: { product: string; quantity: number; value: number; estimated: boolean }[] = [];
+    let unknownPieces = 0;
+    let uncounted = 0;
+    for (const store of stores) {
+      // Costs are in the shop's own money.
+      const { shown } = units(store, stores.length > 1 ? unitOfAll : undefined);
+      const rial: Record<string, number> = { IRT: 10, IRR: 1 };
+      const rate = shown === store.currency ? 1 : (rial[store.currency] ?? 0) / (rial[shown] ?? 1);
+      const found = await this.db.execute<{ product: string; variation: string; name: string; quantity: string | null; cost: string | null; sold: string | null }>(sql`
+        with last as (
+          select distinct on (i.product_id, i.variation_id) i.product_id, i.variation_id, i.unit_cost
+          from order_items i join orders o on o.store_id = i.store_id and o.order_id = i.order_id
+          where i.store_id = ${store.id} and not o.deleted and i.unit_cost is not null
+          order by i.product_id, i.variation_id, o.created_at desc)
+        select s.product_id as product, s.variation_id as variation, concat_ws(' - ', s.product_name, nullif(s.name, '')) as name,
+          s.quantity, s.cost,
+          coalesce(l.unit_cost, case when s.variation_id = 0 then (select avg(unit_cost) from last where product_id = s.product_id) end) as sold
+        from stock s left join last l on l.product_id = s.product_id and l.variation_id = s.variation_id
+        where s.store_id = ${store.id} and s.status <> 'outofstock'`);
+      for (const r of found.rows) {
+        if (r.quantity === null) { uncounted += 1; continue; }
+        const quantity = Number(r.quantity);
+        if (quantity <= 0) continue;
+        const cost = r.cost ?? r.sold;
+        if (cost === null) unknownPieces += quantity;
+        else rows.push({ product: r.name, quantity, value: Number(cost) * quantity * rate, estimated: r.cost === null });
+      }
+    }
+    rows.sort((a, b) => b.value - a.value);
+    return {
+      value: round(total(rows, (r) => r.value)), pieces: round(total(rows, (r) => r.quantity)),
+      estimatedValue: round(total(rows.filter((r) => r.estimated), (r) => r.value)),
+      unknownPieces: round(unknownPieces), uncounted,
+      rows: rows.map((r) => ({ ...r, value: round(r.value) })),
     };
   }
 

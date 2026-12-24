@@ -6,10 +6,15 @@ import { api, currencyName, type Books, type BooksReport, type Due, type Workspa
 import { jalaliText } from '../DatePicker';
 import { canExport, download, PrintButton } from '../Export';
 import { amountIn, useLive } from '../Filters';
-import { Glide, Help, Select, Status } from '../ui';
+import { Help, Select, Status } from '../ui';
+import { Balance, Parties, Reconcile, StockValue, Vat } from './Books';
 
 const SPANS = [[3, '۳ ماه اخیر'], [6, '۶ ماه اخیر'], [12, '۱۲ ماه اخیر']] as const;
-const TABS = [['pnl', 'سود و زیان'], ['flow', 'گردش نقد'], ['dues', 'طلب و بدهی'], ['spend', 'هزینه‌ها'], ['ledger', 'دفتر']] as const;
+const TABS = [
+  ['pnl', 'سود و زیان'], ['balance', 'ترازنامه'], ['flow', 'گردش وجوه نقد'], ['dues', 'طلب و بدهی به تفکیک سررسید'],
+  ['parties', 'طرف‌حساب‌ها'], ['vat', 'مالیات بر ارزش افزوده'], ['spend', 'هزینه‌ها'], ['stock', 'ارزش موجودی انبار'],
+  ['recon', 'تطبیق واریز درگاه‌ها'], ['ledger', 'دفتر تراکنش‌ها'],
+] as const;
 type Tab = (typeof TABS)[number][0];
 const PAGE = 100;
 
@@ -55,7 +60,7 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
   const [span, setSpan] = useState<number>(3);
   const [tab, setTab] = useState<Tab>('pnl');
   const load = useCallback(() => api<Books>(`${path}?months=${span}`), [path, span]);
-  const { data, error } = useLive(load);
+  const { data, error, reload } = useLive(load);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   // What is opened below a statement: one category of one month.
@@ -145,6 +150,12 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
         </div>
       );
     }
+    const cashPath = `workspaces/${workspace.id}/cash`;
+    if (tab === 'balance') return <Balance d={d} amount={amount} money={money} path={cashPath} done={reload} />;
+    if (tab === 'parties') return <Parties d={d} amount={amount} money={money} />;
+    if (tab === 'vat') return <Vat d={d} amount={amount} money={money} />;
+    if (tab === 'stock') return <StockValue d={d} amount={amount} money={money} />;
+    if (tab === 'recon') return <Reconcile d={d} amount={amount} money={money} path={cashPath} done={reload} />;
     if (tab === 'dues') {
       return (
         <>
@@ -188,7 +199,7 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
           <p>گزارش مدیریتی است، نه دفتر قانونی. از تاریخ شروعِ «موجودی نقدی» حساب می‌شود و ماه‌ها شمسی‌اند.</p>
           <p><b>سود و زیان:</b> هر درآمد و هزینه در ماهِ خودش، حتی اگر پولش هنوز جابه‌جا نشده باشد. خرید کالا وقتی فروخته شود به‌شکل «بهای کالا» می‌آید. وام، سرمایه و برداشت شخصی در آن نیست.</p>
           <p><b>گردش نقد:</b> فقط پولی که واقعاً جابه‌جا شده است.</p>
-          <p>مبلغ‌ها بدون تفکیک مالیات بر ارزش افزوده‌اند: فروش و سود بدون مالیات، و گردش نقد با آن.</p>
+          <p>سود و زیان بدون مالیات بر ارزش افزوده است و گردش نقد با آن.</p>
         </Help>
       </div>
       <p className="print-only">{TABS.find(([k]) => k === tab)![1]}</p>
@@ -215,9 +226,7 @@ export function AccountingPage({ workspace }: { workspace: Workspace }) {
               {' '}<PrintButton label="چاپ" />
             </span>
           </div>
-          <Glide className="tabs books">
-            {TABS.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setOpened(undefined); }}>{label}</button>)}
-          </Glide>
+          <Select label="گزارش" prefix="گزارش: " className="report-pick" value={tab} options={TABS} onChange={(key) => { setTab(key); setOpened(undefined); }} />
           {body(data)}
         </>
       )}

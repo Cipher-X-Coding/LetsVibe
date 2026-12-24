@@ -110,6 +110,8 @@ final class Ravand_Stock
             // Null when the shop does not count this one; only in or out of stock is known then.
             'quantity' => true === $product->get_manage_stock() ? (float) $product->get_stock_quantity() : null,
             'status' => $product->get_stock_status(),
+            // What one piece cost, for the value of the stock.
+            'cost' => Ravand_Serializer::cost_of($product),
             // A variation without its own picture answers with its product's.
             'image' => (string) wp_get_attachment_image_url($product->get_image_id(), 'thumbnail'),
         );
