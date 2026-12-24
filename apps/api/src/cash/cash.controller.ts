@@ -1,42 +1,64 @@
 import {
-  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put, Query, UseGuards,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put, Query, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
 import { cheques, expenses, stores, workspaces } from '../db/schema.js';
+import { toXlsx } from '../reports/files.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
+import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from './categories.js';
+import { booksTables } from './books.js';
 import { CashService } from './cash.service.js';
 
 const day = z.iso.date('تاریخ معتبر نیست').refine((d) => d >= '2000-01-01' && d <= '2100-01-01', 'تاریخ معتبر نیست');
+const amount = z.number('مبلغ را بنویسید').positive('مبلغ را بنویسید').max(1e15);
+const category = z.enum(Object.keys(CATEGORIES) as [Category, ...Category[]]).default('');
+const party = z.string().trim().max(80, 'نام حداکثر ۸۰ حرف است');
 const entry = z.object({
-  title: z.string().trim().min(1, 'برای هزینه نام بنویسید').max(80, 'نام حداکثر ۸۰ حرف است'),
-  amount: z.number('مبلغ را بنویسید').positive('مبلغ را بنویسید').max(1e15),
-  kind: z.enum(['expense', 'purchase']),
+  title: z.string().trim().min(1, 'بنویسید بابت چیست').max(80, 'نام حداکثر ۸۰ حرف است'),
+  amount,
+  kind: z.enum(Object.keys(ENTRY_KINDS) as [EntryKind, ...EntryKind[]]),
+  category,
   monthly: z.boolean(),
   date: day,
-});
-
+  /** Given for one bought on account. */
+  due: day.nullable().default(null),
+  party: party.default(''),
+}).refine((e) => !e.due || e.kind === 'expense' || e.kind === 'purchase', 'نسیه فقط برای خرید و هزینه است')
+  .refine((e) => !e.due || !e.monthly, 'نسیه ماهانه نمی‌شود')
+  .refine((e) => !e.due || e.party, 'بنویسید به چه کسی بدهکارید');
+const change = z.object({ until: day.optional(), category: category.removeDefault().optional() });
+const payment = z.object({
+  method: z.enum(['cash', 'cheque', 'endorsed']),
+  /** Less than the whole leaves the rest owed. */
+  amount: amount.optional(),
+  due: day.optional(),
+}).refine((p) => p.method !== 'cheque' || p.due, 'سررسید چک را انتخاب کنید');
 const cheque = z.object({
   direction: z.enum(['in', 'out']),
-  amount: z.number('مبلغ را بنویسید').positive('مبلغ را بنویسید').max(1e15),
-  party: z.string().trim().min(1, 'طرف حساب را بنویسید').max(80, 'نام حداکثر ۸۰ حرف است'),
+  amount,
+  party: party.min(1, 'طرف حساب را بنویسید'),
   number: z.string().trim().max(30, 'شمارهٔ چک حداکثر ۳۰ نویسه است').default(''),
   issued: day,
   due: day,
-  kind: z.enum(['expense', 'purchase']).optional(),
+  kind: z.enum([...Object.keys(CHEQUE_KINDS) as [ChequeKind, ...ChequeKind[]], ...INCOMING as ['capital', 'loan']]).nullable().default(null),
+  category,
   cost: z.number().min(0).max(1e15).nullable().default(null),
-}).refine((c) => c.direction === 'in' || c.kind, 'بابت چک را انتخاب کنید');
+}).refine((c) => (c.direction === 'in' ? !c.kind || INCOMING.includes(c.kind) : c.kind && !INCOMING.includes(c.kind)), 'بابت چک را انتخاب کنید');
 const state = z.discriminatedUnion('status', [
   z.object({ status: z.enum(['pending', 'cleared', 'bounced']) }),
   z.object({
     status: z.literal('spent'),
-    spentTo: z.string().trim().min(1, 'بنویسید چک را به چه کسی دادید').max(80, 'نام حداکثر ۸۰ حرف است'),
-    spentKind: z.enum(['expense', 'purchase']),
+    spentTo: party.min(1, 'بنویسید چک را به چه کسی دادید'),
+    spentKind: z.enum(['expense', 'purchase', 'settlement', 'repayment', 'draw']),
+    category,
   }),
 ]);
+
+const span = z.object({ months: z.coerce.number().int().min(1).max(24).default(6) });
 
 /** The whole business's money, so for those who see profit, amounts and every store. */
 @UseGuards(AuthGuard)
@@ -69,18 +91,83 @@ export class CashController {
     const { workspace, list } = await this.scope(wid, user);
     const input = parse(entry, body);
     await this.db.insert(expenses).values({
-      ...input, amount: String(input.amount), workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit),
+      ...input, category: input.kind === 'expense' ? input.category : '', party: input.due ? input.party : '', amount: String(input.amount), workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit),
     });
     return { ok: true };
   }
 
-  /** Ends a monthly payment: what was already paid stays. */
+  /** Ends a monthly payment, keeping what was already paid, or files an expense under another category. */
   @Patch('entries/:id')
-  async end(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User, @Body() body: unknown) {
+  async change(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User, @Body() body: unknown) {
     const { workspace } = await this.scope(wid, user);
-    const { until } = parse(z.object({ until: day }), body);
-    await this.db.update(expenses).set({ until }).where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id))));
+    const input = parse(change, body);
+    if (input.until === undefined && input.category === undefined) throw new BadRequestException('چیزی برای تغییر نیست');
+    await this.db.update(expenses).set(input).where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id))));
     return { ok: true };
+  }
+
+  /** Pays off something bought on account. */
+  @Post('entries/:id/pay') @HttpCode(200)
+  async pay(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User, @Body() body: unknown) {
+    const { workspace, list } = await this.scope(wid, user);
+    const input = parse(payment, body);
+    const today = this.today(list);
+    await this.db.transaction(async (tx) => {
+      const [found] = await tx.select().from(expenses)
+        .where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id)))).for('update');
+      if (!found) throw new NotFoundException('پیدا نشد');
+      if (!found.due || found.paidOn) throw new BadRequestException('این مورد بدهی باز نیست');
+      const owed = Number(found.amount);
+      // The amount is told in the unit shown, which may not be the one it was written in.
+      const unit = this.cash.unit(list, workspace.displayUnit);
+      const rate = found.currency === unit ? 1 : found.currency === 'IRR' ? 10 : 0.1;
+      const paid = input.amount === undefined ? owed : input.amount * rate;
+      if (paid > owed + 0.001) throw new BadRequestException('مبلغ از بدهی بیشتر است');
+      const { id: _, createdAt: __, ...copy } = found;
+      // A part payment is split off, so each part keeps its own day of payment.
+      if (paid < owed - 0.001) {
+        await tx.update(expenses).set({ amount: String(owed - paid) }).where(eq(expenses.id, found.id));
+        await tx.insert(expenses).values({ ...copy, amount: String(paid), paidOn: today, paidBy: input.method });
+      } else await tx.update(expenses).set({ paidOn: today, paidBy: input.method }).where(eq(expenses.id, found.id));
+      if (input.method === 'cheque') {
+        await tx.insert(cheques).values({
+          workspaceId: workspace.id, direction: 'out', kind: 'settlement', party: found.party, amount: String(paid),
+          currency: found.currency, issued: today, due: input.due!,
+        });
+      }
+    });
+    return { ok: true };
+  }
+
+  /** Says a payment on account was not made after all; a cheque written for it is removed by hand. */
+  @Post('entries/:id/unpay') @HttpCode(200)
+  async unpay(@Param('wid') wid: string, @Param('id') id: string, @CurrentUser() user: User) {
+    const { workspace } = await this.scope(wid, user);
+    await this.db.update(expenses).set({ paidOn: null, paidBy: null })
+      .where(and(eq(expenses.workspaceId, workspace.id), eq(expenses.id, parse(uuid, id))));
+    return { ok: true };
+  }
+
+  @Get('books')
+  async books(@Param('wid') wid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { workspace, list } = await this.scope(wid, user);
+    const { months } = parse(span, query);
+    if (!workspace.cashSince || !list.length) return { since: null, currency: this.cash.unit(list, workspace.displayUnit) };
+    return this.cash.books(workspace.id, list, workspace.cashSince, months, workspace.displayUnit);
+  }
+
+  /** Every report in one workbook, for the accountant. */
+  @Get('books/export')
+  async export(@Param('wid') wid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { workspace, list, viewer } = await this.scope(wid, user);
+    if (!viewer.sections.includes('export')) throw new ForbiddenException('اجازهٔ خروجی گرفتن ندارید');
+    const { months } = parse(span, query);
+    if (!workspace.cashSince || !list.length) throw new BadRequestException('اول تاریخ شروع را در «موجودی نقدی» تعیین کنید');
+    const books = await this.cash.books(workspace.id, list, workspace.cashSince, months, workspace.displayUnit);
+    return new StreamableFile(await toXlsx(booksTables(books)), {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="ravand-accounting-${books.today}.xlsx"`,
+    });
   }
 
   @Delete('entries/:id')
@@ -95,9 +182,10 @@ export class CashController {
     const { workspace, list } = await this.scope(wid, user);
     const input = parse(cheque, body);
     const taken = input.direction === 'in';
+    const expense = input.kind === 'expense';
     await this.db.insert(cheques).values({
-      ...input, workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit), amount: String(input.amount),
-      kind: taken ? null : input.kind, cost: taken && input.cost !== null ? String(input.cost) : null,
+      ...input, category: expense ? input.category : '', workspaceId: workspace.id, currency: this.cash.unit(list, workspace.displayUnit), amount: String(input.amount),
+      cost: taken && !input.kind && input.cost !== null ? String(input.cost) : null,
     });
     return { ok: true };
   }
@@ -111,12 +199,12 @@ export class CashController {
     const [found] = await this.db.select().from(cheques).where(own);
     if (!found) throw new NotFoundException('پیدا نشد');
     if (input.status === 'spent' && found.direction !== 'in') throw new BadRequestException('فقط چک دریافتی را می‌شود خرج کرد');
-    const zone = list[0]?.timezone.includes('/') ? list[0].timezone : 'Asia/Tehran';
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: zone });
+    const today = this.today(list);
     // One marked late cleared on its due date; one that was waiting when counting began cleared since then.
     const on = input.status === 'cleared' && found.due < today
       ? (workspace.cashSince && found.due < workspace.cashSince ? workspace.cashSince : found.due) : today;
     await this.db.update(cheques).set({
+      ...(input.status === 'spent' && input.spentKind === 'expense' ? { category: input.category } : {}),
       status: input.status, statusOn: input.status === 'pending' ? null : on,
       spentTo: input.status === 'spent' ? input.spentTo : null, spentKind: input.status === 'spent' ? input.spentKind : null,
     }).where(own);
@@ -130,6 +218,11 @@ export class CashController {
     return { ok: true };
   }
 
+  private today(list: (typeof stores.$inferSelect)[]) {
+    const zone = list[0]?.timezone.includes('/') ? list[0].timezone : 'Asia/Tehran';
+    return new Date().toLocaleDateString('en-CA', { timeZone: zone });
+  }
+
   private async scope(wid: string, user: User) {
     const workspaceId = parse(uuid, wid);
     const viewer = await this.access.rights(workspaceId, user.id);
@@ -139,6 +232,6 @@ export class CashController {
     const every = await this.db.select().from(stores).where(eq(stores.workspaceId, workspaceId)).orderBy(stores.createdAt);
     const visible = await this.access.visibleStores(workspaceId, user.id);
     if (visible.length < every.length) throw new ForbiddenException('این بخش برای کسی است که همهٔ فروشگاه‌ها را می‌بیند');
-    return { workspace, list: every };
+    return { workspace, list: every, viewer };
   }
 }

@@ -149,6 +149,14 @@ progress { width: 100%; accent-color: var(--primary); }
 .ledger li.cheque { display: flex; flex-direction: column; align-items: stretch; gap: .4rem; }
 .cheque .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .badge.negative { color: var(--danger); }
+.tabs.books { grid-template-columns: repeat(3, 1fr); }
+@media (min-width: 640px) { .tabs.books { grid-template-columns: repeat(5, 1fr); } }
+.book td, .book th { text-align: end; }
+.book td:first-child, .book th:first-child { text-align: start; white-space: normal; min-width: 8.5rem; }
+.book tr.strong td { font-weight: 700; }
+.book .minus, .ledger .minus { color: var(--danger); }
+.book button.cell { border: 0; background: none; padding: 0; min-height: 0; text-decoration: underline dotted; text-underline-offset: .25rem; }
+details.age > summary { cursor: pointer; padding: .5rem 0; }
 .sum .total { font-weight: 700; font-size: 1.15rem; }
 .tabs.three { grid-template-columns: 1fr 1fr 1fr; }
 .terms { display: flex; flex-direction: column; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid var(--border); }

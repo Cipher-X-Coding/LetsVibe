@@ -12,6 +12,7 @@ import { FollowupsPage } from './pages/Followups';
 import { StockPage } from './pages/Stock';
 import { DiscountPage } from './pages/Discount';
 import { CustomersPage } from './pages/Customers';
+import { AccountingPage } from './pages/Accounting';
 import { CashPage } from './pages/Cash';
 import { ProfitPage } from './pages/Profit';
 import { Dashboard } from './pages/Dashboard';
@@ -80,6 +81,7 @@ function App() {
     profit && ['/profit', 'سود', 'profit'],
     can('breakdown') && ['/customers', 'مشتریان', 'customers'],
     profit && ['/cash', 'موجودی نقدی', 'cash'],
+    profit && ['/accounting', 'حسابداری', 'accounting'],
     can('time') && ['/time', 'تحلیل زمانی', 'time'],
   ]);
   const work = items([
@@ -97,7 +99,7 @@ function App() {
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
     '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل',
-    '/profit': 'قیمت خرید حاشیه کارمزد', '/cash': 'کارت حساب پول تسویه درگاه هزینه خرید سود خالص چک سررسید', '/customers': 'مشتری بازگشت وفاداری مرجوعی پردردسر وقت خرید', '/discount': 'تخفیف کمپین قیمت سود حراج', '/stock': 'انبار تمام ناموجود اتمام سرعت فروش محموله ورود راکد پیشنهاد خرید سفارش', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده سبد معطل ارسال نتیجه پیگیری', '/time': 'ساعت روز هفته مناسبت',
+    '/profit': 'قیمت خرید حاشیه کارمزد', '/accounting': 'گزارش سود و زیان گردش نقد طلب بدهی دفتر تراکنش اکسل حسابدار', '/cash': 'کارت حساب پول تسویه درگاه هزینه خرید سود خالص چک سررسید', '/customers': 'مشتری بازگشت وفاداری مرجوعی پردردسر وقت خرید', '/discount': 'تخفیف کمپین قیمت سود حراج', '/stock': 'انبار تمام ناموجود اتمام سرعت فروش محموله ورود راکد پیشنهاد خرید سفارش', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده سبد معطل ارسال نتیجه پیگیری', '/time': 'ساعت روز هفته مناسبت',
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
     '/server': 'پشتیبان بکاپ سرور', '/account': 'رمز موبایل ورود',
   };
@@ -186,6 +188,7 @@ function App() {
           {profit && <Route path="/discount" element={<DiscountPage workspace={workspace} />} />}
           {profit && <Route path="/profit" element={<ProfitPage workspace={workspace} />} />}
           {profit && <Route path="/cash" element={<CashPage workspace={workspace} />} />}
+          {profit && <Route path="/accounting" element={<AccountingPage workspace={workspace} />} />}
           {can('time') && <Route path="/time" element={<TimePage workspace={workspace} />} />}
           <Route path="/stores" element={<Stores workspace={workspace} />} />
           {workspace.role === 'owner' && <Route path="/stores/:sid" element={<StorePageSettings workspace={workspace} />} />}

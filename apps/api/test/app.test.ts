@@ -196,6 +196,23 @@ describe('invites and access', () => {
     const after = (await member.c('GET', `${path}/cash`)).body;
     assert.deepEqual([after.cash, after.cheques[0].statusOn], [900, '2026-04-01']);
     assert.equal((await member.c('DELETE', `${path}/cash/cheques/${held.id}`)).status, 200);
+    const bought = { title: 'پارچه', amount: 300, kind: 'purchase', monthly: false, date: '2026-03-01', due: '2026-05-01', party: 'احمدی' };
+    assert.equal((await member.c('POST', `${path}/cash/entries`, { ...bought, party: '' })).status, 400);
+    assert.equal((await member.c('POST', `${path}/cash/entries`, bought)).status, 200);
+    const [owedRow] = (await member.c('GET', `${path}/cash`)).body.entries;
+    // Part by cheque leaves the rest owed and moves no cash yet.
+    assert.equal((await member.c('POST', `${path}/cash/entries/${owedRow.id}/pay`, { method: 'cheque', amount: 100, due: '2027-01-01' })).status, 200);
+    assert.equal((await member.c('POST', `${path}/cash/entries/${owedRow.id}/pay`, { method: 'cash', amount: 999 })).status, 400);
+    const split = (await member.c('GET', `${path}/cash`)).body;
+    assert.deepEqual(split.entries.map((x: any) => [x.amount, !!x.paidOn]).sort(), [[100, true], [200, false]]);
+    assert.deepEqual([split.cash, split.cheques[0].kind, split.cheques[0].amount], [0, 'settlement', 100]);
+    assert.equal((await member.c('POST', `${path}/cash/entries/${owedRow.id}/pay`, { method: 'cash' })).status, 200);
+    assert.equal((await member.c('GET', `${path}/cash`)).body.cash, -200);
+    const books = await member.c('GET', `${path}/cash/books?months=3`);
+    assert.equal(books.status, 200);
+    assert.equal(books.body.months.length, 3);
+    // Downloading needs the export section as well.
+    assert.equal((await member.c('GET', `${path}/cash/books/export`)).status, 403);
     assert.equal((await owner.c('PATCH', `${path}/stores/${a!.id}/settings`,
       { saleStatuses: ['completed'], displayUnit: null, gatewayFees: [{ gateway: 'قسطی', percent: 7, stages: [{ share: 60, months: 1, day: 10 }] }] })).status, 400);
     assert.equal((await owner.c('DELETE', `${path}/members/${member.userId}`)).status, 200);

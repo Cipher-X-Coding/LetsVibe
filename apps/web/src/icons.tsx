@@ -13,6 +13,7 @@ const PATHS = {
   compare: 'M7 7h13l-3-3M17 17H4l3 3',
   download: 'M12 4v11m0 0 4-4m-4 4-4-4M5 20h14',
   chevron: 'm6 9 6 6 6-6',
+  accounting: 'M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM8.5 8h7M8.5 12h7M8.5 16h4',
   cash: 'M3 7a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 10h18M7 15h4',
   profit: 'M4 19h16M5 15l4-5 4 3 6-7m0 0h-4m4 0v4',
   customers: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 20a7 7 0 0 1 14 0',
