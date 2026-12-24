@@ -33,7 +33,7 @@ export function InstallButton() {
   }
   return (
     <>
-      <button type="button" className="ghost install" onClick={() => void install()}><Icon name="download" />نصب برنامه</button>
+      <button type="button" className="ghost install" title="نصب برنامه" onClick={() => void install()}><Icon name="download" /><span>نصب برنامه</span></button>
       {how === 'manual' && (
         <dialog ref={help} className="card">
           <p><b>نصب روند روی آیفون و آیپد</b></p>
