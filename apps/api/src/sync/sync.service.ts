@@ -110,7 +110,7 @@ export class SyncService {
     const empty = {
       snapshotAt, deleted: true, number: '', status: 'deleted', currency: '',
       total: '0', totalTax: '0', shippingTotal: '0', shippingTax: '0', discountTotal: '0', feeTotal: '0',
-      paymentMethod: '', shippingMethod: '', province: '', city: '', customerKey: '', customer: null,
+      paymentMethod: '', shippingMethod: '', province: '', city: '', customerKey: '', customer: null, source: null,
       coupons: [], createdAt: new Date(0), paidAt: null,
     };
     const written = await tx.insert(orders)

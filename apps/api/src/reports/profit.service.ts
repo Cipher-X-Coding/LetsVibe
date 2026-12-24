@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { dayNumber, isoDay } from './jalali.js';
+import type { OrderSource } from './channels.js';
 import { gatewayFees, gatewayGroups, matching, normalize } from './breakdown.service.js';
 import type { Range } from './periods.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
@@ -57,6 +58,8 @@ export class ProfitService {
       /** Of every group, whichever one is picked. */
       const groups = new Map<string, Totals>();
       const days = new Map<string, Day>();
+      /** By the way the buyer came, as it is written. */
+      const sources = new Map<string, Sum>();
       const onDay = (day: string) => days.get(day) ?? days.set(day, { profit: 0, costedSales: 0, cost: 0 }).get(day)!;
       const inGroup = (key: string) => groups.get(key) ?? groups.set(key, { total: empty(), bare: 0 }).get(key)!;
       for (const s of scope.stores) {
@@ -79,7 +82,7 @@ export class ProfitService {
           // Refunded lines name a product and variation, not an order line, so both sides are summed to that first.
           this.db.execute<Record<string, string>>(sql`
             with lines as (
-              select o.order_id, o.status, max(${day}) as day, max(o.payment_method) as method, ${rial} as factor, i.product_id, i.variation_id, max(i.name) as name,
+              select o.order_id, o.status, max(${day}) as day, max(o.payment_method) as method, max(o.source::text) as source, ${rial} as factor, i.product_id, i.variation_id, max(i.name) as name,
                 max(coalesce(nullif(i.product_name, ''), i.name)) as product,
                 sum(i.quantity) as quantity, sum(i.total * ${rial}) as sales,
                 coalesce(sum(i.quantity) filter (where i.unit_cost is not null), 0) as costed_quantity,
@@ -109,12 +112,12 @@ export class ProfitService {
               select k.*, coalesce(h.amount * k.costed_sales * k.money
                 / nullif(sum(k.sales * k.money) over (partition by k.order_id), 0), 0) as costed_held
               from kept k join held h on h.order_id = k.order_id)
-            select sum(costed_held) as "costedHeld", day, method, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
+            select sum(costed_held) as "costedHeld", day, method, source, product_id as id, variation_id as variation, max(name) as name, max(product) as product,
               sum(quantity * pieces) as quantity, sum(sales * money) as sales,
               sum(costed_sales * money) as "costedSales", sum(cost * pieces) as cost,
               sum((quantity - costed_quantity) * pieces) as "unknownQuantity",
               sum(estimated_sales * money) as "estimatedSales", sum(zero_quantity * pieces) as "zeroQuantity"
-            from shared group by day, method, product_id, variation_id, case when product_id = 0 then name end
+            from shared group by day, method, source, product_id, variation_id, case when product_id = 0 then name end
             order by max(order_id)`),
           // Money given back without naming a product comes off the whole profit.
           this.db.execute<{ method: string; day: string; amount: string }>(sql`
@@ -148,6 +151,8 @@ export class ProfitService {
           addTo(inGroup(paid).total, sum);
           if (chosen !== null && chosen !== paid) continue;
           addTo(total, sum);
+          const from = r.source ?? '';
+          addTo(sources.get(from) ?? sources.set(from, empty()).get(from)!, sum);
           const that = onDay(r.day!);
           that.profit += sum.costedSales - sum.cost - sum.fee;
           that.costedSales += sum.costedSales;
@@ -167,7 +172,7 @@ export class ProfitService {
           }
         }
       }
-      return { total, products, bare, groups, gateways, feeAll, days };
+      return { total, products, bare, groups, gateways, feeAll, days, sources };
     };
     const [current, before] = [await collect('range'), await collect('earlier')];
 
@@ -188,6 +193,11 @@ export class ProfitService {
         zeroQuantity: Math.round(s.zeroQuantity * 100) / 100,
       };
     };
+
+    const bySource = (found: Map<string, Sum>) => [...found].map(([source, s]) => ({
+      source: source ? JSON.parse(source) as OrderSource : null,
+      sales: money(s.sales), costedSales: money(s.costedSales), profit: money(s.costedSales - s.cost - s.fee),
+    }));
 
     // Gateways in no group get their own row, only when something was sold through them.
     if (names.size && (current.groups.has('') || chosen === '')) names.set('', 'بدون دسته');
@@ -241,6 +251,7 @@ export class ProfitService {
       groups,
       gateways,
       products,
+      sources: { current: bySource(current.sources), previous: bySource(before.sources) },
     };
   }
 }

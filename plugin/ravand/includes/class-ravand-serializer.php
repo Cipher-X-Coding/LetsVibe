@@ -41,6 +41,7 @@ final class Ravand_Serializer
             'province' => self::text($province),
             'city' => self::text($order->{"get_{$type}_city"}()),
             'customerKey' => $identity ? hash_hmac('sha256', $identity, wp_salt('auth')) : '',
+            'source' => self::source($order),
             'customer' => $pii ? array(
                 'name' => self::text(trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()), 300),
                 'mobile' => self::text($order->get_billing_phone(), 60),
@@ -59,6 +60,19 @@ final class Ravand_Serializer
                 array_values($order->get_items())
             ),
             'refunds' => array_map(array(self::class, 'refund'), $order->get_refunds()),
+        );
+    }
+
+    /** Which way the buyer came, as WooCommerce's order attribution recorded it; null when it recorded nothing. */
+    private static function source(WC_Order $order): ?array
+    {
+        $read = fn(string $key, int $limit) => self::text((string) $order->get_meta('_wc_order_attribution_' . $key), $limit);
+        $type = $read('source_type', 20);
+        return '' === $type ? null : array(
+            'type' => $type,
+            'name' => $read('utm_source', 200),
+            'medium' => $read('utm_medium', 100),
+            'campaign' => $read('utm_campaign', 200),
         );
     }
 

@@ -1,17 +1,20 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from '../../../api/src/cash/categories';
+import { AD_CHANNELS, type AdChannel } from '../../../api/src/reports/channels';
 import { BankCard } from '../BankCard';
 import { stamp } from '../celebrate';
 import { api, currencyName, type Cash, type CashReport, type Cheque, type Workspace } from '../api';
 import { ChannelField, ChannelPick, channelQuery, type Channels } from '../channels';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { amountIn, Figure, number, useLive } from '../Filters';
+import { ENTERED } from '../quick';
 import { removeLater, toast, useRemoved } from '../toast';
 import { Field, Form, Glide, Help, Select, Sheet, Status } from '../ui';
 
 /** A colour for each gateway group's card, so they are told apart at a glance. */
 const HUES = [188, 330, 152, 24, 268];
+const AD_OPTIONS = [['', 'کانال نامشخص'], ...Object.entries(AD_CHANNELS)] as ['' | AdChannel, string][];
 const PERIODS = [['month', 'این ماه'], ['last', 'ماه قبل'], ['all', 'از ابتدا']] as const;
 const KINDS = Object.entries(ENTRY_KINDS) as [EntryKind, string][];
 const CHEQUE_OPTIONS = Object.entries(CHEQUE_KINDS) as [ChequeKind, string][];
@@ -27,12 +30,13 @@ const monthName = (iso: string) => jalaliText(iso).split(' ').slice(1).join(' ')
 
 interface Adding { path: string; money: string; channels: Channels; picked: string; done: () => Promise<void> }
 
-function Add({ path, money, channels, picked, done }: Adding) {
+export function AddEntry({ path, money, channels, picked, done, only }: Adding & { only?: EntryKind }) {
   const [channel, setChannel] = useState(picked === '*' ? '' : picked);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [kind, setKind] = useState<EntryKind>('expense');
+  const [kind, setKind] = useState<EntryKind>(only ?? 'expense');
   const [category, setCategory] = useState<Category>('other');
+  const [source, setSource] = useState<'' | AdChannel>('');
   const [monthly, setMonthly] = useState(0);
   const [date, setDate] = useState(today);
   const [payment, setPayment] = useState<'now' | 'later'>('now');
@@ -45,7 +49,7 @@ function Add({ path, money, channels, picked, done }: Adding) {
     <Form submit="ثبت" saved="ثبت شد" onSubmit={async () => {
       if (later && !due) throw new Error('موعد پرداخت را انتخاب کنید');
       await api(`${path}/entries`, 'POST', {
-        title, amount: Number(amount), kind, category: kind === 'expense' ? category : '', monthly: !later && monthly === 1, date, channel,
+        title, amount: Number(amount), kind, category: kind === 'expense' ? category : '', monthly: !later && monthly === 1, date, channel, source: kind === 'expense' && category === 'ads' ? source : '',
         ...(buying ? { party, vat: Number(vat) } : {}), ...(later ? { due } : {}),
       });
       setTitle('');
@@ -56,8 +60,9 @@ function Add({ path, money, channels, picked, done }: Adding) {
       await done();
     }}>
       <div className="toolbar">
-        <Select label="نوع" value={kind} options={KINDS} onChange={setKind} />
+        {!only && <Select label="نوع" value={kind} options={KINDS} onChange={setKind} />}
         {kind === 'expense' && <Select label="دسته" prefix="دسته: " value={category} options={CATEGORY_OPTIONS} onChange={setCategory} />}
+        {kind === 'expense' && category === 'ads' && <Select label="کانال تبلیغ" prefix="کانال: " value={source} options={AD_OPTIONS} onChange={setSource} />}
         <ChannelField channels={channels} value={channel} onChange={setChannel} />
         {buying && <Select label="پرداخت" prefix="پرداخت: " value={payment} options={PAYMENTS} onChange={setPayment} />}
         {!later && <Select label="تکرار" value={monthly} options={REPEATS} onChange={setMonthly} />}
@@ -112,6 +117,7 @@ function EntryRow({ entry: e, money, channels, amount, send, remove, end }: {
       {e.due && <span className={owed ? 'negative' : 'muted'}>{owed ? `بدهی به ${e.party}، موعد ${jalaliText(e.due)}` : `به ${e.party} پرداخت شد، ${jalaliText(e.paidOn!)}`}</span>}
       <div className="actions">
         {e.kind === 'expense' && <Select label={`دستهٔ ${e.title}`} value={e.category} options={CATEGORY_OPTIONS} onChange={(category) => void send(e.id, 'PATCH', { category })} />}
+        {e.kind === 'expense' && e.category === 'ads' && <Select label={`کانال تبلیغ ${e.title}`} value={e.source} options={AD_OPTIONS} onChange={(source) => void send(e.id, 'PATCH', { source })} />}
         <ChannelField channels={channels} label={`دستهٔ درگاه ${e.title}`} value={e.channel} onChange={(channel) => void send(e.id, 'PATCH', { channel })} />
         {owed && <button type="button" aria-expanded={paying} onClick={() => setPaying(!paying)}>پرداخت</button>}
         {e.due && e.paidOn && <button type="button" className="ghost" onClick={() => { if (confirm('این پرداخت برگردانده شود؟ اگر برایش چک ثبت شده، آن را از بخش چک‌ها حذف کنید.')) void send(`${e.id}/unpay`, 'POST', {}); }}>برگرداندن پرداخت</button>}
@@ -136,7 +142,7 @@ function Money({ label, value, onChange, optional }: { label: string; value: str
 
 const DIRECTIONS = [['in', 'دریافتی'], ['out', 'پرداختی']] as const;
 
-function AddCheque({ path, money, channels, picked, done }: Adding) {
+export function AddCheque({ path, money, channels, picked, done }: Adding) {
   const [channel, setChannel] = useState(picked === '*' ? '' : picked);
   const [direction, setDirection] = useState<'in' | 'out'>('in');
   const [amount, setAmount] = useState('');
@@ -269,6 +275,11 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
   const [tab, setTab] = useState<'summary' | 'cheques' | 'payments'>('summary');
   const [finished, setFinished] = useState(false);
   const removed = useRemoved();
+  useEffect(() => {
+    const again = () => void reload();
+    window.addEventListener(ENTERED, again);
+    return () => window.removeEventListener(ENTERED, again);
+  }, [reload]);
   /** Says whether it was saved, for those who celebrate it. */
   const act = async (run: () => Promise<unknown>, stamped?: boolean) => {
     try {
@@ -440,7 +451,7 @@ export function CashPage({ workspace }: { workspace: Workspace }) {
       return (
       <>
         <Sheet label="ثبت هزینه یا خرید" title="ثبت تازه">
-          {(close) => <Add key={channel} path={path} money={money} channels={d.channels} picked={channel} done={async () => { close(); await reload(); }} />}
+          {(close) => <AddEntry key={channel} path={path} money={money} channels={d.channels} picked={channel} done={async () => { close(); await reload(); }} />}
         </Sheet>
         {d.upcoming.length > 0 && (
           <div className="card">

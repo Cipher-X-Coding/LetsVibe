@@ -1,4 +1,5 @@
 import type { Column } from '../../api/src/cash/lines';
+import type { AdChannel } from '../../api/src/reports/channels';
 import type { Channels } from './channels';
 import type { Category, ChequeKind, EntryKind, Flow, Statement } from '../../api/src/cash/categories';
 export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -238,7 +239,7 @@ export interface CashReport {
   upcoming: { id: string; date: string; title: string; amount: number }[];
   entries: {
     id: string; title: string; kind: EntryKind; category: Category; monthly: boolean; date: string; until: string | null;
-    party: string; due: string | null; paidOn: string | null; amount: number; channel: string;
+    party: string; due: string | null; paidOn: string | null; amount: number; channel: string; source: '' | AdChannel;
   }[];
   /** `from` is null when the period is all before the start date; the figures are then absent. */
   profit: {
@@ -277,3 +278,13 @@ export interface BooksReport {
   ledger: { date: string; title: string; flow: Flow; category: Category | null; amount: number; balance: number }[];
 }
 export type Books = BooksReport | { since: null; currency: string };
+
+export interface SourceReport {
+  currency: string; shownCurrency: string; period: Period; comparedPeriod: Period; orders: number; known: number; unfiledAds?: number; adsNeedAll: boolean;
+  addresses: { name: string; url: string }[];
+  rows: {
+    key: string; name: string; orders: number; previousOrders: number; share: number; sales?: number; previousSales?: number;
+    profit?: number; unknownSales?: number; ad?: number;
+    campaigns: { name: string; orders: number; sales?: number; profit?: number }[];
+  }[];
+}

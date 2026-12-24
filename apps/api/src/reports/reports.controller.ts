@@ -23,6 +23,8 @@ import { ProfitService } from './profit.service.js';
 import { toCsv, toXlsx, type Table } from './files.js';
 import { redactBreakdown, redactCustomers, redactGateways, redactHeatmap, redactOccasions, redactReport } from './redact.js';
 import { dayNumber, monthLength, MONTHS, toJalali } from './jalali.js';
+import { monthGoal } from './goal.js';
+import { SourceService } from './sources.service.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
 import { ReportService, type ReportStore } from './report.service.js';
@@ -131,6 +133,7 @@ export class ReportsController {
     @Inject(AlertService) private readonly watch: AlertService,
     @Inject(ClearanceService) private readonly idle: ClearanceService,
     @Inject(ExportService) private readonly exports: ExportService,
+    @Inject(SourceService) private readonly ways: SourceService,
   ) {}
 
   /** What is unlike usual, shown on the dashboard. */
@@ -160,17 +163,10 @@ export class ReportsController {
   @Get('stores/:sid/target')
   async target(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
-    const hoping = list.filter((s) => s.monthlyTarget);
-    if (!hoping.length) return { month: null };
-    const data = await this.reports.report(hoping, { preset: 'month', compare: 'previous' }, new Date(), unit);
-    // A hope written in Toman or Rial is shown in whichever the reports use.
-    const rials = (currency: string) => (currency === 'IRT' ? 10 : 1);
-    const target = hoping.reduce((sum, { monthlyTarget: t }) => sum + (data.currency === 'IR'
-      ? (['IRT', 'IRR'].includes(t!.currency) ? t!.amount * rials(t!.currency) / rials(data.shownCurrency) : 0)
-      : t!.currency === data.currency ? t!.amount : 0), 0);
-    if (!target) return { month: null };
+    const goal = await monthGoal(this.reports, list, unit);
+    if (!goal) return { month: null };
+    const { data, target, achieved } = goal;
     const from = dayNumber(data.period.from);
-    const achieved = data.totals.netSales;
     return {
       month: {
         name: MONTHS[toJalali(from).month - 1]!, passed: dayNumber(data.period.to) - from + 1, length: monthLength(from),
@@ -194,6 +190,25 @@ export class ReportsController {
     if (picked !== undefined || !list.some((s) => s.groupsOnDashboard && s.paymentGroups.length)) return shown;
     const payments = await this.breakdowns.breakdown(list, 'payment', asked, clock, unit);
     return { ...shown, paymentGroups: groupTotals((viewer.hideAmounts ? redactBreakdown(payments) : payments).rows as typeof payments.rows) };
+  }
+
+  /** Which way buyers came. Cost and profit are for those who see profit; advertising only against the whole business. */
+  @Get('stores/:sid/sources')
+  async sources(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
+    const earns = viewer.sections.includes('profit') && !viewer.hideAmounts;
+    const every = await this.db.select({ id: stores.id }).from(stores).where(eq(stores.workspaceId, parse(uuid, wid)));
+    const data = await this.ways.sources(list, parse(reportQuery, query), new Date(), unit, earns && list.length === every.length ? wid : undefined);
+    const rows = data.rows.map(({ profit, costedSales, unknownSales, sales, previousSales, campaigns, ...r }) => ({
+      ...r,
+      ...(viewer.hideAmounts ? {} : { sales, previousSales }),
+      ...(earns ? { profit, unknownSales } : {}),
+      campaigns: campaigns.map((c) => ({
+        name: c.name, orders: c.orders, ...(viewer.hideAmounts ? {} : { sales: c.sales }), ...(earns ? { profit: c.profit } : {}),
+      })),
+    }));
+    // Advertising belongs to the whole business, so one store of several cannot be set against it.
+    return { ...data, rows, adsNeedAll: earns && list.length < every.length, addresses: list.map((s) => ({ name: s.name, url: s.url })) };
   }
 
   @Get('stores/:sid/breakdown')

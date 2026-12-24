@@ -10,3 +10,20 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode !== 'navigate') return;
   e.respondWith(fetch(e.request).catch(() => new Response(offline, { headers: { 'content-type': 'text/html; charset=utf-8' } })));
 });
+
+self.addEventListener('push', (e) => {
+  const message = e.data?.json() ?? {};
+  e.waitUntil(self.registration.showNotification(message.title || 'روند', {
+    body: message.body || '', tag: message.tag, data: { url: message.url || '/' },
+    icon: '/icon-192.png', dir: 'rtl', lang: 'fa',
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (open) => {
+    if (!open.length) return self.clients.openWindow(url);
+    await open[0].focus();
+    return open[0].navigate(url).catch(() => self.clients.openWindow(url));
+  }));
+});
