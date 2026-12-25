@@ -35,7 +35,7 @@ import { StoresController } from './stores/stores.controller.js';
 import { PluginController } from './sync/plugin.controller.js';
 import { SyncService } from './sync/sync.service.js';
 import { AccessService } from './workspaces/access.js';
-import { PushController } from './push/push.controller.js';
+import { PushController, PushDeviceController } from './push/push.controller.js';
 import { PushService } from './push/push.service.js';
 import { SourceService } from './reports/sources.service.js';
 import { BackupsController } from './server/backups.controller.js';
@@ -51,7 +51,7 @@ class AppModule {
         skipIf: () => !rateLimit,
         errorMessage: 'تعداد درخواست‌ها زیاد است؛ کمی صبر کنید',
       })],
-      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, SearchController, FollowupController, CashController, BackupsController, PushController],
+      controllers: [AuthController, WorkspacesController, StoresController, PluginController, ReportsController, SearchController, FollowupController, CashController, BackupsController, PushController, PushDeviceController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },

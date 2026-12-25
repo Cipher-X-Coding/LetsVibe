@@ -98,6 +98,20 @@ const objects = (value: unknown): Record<string, unknown>[] => Array.isArray(val
 const text = (value: unknown) => String(value ?? '');
 const numeric = (value: unknown) => Number(value ?? 0);
 
+/** Run independent database batches with a fixed ceiling on concurrent work. */
+async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const output = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      output[index] = await work(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return output;
+}
+
 /** The conversion already enforced by ReportService.counted's currency predicate. */
 function rate(currency: string, reportCurrency: string) {
   if (reportCurrency === 'IR') return currency === 'IRT' ? 10 : currency === 'IRR' ? 1 : 0;
@@ -186,8 +200,8 @@ export class DashboardService {
     // A counts-only viewer gets the count comparison even when the selected
     // indicator is a money indicator. No monetary driver is constructed.
     const metric: ChangeMetric = !sight.amounts && !COUNT_METRICS.includes(requested) ? 'orders' : requested;
-    const report = await this.reports.report(list, query, clock, unitOfAll);
     const scope = await this.reports.scope(list, query, clock, unitOfAll);
+    const report = this.reports.describe(scope);
     const entries = await this.entries(scope.stores, scope.currency);
     const dimension = metric === 'netSales' || metric === 'items' ? 'product'
       : metric === 'discount' ? 'coupon'
@@ -209,6 +223,20 @@ export class DashboardService {
     const relevant = (entry: Entry) => metric === 'orders' || metric === 'averageOrder' || metric === 'discount'
       ? entry.kind === 'sale'
       : metric === 'refunds' ? entry.kind === 'refund' : true;
+    const entryOrder = (a: Entry, b: Entry) => Number(a.period !== 'current') - Number(b.period !== 'current')
+      || b.at.localeCompare(a.at);
+    const remember = (driver: Accumulator, entry: Entry) => {
+      // Keep duplicate suppression global, but retain only the six entries that
+      // can appear in drill-down. This is equivalent to sorting all entries later.
+      const seen = `${entry.kind}:${entry.entryId}:${entry.period}`;
+      if (driver.seen.has(seen)) return;
+      driver.seen.add(seen);
+      driver.entries.push(entry);
+      if (driver.entries.length > 6) {
+        driver.entries.sort(entryOrder);
+        driver.entries.length = 6;
+      }
+    };
     const add = (driver: Accumulator, entry: Entry, value: number) => {
       if (!relevant(entry)) return;
       if (metric === 'averageOrder') {
@@ -223,11 +251,7 @@ export class DashboardService {
         }
       } else if (entry.period === 'current') driver.current += value;
       else driver.previous += value;
-      const seen = `${entry.kind}:${entry.entryId}:${entry.period}`;
-      if (!driver.seen.has(seen)) {
-        driver.seen.add(seen);
-        driver.entries.push(entry);
-      }
+      remember(driver, entry);
     };
     const whole = (entry: Entry) => {
       if (metric === 'netSales') return entry.kind === 'sale' ? entry.sales : -entry.refundNet;
@@ -322,7 +346,7 @@ export class DashboardService {
         if (method) ref = { kind: 'gateway', store: driver.store!, id: method };
       }
       const orders = sight.lookup ? [...driver.entries]
-        .sort((a, b) => Number(a.period !== 'current') - Number(b.period !== 'current') || b.at.localeCompare(a.at))
+        .sort(entryOrder)
         .slice(0, 6)
         .map((entry): ChangeOrder => ({
           store: entry.store, id: entry.id, entry: entry.entryId, number: entry.number, status: entry.status,
@@ -345,43 +369,46 @@ export class DashboardService {
 
   /** Sales and refunds in both compared ranges, with their lines for attribution. */
   private async entries(stores: Awaited<ReturnType<ReportService['scope']>>['stores'], currency: string): Promise<Entry[]> {
-    const found: Entry[] = [];
-    for (const s of stores) {
+    const requests = stores.flatMap((s) => (['current', 'previous'] as const).map((period) => ({ s, period })));
+    // Four range batches means at most eight queries in flight (sales and
+    // refunds for each batch). Keep the ceiling bounded for many stores.
+    const batches = await mapLimited(requests, 4, async ({ s, period }) => {
       const store = s.store;
-      for (const period of ['current', 'previous'] as const) {
-        const range = period === 'current' ? s.range : s.earlier;
-        const { sold, refunded } = this.reports.counted(store, s.tz, range, currency);
-        const [sales, refunds] = await Promise.all([
-          this.db.execute<Record<string, unknown>>(sql`
-            select o.order_id::text as id, o.number, o.status, o.payment_method as method,
-              coalesce(o.paid_at, o.created_at) as at, o.currency, o.total, o.total_tax as tax,
-              o.shipping_total as shipping, o.discount_total as discount, o.coupons,
-              coalesce((select jsonb_agg(jsonb_build_object(
-                'product', i.product_id, 'variation', i.variation_id, 'name', i.name,
-                'parent', i.product_name, 'total', i.total, 'quantity', i.quantity))
-                from order_items i where i.store_id = o.store_id and i.order_id = o.order_id), '[]'::jsonb) as items
-            from orders o where ${sold}`),
-          this.db.execute<Record<string, unknown>>(sql`
-            select r.refund_id::text as id, r.order_id::text as "order", r.created_at as at,
-              r.total, r.tax, r.shipping, r.items as "refundItems", o.currency,
-              o.number, o.status, o.payment_method as method,
-              coalesce((select jsonb_agg(jsonb_build_object(
-                'product', i.product_id, 'variation', i.variation_id, 'name', i.name,
-                'parent', i.product_name, 'total', i.total, 'quantity', i.quantity))
-                from order_items i where i.store_id = o.store_id and i.order_id = o.order_id), '[]'::jsonb) as "orderItems"
-            from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
-            where ${refunded}`),
-        ]);
-        for (const row of sales.rows) {
-          const conversion = rate(text(row.currency), currency);
-          if (conversion) found.push(saleEntry(row, store.id, period, conversion));
-        }
-        for (const row of refunds.rows) {
-          const conversion = rate(text(row.currency), currency);
-          if (conversion) found.push(refundEntry(row, store.id, period, conversion));
-        }
+      const range = period === 'current' ? s.range : s.earlier;
+      const { sold, refunded } = this.reports.counted(store, s.tz, range, currency);
+      const [sales, refunds] = await Promise.all([
+        this.db.execute<Record<string, unknown>>(sql`
+          select o.order_id::text as id, o.number, o.status, o.payment_method as method,
+            coalesce(o.paid_at, o.created_at) as at, o.currency, o.total, o.total_tax as tax,
+            o.shipping_total as shipping, o.discount_total as discount, o.coupons,
+            coalesce((select jsonb_agg(jsonb_build_object(
+              'product', i.product_id, 'variation', i.variation_id, 'name', i.name,
+              'parent', i.product_name, 'total', i.total, 'quantity', i.quantity))
+              from order_items i where i.store_id = o.store_id and i.order_id = o.order_id), '[]'::jsonb) as items
+          from orders o where ${sold}`),
+        this.db.execute<Record<string, unknown>>(sql`
+          select r.refund_id::text as id, r.order_id::text as "order", r.created_at as at,
+            r.total, r.tax, r.shipping, r.items as "refundItems", o.currency,
+            o.number, o.status, o.payment_method as method,
+            coalesce((select jsonb_agg(jsonb_build_object(
+              'product', i.product_id, 'variation', i.variation_id, 'name', i.name,
+              'parent', i.product_name, 'total', i.total, 'quantity', i.quantity))
+              from order_items i where i.store_id = o.store_id and i.order_id = o.order_id), '[]'::jsonb) as "orderItems"
+          from refunds r join orders o on o.store_id = r.store_id and o.order_id = r.order_id
+          where ${refunded}`),
+      ]);
+      const found: Entry[] = [];
+      for (const row of sales.rows) {
+        const conversion = rate(text(row.currency), currency);
+        if (conversion) found.push(saleEntry(row, store.id, period, conversion));
       }
-    }
-    return found;
+      for (const row of refunds.rows) {
+        const conversion = rate(text(row.currency), currency);
+        if (conversion) found.push(refundEntry(row, store.id, period, conversion));
+      }
+      return found;
+    });
+    // mapLimited retains request order: store, current/previous, then next store.
+    return batches.flat();
   }
 }

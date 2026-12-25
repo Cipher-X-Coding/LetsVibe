@@ -6,7 +6,8 @@ import { eq } from 'drizzle-orm';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { Db } from '../src/db/db.js';
-import { invites, otpCodes, stores, users } from '../src/db/schema.js';
+import { dashboardPreferences, invites, otpCodes, pushSubscriptions, stores, users, workspaces } from '../src/db/schema.js';
+import { DASHBOARD_WIDGETS } from '../src/reports/dashboard-preferences.js';
 import { testDb } from './helpers.js';
 
 let server: Awaited<ReturnType<typeof testDb>>;
@@ -368,6 +369,93 @@ describe('account security', () => {
     assert.equal((await c('GET', 'auth/me')).status, 200);
     assert.equal((await other.c('GET', 'auth/me')).status, 401);
     assert.equal((await stranger.c('GET', 'auth/me')).status, 200);
+  });
+});
+
+describe('push device removal', () => {
+  it('removes this browser in every workspace without touching another user or device', async () => {
+    const owner = await signup('push-owner@example.com');
+    const other = await signup('push-other@example.com');
+    const [second] = await db.insert(workspaces).values({ name: 'فضای دوم', ownerId: owner.userId }).returning();
+    const [otherSecond] = await db.insert(workspaces).values({ name: 'فضای دیگر', ownerId: other.userId }).returning();
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/shared-device';
+    const otherDevice = 'https://fcm.googleapis.com/fcm/send/other-device';
+    const row = (workspaceId: string, userId: string, address = endpoint) => ({
+      endpoint: address, workspaceId, userId, p256dh: 'key', auth: 'secret', kinds: ['silent'],
+    });
+    await db.insert(pushSubscriptions).values([
+      row(owner.workspace, owner.userId),
+      row(second!.id, owner.userId),
+      row(owner.workspace, owner.userId, otherDevice),
+      // A former member can still revoke the old row; another user's row is untouched.
+      row(other.workspace, owner.userId),
+      row(otherSecond!.id, other.userId),
+    ]);
+
+    assert.equal((await client()('DELETE', 'push', { endpoint })).status, 401);
+    assert.equal((await owner.c('DELETE', 'push', { endpoint }, {})).status, 403);
+    assert.equal((await owner.c('DELETE', 'push', { endpoint })).status, 200);
+
+    const remaining = await db.select().from(pushSubscriptions);
+    assert.deepEqual(remaining.filter((r) => r.endpoint === endpoint).map((r) => [r.workspaceId, r.userId]),
+      [[otherSecond!.id, other.userId]]);
+    assert.ok(remaining.some((r) => r.endpoint === otherDevice && r.userId === owner.userId));
+  });
+});
+
+describe('dashboard preferences', () => {
+  it('lets only the owner choose each person and store, and combines visible stores', async () => {
+    const owner = await signup('dash-owner@example.com');
+    const member = await signup('dash-member@example.com');
+    const stranger = await signup('dash-stranger@example.com');
+    const path = `workspaces/${owner.workspace}`;
+    const [a, b] = await db.insert(stores).values([
+      { workspaceId: owner.workspace, name: 'A', url: 'https://dash-a.test' },
+      { workspaceId: owner.workspace, name: 'B', url: 'https://dash-b.test' },
+    ]).returning();
+    const { token } = (await owner.c('POST', `${path}/invites`, {
+      label: 'همکار', sections: ['overview'], allStores: true, storeIds: [],
+    })).body;
+    assert.equal((await member.c('POST', 'invites/accept', { token })).status, 200);
+
+    const settingsPath = `${path}/stores/${a!.id}/settings`;
+    const initialSettings = await owner.c('GET', settingsPath);
+    assert.equal(initialSettings.status, 200);
+    assert.deepEqual(initialSettings.body.dashboardPeople.map((p: any) => p.userId).sort(), [owner.userId, member.userId].sort());
+    assert.ok(initialSettings.body.dashboardPeople.every((p: any) => p.widgets.length === DASHBOARD_WIDGETS.length));
+    const initial = await member.c('GET', `${path}/dashboard/preferences`);
+    assert.equal(initial.status, 200);
+    assert.deepEqual(initial.body.preferences[a!.id], DASHBOARD_WIDGETS);
+    assert.deepEqual(initial.body.combined, DASHBOARD_WIDGETS);
+
+    // Members can read their own layout, but cannot manage the owner's matrix.
+    assert.equal((await member.c('GET', settingsPath)).status, 403);
+    assert.equal((await member.c('PUT', `${path}/stores/${a!.id}/dashboard/${member.userId}`, { widgets: ['orders'] })).status, 403);
+    assert.equal((await owner.c('PUT', `${path}/stores/${a!.id}/dashboard/${member.userId}`, { widgets: ['orders', 'warnings'] })).status, 200);
+    // A store with no row yet keeps the default; it does not erase A's choice.
+    assert.deepEqual((await member.c('GET', `${path}/dashboard/preferences`)).body.combined, ['orders', 'warnings']);
+    assert.equal((await owner.c('PUT', `${path}/stores/${b!.id}/dashboard/${member.userId}`, { widgets: ['orders', 'goals'] })).status, 200);
+    assert.equal((await owner.c('PUT', `${path}/stores/${a!.id}/dashboard/${owner.userId}`, { widgets: ['netSales', 'chart'] })).status, 200);
+    const ownerView = await owner.c('GET', `${path}/dashboard/preferences`);
+    assert.deepEqual(ownerView.body.preferences[a!.id], ['netSales', 'chart']);
+    assert.deepEqual(ownerView.body.preferences[b!.id], DASHBOARD_WIDGETS);
+    assert.equal((await owner.c('PUT', `${path}/stores/${a!.id}/dashboard/${stranger.userId}`, { widgets: ['orders'] })).status, 404);
+    assert.equal((await owner.c('PUT', `${path}/stores/${a!.id}/dashboard/${member.userId}`, { widgets: ['unknown'] })).status, 400);
+
+    const own = await member.c('GET', `${path}/dashboard/preferences`);
+    assert.deepEqual(own.body.preferences[a!.id], ['orders', 'warnings']);
+    assert.deepEqual(own.body.preferences[b!.id], ['orders', 'goals']);
+    assert.deepEqual(own.body.combined, ['orders']);
+    const saved = await owner.c('GET', settingsPath);
+    assert.deepEqual(saved.body.dashboardPeople.find((p: any) => p.userId === member.userId).widgets, ['orders', 'warnings']);
+    assert.equal((await stranger.c('GET', `${path}/dashboard/preferences`)).status, 404);
+
+    // An empty selection is allowed; removing a member also removes their saved layouts.
+    assert.equal((await owner.c('PUT', `${path}/stores/${a!.id}/dashboard/${member.userId}`, { widgets: [] })).status, 200);
+    assert.deepEqual((await member.c('GET', `${path}/dashboard/preferences`)).body.preferences[a!.id], []);
+    await owner.c('DELETE', `${path}/members/${member.userId}`);
+    const remaining = await db.select().from(dashboardPreferences).where(eq(dashboardPreferences.workspaceId, owner.workspace));
+    assert.equal(remaining.filter((row) => row.userId === member.userId).length, 0);
   });
 });
 

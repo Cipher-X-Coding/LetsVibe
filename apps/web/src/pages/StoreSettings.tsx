@@ -1,7 +1,15 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router';
-import { api, currencyName, ORDER_STATUSES as STATUSES, type Workspace } from '../api';
+import {
+  api, currencyName, ORDER_STATUSES as STATUSES, type CategoryShare, type CategoryShareBasis, type Workspace,
+} from '../api';
+import {
+  DASHBOARD_WIDGET_LABELS, DASHBOARD_WIDGETS, type DashboardWidget,
+} from '../../../api/src/reports/dashboard-preferences';
+import {
+  CATEGORY_SHARE_BASES, CATEGORY_SHARE_BASIS_LABELS, categorySharePercentTotal, categoryShareTotalIs100,
+} from '../../../api/src/reports/category-shares';
 import { ask } from '../ask';
 import { DatePicker, jalaliText } from '../DatePicker';
 import { Icon } from '../icons';
@@ -13,7 +21,9 @@ interface Settings {
   paymentGroups: {
     name: string; gateways: string[];
     target?: { amount?: number; currency?: string; quantity?: number } | null;
+    shares?: CategoryShare[];
   }[]; seenGateways: string[]; groupsOnDashboard: boolean;
+  dashboardPeople: { userId: string; name: string; role: 'owner' | 'member'; widgets: DashboardWidget[] }[];
   gatewayFees: {
     gateway: string; percent: number; tax?: number; stages?: { share: number; months: number; day: number }[];
     earlier?: { before: string; percent: number; tax?: number }[];
@@ -30,6 +40,10 @@ const percentOf = (text: string) => Number(text.trim()
   .replace(/[٫,/]/g, '.').replace(/[%٪]/g, ''));
 
 const fa = (n: number) => n.toLocaleString('fa-IR', { maximumFractionDigits: 4, useGrouping: false });
+/** Keep the number's round-trip precision while using the form's Persian digits. */
+const shareText = (n: number) => String(n)
+  .replace(/[0-9]/g, (digit) => String.fromCharCode(0x06f0 + Number(digit)))
+  .replace('.', '٫');
 
 /** A gateway's terms as typed. */
 interface Terms {
@@ -64,12 +78,14 @@ function termsOf(gateway: string, t: Terms) {
 const MONEY = [['IRT', 'تومان'], ['IRR', 'ریال']] as const;
 
 interface DraftTarget { amount: string; quantity: string }
-interface DraftGroup { name: string; gateways: string[]; target: DraftTarget }
+interface DraftShare { userId: string; basis: CategoryShareBasis; percent: string }
+interface DraftGroup { name: string; gateways: string[]; target: DraftTarget; shares: DraftShare[] }
 
 /** What the owner can change, as it stands in the fields. */
 interface Draft {
   saleStatuses: string[]; displayUnit: Settings['displayUnit'];
   paymentGroups: DraftGroup[]; groupsOnDashboard: boolean;
+  dashboard: Record<string, DashboardWidget[]>;
   // Kept as typed, so a half-written number is not rewritten under the cursor.
   fees: Record<string, Terms>;
   alerts: Settings['alerts'];
@@ -88,12 +104,16 @@ const draftOf = (s: Settings): Draft => {
     ? amount * rials(currency) / rials(unit) : amount);
   return {
     saleStatuses: s.saleStatuses, displayUnit: s.displayUnit, groupsOnDashboard: s.groupsOnDashboard,
+    dashboard: Object.fromEntries((s.dashboardPeople ?? []).map((person) => [person.userId, [...person.widgets]])),
     paymentGroups: s.paymentGroups.map((g) => ({
       name: g.name, gateways: g.gateways,
       target: {
         amount: g.target?.amount !== undefined ? money(g.target.amount, g.target.currency ?? s.currency) : '',
         quantity: g.target?.quantity !== undefined ? fa(g.target.quantity) : '',
       },
+      shares: (g.shares ?? []).map((share) => ({
+        userId: share.userId, basis: share.basis, percent: shareText(share.percent),
+      })),
     })),
     // A saved zero is shown as written: it says the gateway keeps nothing, not that nobody has said.
     fees: Object.fromEntries(s.gatewayFees.map((f) => [f.gateway, {
@@ -109,13 +129,21 @@ const draftOf = (s: Settings): Draft => {
 
 const charges = (t: Terms) => !!(t.percent.trim() || t.tax.trim() || t.stages.length || t.earlier.length);
 
+const dashboardComparable = (d: Draft) => JSON.stringify(
+  Object.entries(d.dashboard).map(([id, widgets]) => `${id}:${[...widgets].sort().join(',')}`).sort(),
+);
+
 /** The same choices read the same, in whatever order they were made. */
-const comparable = (d: Draft) => JSON.stringify([
+const settingsComparable = (d: Draft) => JSON.stringify([
   [...d.saleStatuses].sort(), d.displayUnit, d.groupsOnDashboard,
-  d.paymentGroups.map((g) => [g.name, [...g.gateways].sort(), g.target.amount.trim(), g.target.quantity.trim()]),
+  d.paymentGroups.map((g) => [
+    g.name, [...g.gateways].sort(), g.target.amount.trim(), g.target.quantity.trim(),
+    g.shares.map((share) => [share.userId, share.basis, share.percent.trim()]),
+  ]),
   Object.entries(d.fees).filter(([, t]) => charges(t)).sort(([a], [b]) => a.localeCompare(b)),
   [...d.alerts.off].sort(), d.alerts.delayedDays, d.target.trim(), d.quantityTarget.trim(),
 ]);
+const comparable = (d: Draft) => JSON.stringify([dashboardComparable(d), settingsComparable(d)]);
 
 const ALERTS = [
   ['silent', 'داده از سایت نمی‌رسد'], ['today', 'فروش امروز خیلی کم است'], ['yesterday', 'فروش دیروز کم یا خیلی خوب بود'],
@@ -175,7 +203,7 @@ function Example({ terms, money }: { terms: Terms; money: string }) {
   );
 }
 
-const TABS = [['gateways', 'درگاه‌ها'], ['reports', 'گزارش‌ها'], ['connection', 'اتصال']] as const;
+const TABS = [['gateways', 'درگاه‌ها'], ['reports', 'گزارش‌ها'], ['dashboard', 'داشبورد'], ['connection', 'اتصال']] as const;
 
 export function StoreSettings({ path, connected, connection }: { path: string; connected: boolean; connection: ReactNode }) {
   const load = useCallback(() => api<Settings>(`${path}/settings`), [path]);
@@ -219,40 +247,89 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
   const place = (gateway: string, index: number) => change({
     paymentGroups: groups.map((g, i) => ({ ...g, gateways: [...g.gateways.filter((x) => x !== gateway), ...(i === index ? [gateway] : [])] })),
   });
+  const setShares = (index: number, shares: DraftShare[]) => change({
+    paymentGroups: groups.map((group, i) => i === index ? { ...group, shares } : group),
+  });
+  const sharePeople = (currentId?: string) => {
+    const people = (data.dashboardPeople ?? []).map(({ userId, name }) => ({ userId, name }));
+    if (currentId && !people.some((person) => person.userId === currentId)) {
+      people.push({ userId: currentId, name: 'عضو خارج‌شدهٔ workspace' });
+    }
+    return people;
+  };
+  const shareValues = (shares: readonly DraftShare[]) => shares.map((share) => ({
+    percent: Number.isFinite(percentOf(share.percent)) ? percentOf(share.percent) : 0,
+  }));
+  const shareTotal = (shares: readonly DraftShare[]) => categorySharePercentTotal(shareValues(shares));
+  const sharesAre100 = (shares: readonly DraftShare[]) => (
+    new Set(shares.map((share) => share.userId)).size === shares.length
+    && shares.every((share) => {
+      const percent = percentOf(share.percent);
+      return !!share.percent.trim() && Number.isFinite(percent) && percent >= 0 && percent <= 100;
+    })
+    && categoryShareTotalIs100(shareValues(shares))
+  );
 
   async function save() {
     setFailed('');
     try {
-      const unnamed = groups.findIndex((g) => !g.name.trim());
-      if (unnamed >= 0) throw new Error('برای هر دسته نام بنویسید');
-      const empty = groups.find((g) => !g.gateways.length);
-      if (empty) throw new Error(`دستهٔ «${empty.name}» درگاهی ندارد؛ آن را در کارت یک درگاه انتخاب کنید یا حذفش کنید`);
-      const gatewayFees = Object.entries(value!.fees).filter(([, t]) => charges(t)).map(([gateway, t]) => termsOf(gateway, t));
-      const goalNumber = (text: string, label: string) => {
-        const n = text.trim() ? sumOf(text) : 0;
-        if (!Number.isFinite(n) || n < 0) throw new Error(`${label} باید عدد باشد`);
-        return n;
-      };
-      const unit = value!.displayUnit ?? data!.currency;
-      const target = goalNumber(value!.target, 'هدف فروش');
-      const quantityTarget = goalNumber(value!.quantityTarget, 'هدف تعداد کالا');
-      const paymentGroups = value!.paymentGroups.map((g) => {
-        const amount = goalNumber(g.target.amount, `هدف فروش دستهٔ ${g.name}`);
-        const quantity = goalNumber(g.target.quantity, `هدف تعداد کالای دستهٔ ${g.name}`);
-        return {
-          name: g.name, gateways: g.gateways,
-          ...(amount > 0 || quantity > 0 ? {
-            target: { currency: unit, ...(amount > 0 ? { amount } : {}), ...(quantity > 0 ? { quantity } : {}) },
-          } : {}),
-        };
-      });
       setBusy(true);
-      await api(`${path}/settings`, 'PATCH', {
-        saleStatuses: value!.saleStatuses, displayUnit: value!.displayUnit, paymentGroups,
-        groupsOnDashboard: value!.groupsOnDashboard, gatewayFees, alerts: value!.alerts,
-        monthlyTarget: target ? { amount: target, currency: unit } : null,
-        monthlyQuantityTarget: quantityTarget || null,
-      });
+      // Dashboard choices are independent of the gateway form. In particular,
+      // an incomplete gateway draft must not prevent a layout-only save.
+      if (settingsComparable(value!) !== settingsComparable(base!)) {
+        const unnamed = groups.findIndex((g) => !g.name.trim());
+        if (unnamed >= 0) throw new Error('برای هر دسته نام بنویسید');
+        const empty = groups.find((g) => !g.gateways.length);
+        if (empty) throw new Error(`دستهٔ «${empty.name}» درگاهی ندارد؛ آن را در کارت یک درگاه انتخاب کنید یا حذفش کنید`);
+        const gatewayFees = Object.entries(value!.fees).filter(([, t]) => charges(t)).map(([gateway, t]) => termsOf(gateway, t));
+        const goalNumber = (text: string, label: string) => {
+          const n = text.trim() ? sumOf(text) : 0;
+          if (!Number.isFinite(n) || n < 0) throw new Error(`${label} باید عدد باشد`);
+          return n;
+        };
+        const unit = value!.displayUnit ?? data!.currency;
+        const target = goalNumber(value!.target, 'هدف فروش');
+        const quantityTarget = goalNumber(value!.quantityTarget, 'هدف تعداد کالا');
+        const paymentGroups = value!.paymentGroups.map((g) => {
+          const amount = goalNumber(g.target.amount, `هدف فروش دستهٔ ${g.name}`);
+          const quantity = goalNumber(g.target.quantity, `هدف تعداد کالای دستهٔ ${g.name}`);
+          if (new Set(g.shares.map((share) => share.userId)).size !== g.shares.length) {
+            throw new Error(`هر شخص فقط یک بار در دستهٔ «${g.name}» باشد`);
+          }
+          const shares = g.shares.map((share) => {
+            const percent = percentOf(share.percent);
+            if (!share.percent.trim() || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+              throw new Error(`درصد سهم هر شخص در دستهٔ «${g.name}» باید بین ۰ تا ۱۰۰ باشد`);
+            }
+            return { userId: share.userId, basis: share.basis, percent };
+          });
+          if (shares.length && !categoryShareTotalIs100(shares)) {
+            throw new Error(`جمع درصد سهم افراد دستهٔ «${g.name}» باید دقیقاً ۱۰۰ باشد`);
+          }
+          return {
+            name: g.name, gateways: g.gateways,
+            ...(amount > 0 || quantity > 0 ? {
+              target: { currency: unit, ...(amount > 0 ? { amount } : {}), ...(quantity > 0 ? { quantity } : {}) },
+            } : {}),
+            ...(shares.length ? { shares } : {}),
+          };
+        });
+        await api(`${path}/settings`, 'PATCH', {
+          saleStatuses: value!.saleStatuses, displayUnit: value!.displayUnit, paymentGroups,
+          groupsOnDashboard: value!.groupsOnDashboard, gatewayFees, alerts: value!.alerts,
+          monthlyTarget: target ? { amount: target, currency: unit } : null,
+          monthlyQuantityTarget: quantityTarget || null,
+        });
+      }
+      // Layout choices have their own owner-only endpoint and are saved with the same draft.
+      await Promise.all((data!.dashboardPeople ?? []).map(async (person) => {
+        const widgets = value!.dashboard[person.userId] ?? person.widgets;
+        const before = [...person.widgets].sort();
+        const after = [...widgets].sort();
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+          await api(`${path}/dashboard/${person.userId}`, 'PUT', { widgets });
+        }
+      }));
       drafts.delete(path);
       setBase(value);
       toast('تنظیمات ذخیره شد');
@@ -292,7 +369,7 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
           <ul>{gaps.map(([key, text, action]) => <li key={key}><span>{text}</span>{action}</li>)}</ul>
         </details>
       ) : <p className="complete"><span className="status-dot" aria-hidden="true" /> تنظیمات کامل است</p>}
-      <Glide className="tabs three">
+      <Glide className="tabs four">
         {TABS.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </Glide>
 
@@ -324,9 +401,44 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
                     </label>
                   </div>
                 </div>
+                <label className="check toggle share-toggle">
+                  <span>تقسیم سهم افراد این دسته</span>
+                  <input type="checkbox" role="switch" checked={group.shares.length > 0} onChange={(e) => {
+                    if (!e.target.checked) { setShares(i, []); return; }
+                    const people = data.dashboardPeople ?? [];
+                    const cents = Math.floor(10000 / Math.max(people.length, 1));
+                    setShares(i, people.map((person, j) => ({
+                      userId: person.userId, basis: 'sales',
+                      percent: shareText(j === people.length - 1 ? (10000 - cents * (people.length - 1)) / 100 : cents / 100),
+                    })));
+                  }} />
+                </label>
+                {group.shares.length > 0 && (
+                  <div className="share-editor">
+                    <p className={sharesAre100(group.shares) ? 'muted' : 'bad'}>
+                      جمع درصد: {fa(shareTotal(group.shares))}٪؛ باید دقیقاً ۱۰۰٪ باشد.
+                    </p>
+                    {group.shares.map((share, j) => (
+                      <div className="share-row" key={`${share.userId}:${j}`}>
+                        <select aria-label={`شخص سهم ${groupName(i)}`} value={share.userId} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, userId: e.target.value } : item))}>
+                          {sharePeople(share.userId).map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}
+                        </select>
+                        <select aria-label={`مبنای سهم ${groupName(i)}`} value={share.basis} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, basis: e.target.value as CategoryShareBasis } : item))}>
+                          {CATEGORY_SHARE_BASES.map((basis) => <option key={basis} value={basis}>{CATEGORY_SHARE_BASIS_LABELS[basis]}</option>)}
+                        </select>
+                        <input inputMode="decimal" dir="ltr" maxLength={16} aria-label={`درصد سهم ${groupName(i)}`} value={share.percent} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, percent: e.target.value } : item))} />
+                        <button type="button" className="ghost danger" onClick={() => setShares(i, group.shares.filter((_, k) => k !== j))}>حذف</button>
+                      </div>
+                    ))}
+                    <button type="button" className="ghost" onClick={() => {
+                      const person = sharePeople().find((candidate) => !group.shares.some((share) => share.userId === candidate.userId));
+                      if (person) setShares(i, [...group.shares, { userId: person.userId, basis: 'sales', percent: '0' }]);
+                    }}>+ اضافه کردن شخص</button>
+                  </div>
+                )}
               </div>
             ))}
-            {gateways.length > 0 && <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [], target: { amount: '', quantity: '' } }] })}>+ دستهٔ تازه</button>}
+            {gateways.length > 0 && <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [], target: { amount: '', quantity: '' }, shares: [] }] })}>+ دستهٔ تازه</button>}
             <label className="check toggle">
               <span>نمایش فروش هر دسته در داشبورد</span>
               <input type="checkbox" role="switch" checked={value.groupsOnDashboard} onChange={(e) => change({ groupsOnDashboard: e.target.checked })} />
@@ -465,6 +577,33 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
               onChange={(delayedDays) => change({ alerts: { ...value.alerts, delayedDays } })} />
           </Section>
         </>
+      )}
+
+      {tab === 'dashboard' && (
+        <Section title="نمایش داشبورد برای هر شخص" hint="تیک بزنید چه بخش‌هایی برای هر شخص در همین فروشگاه نشان داده شود. فقط مالک می‌تواند این انتخاب‌ها را تغییر دهد؛ در نمای همهٔ فروشگاه‌ها فقط بخش‌های مشترک نمایش داده می‌شوند.">
+          {(data.dashboardPeople ?? []).map((person) => {
+            const selected = value.dashboard[person.userId] ?? person.widgets;
+            const toggle = (widget: DashboardWidget, checked: boolean) => change({
+              dashboard: {
+                ...value.dashboard,
+                [person.userId]: checked ? [...selected.filter((x) => x !== widget), widget] : selected.filter((x) => x !== widget),
+              },
+            });
+            return (
+              <div className="member dashboard-person" key={person.userId}>
+                <h3>{person.name} <span className="muted">({person.role === 'owner' ? 'مالک' : 'عضو'})</span></h3>
+                <div className="chips" role="group" aria-label={`بخش‌های داشبورد ${person.name}`}>
+                  {DASHBOARD_WIDGETS.map((widget) => (
+                    <label className="check" key={widget}>
+                      <input type="checkbox" checked={selected.includes(widget)} onChange={(e) => toggle(widget, e.target.checked)} />
+                      {DASHBOARD_WIDGET_LABELS[widget]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </Section>
       )}
 
       {tab === 'connection' && connection}

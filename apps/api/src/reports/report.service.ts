@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
+import type { StorePaymentGroup } from '../db/schema.js';
 import { isoDay, dayNumber } from './jalali.js';
 import {
   autoUnit, bucketOf, buckets, compareRange, currentRange, type Compare, type Moment, type Preset, type Range, type Unit,
@@ -13,10 +14,7 @@ export interface ReportStore {
   timezone: string;
   saleStatuses: string[];
   displayUnit: 'IRT' | 'IRR' | null;
-  paymentGroups?: {
-    name: string; gateways: string[];
-    target?: { amount?: number; currency?: string; quantity?: number } | null;
-  }[];
+  paymentGroups?: StorePaymentGroup[];
   /** The owner's monthly goals; optional because reports also use lightweight store objects. */
   monthlyTarget?: { amount: number; currency: string } | null;
   monthlyQuantityTarget?: number | string | null;
@@ -128,6 +126,19 @@ export class ReportService {
     };
   }
 
+  /** Period and currency labels, without running the aggregate report. */
+  describe(scope: Awaited<ReturnType<ReportService['scope']>>) {
+    const first = scope.stores[0]!;
+    const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
+    return {
+      currency: scope.currency,
+      shownCurrency: scope.shown,
+      currencies: scope.currencies,
+      period: describe(first.range),
+      comparedPeriod: describe(first.earlier),
+    };
+  }
+
   async report(input: ReportStore | ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR') {
     const scope = await this.scope(Array.isArray(input) ? input : [input], query, clock, unitOfAll);
     const { factor, currency } = scope;
@@ -152,17 +163,12 @@ export class ReportService {
       for (const row of data) add(all, '', row.sums);
       return metrics(all.get('') ?? ZERO, factor);
     };
-    const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
     const current = parts.flatMap((p) => p.current);
     const before = parts.flatMap((p) => p.before);
 
     return {
       unit,
-      currency,
-      shownCurrency: scope.shown,
-      currencies: scope.currencies,
-      period: describe(first.range),
-      comparedPeriod: describe(first.earlier),
+      ...this.describe(scope),
       totals: sum(current),
       previousTotals: sum(before),
       series: series(current, first.range),

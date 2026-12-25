@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { connectCodes, orderItems, orders, refunds, stores } from '../src/db/schema.js';
-import { signature } from '../src/sync/secrets.js';
+import { sameSignature, signature } from '../src/sync/secrets.js';
 import { testDb } from './helpers.js';
 
 let server: Awaited<ReturnType<typeof testDb>>;
@@ -104,6 +104,12 @@ describe('connecting a store', () => {
 });
 
 describe('sync', () => {
+  it('compares signatures by bytes without throwing on malformed input', () => {
+    assert.equal(sameSignature('a'.repeat(64), 'a'.repeat(64)), true);
+    assert.equal(sameSignature('a'.repeat(64), 'b'.repeat(64)), false);
+    assert.equal(sameSignature('a'.repeat(64), 'é'.repeat(64)), false);
+  });
+
   it('rejects bad signatures, stale timestamps and invalid data', async () => {
     const store = await connect();
     assert.equal(await signed(store, batch(1, []), { tamper: true }), 401);

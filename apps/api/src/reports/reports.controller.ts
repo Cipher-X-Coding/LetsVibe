@@ -1,12 +1,12 @@
 import {
-  Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put,
   Query, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
-import { occasions, stores, workspaces } from '../db/schema.js';
+import { dashboardPreferences, members, occasions, stores, users, workspaces } from '../db/schema.js';
 import { renameChannels } from '../cash/channels.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
@@ -27,9 +27,16 @@ import { monthGoal } from './goal.js';
 import { SourceService } from './sources.service.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
-import { ReportService, type ReportStore } from './report.service.js';
+import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
 import { CHANGE_METRICS, DashboardService } from './dashboard.service.js';
+import {
+  commonDashboardWidgets, DASHBOARD_WIDGETS, DEFAULT_DASHBOARD_WIDGETS,
+  selectedDashboardWidgets,
+} from './dashboard-preferences.js';
 import { TimeService } from './time.service.js';
+import {
+  CATEGORY_SHARE_BASES, CategoryShareConfigurationError, categoryShareTotalIs100, categoryShareRows,
+} from './category-shares.js';
 
 const day = z.iso.date('تاریخ معتبر نیست');
 /** How long an order of goods takes to come, and how long it should then last. */
@@ -60,14 +67,29 @@ const goalTarget = z.object({
 }).refine((t) => t.amount !== undefined || t.quantity !== undefined, 'یکی از هدف‌ها را بنویسید')
   .refine((t) => t.amount === undefined || !!t.currency, 'واحد پول هدف فروش را مشخص کنید');
 
+const categoryShare = z.object({
+  userId: uuid,
+  basis: z.enum(CATEGORY_SHARE_BASES),
+  percent: z.number().finite().min(0, 'درصد باید بین ۰ تا ۱۰۰ باشد').max(100, 'درصد باید بین ۰ تا ۱۰۰ باشد'),
+});
+
+const paymentGroup = z.object({
+  name: z.string().trim().min(1, 'برای هر دسته نام بنویسید').max(40, 'نام دسته حداکثر ۴۰ حرف است'),
+  gateways: z.array(z.string().min(1).max(200)).min(1, 'برای هر دسته حداقل یک درگاه انتخاب کنید').max(50),
+  target: goalTarget.nullable().optional(),
+  // An empty array disables sharing for this group. A non-empty split must
+  // account for exactly 100 percent and name each person only once.
+  shares: z.array(categoryShare).max(1000).optional(),
+}).refine((group) => {
+  if (!group.shares?.length) return true;
+  if (new Set(group.shares.map((share) => share.userId)).size !== group.shares.length) return false;
+  return categoryShareTotalIs100(group.shares);
+}, 'مجموع درصد سهم افراد هر دسته باید ۱۰۰ و هر شخص فقط یک بار باشد');
+
 const settings = z.object({
   saleStatuses: z.array(z.string().regex(/^[a-z0-9_-]{1,60}$/)).min(1, 'حداقل یک وضعیت را انتخاب کنید').max(30),
   displayUnit: z.enum(['IRT', 'IRR']).nullable(),
-  paymentGroups: z.array(z.object({
-    name: z.string().trim().min(1, 'برای هر دسته نام بنویسید').max(40, 'نام دسته حداکثر ۴۰ حرف است'),
-    gateways: z.array(z.string().min(1).max(200)).min(1, 'برای هر دسته حداقل یک درگاه انتخاب کنید').max(50),
-    target: goalTarget.nullable().optional(),
-  })).max(20)
+  paymentGroups: z.array(paymentGroup).max(20)
     .refine((g) => new Set(g.map((x) => matching(normalize(x.name)))).size === g.length, 'نام دو دسته یکی است')
     .refine((g) => {
       const all = g.flatMap((x) => x.gateways.map(matching));
@@ -104,6 +126,11 @@ const settings = z.object({
   }).refine((f) => f.percent + f.tax <= 100, 'کارمزد و مالیات با هم بیشتر از ۱۰۰ درصد است')).max(100)
     .refine((f) => new Set(f.map((x) => matching(x.gateway))).size === f.length, 'کارمزد یک درگاه دو بار آمده است')
     .optional(),
+});
+
+const dashboardSelection = z.object({
+  widgets: z.array(z.enum(DASHBOARD_WIDGETS)).max(DASHBOARD_WIDGETS.length)
+    .transform((widgets) => [...new Set(widgets)]),
 });
 
 /** A gateway group to narrow a report to; empty for gateways in no group. */
@@ -153,6 +180,24 @@ export class ReportsController {
   async alerts(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
     const { list, viewer } = await this.scope(wid, sid, user, 'overview');
     return this.watch.alerts(list, viewer.sections.includes('breakdown'), new Date(), viewer.sections.includes('lookup'));
+  }
+
+  /** The current user's own layout choices; no other person's preferences are returned. */
+  @Get('dashboard/preferences')
+  async ownDashboardPreferences(@Param('wid') wid: string, @CurrentUser() user: User) {
+    const workspaceId = parse(uuid, wid);
+    const visible = await this.access.visibleStores(workspaceId, user.id);
+    const ids = visible.map((store) => store.id);
+    if (!ids.length) return { preferences: {}, combined: [...DEFAULT_DASHBOARD_WIDGETS] };
+    const rows = await this.db.select().from(dashboardPreferences).where(and(
+      eq(dashboardPreferences.workspaceId, workspaceId), eq(dashboardPreferences.userId, user.id),
+      inArray(dashboardPreferences.storeId, ids),
+    ));
+    const byStore = new Map(rows.map((row) => [row.storeId, row]));
+    return {
+      preferences: Object.fromEntries(ids.map((id) => [id, selectedDashboardWidgets(byStore.get(id))])),
+      combined: commonDashboardWidgets(ids.map((id) => byStore.get(id))),
+    };
   }
 
   /** Product pictures for the lists. Any member may see them, of the stores they see. */
@@ -230,8 +275,15 @@ export class ReportsController {
     const channels = this.channels(list, viewer.sections);
     const { channel } = parse(narrowed, query);
     const picked = channels.length ? channel : undefined;
-    const data = await this.reports.report(await this.narrow(list, picked), asked, clock, unit);
-    const shown = { ...(viewer.hideAmounts ? redactReport(data) : data), channels };
+    const part = await this.narrow(list, picked);
+    const data = await this.reports.report(part, asked, clock, unit);
+    const baseShown = { ...(viewer.hideAmounts ? redactReport(data) : data), channels };
+    // Monetary shares are a profit report, not an overview-only field. Keep
+    // them out entirely for members without that right or with hidden amounts.
+    const memberShares = viewer.sections.includes('profit') && !viewer.hideAmounts
+      ? await this.categoryShares(wid, part, asked, clock, unit, picked ?? null)
+      : [];
+    const shown = memberShares.length ? { ...baseShown, memberShares } : baseShown;
     // The owner's choice, so it needs no access to the breakdown section. One group alone has nothing to be set against.
     if (picked !== undefined || !list.some((s) => s.groupsOnDashboard && s.paymentGroups.length)) return shown;
     const payments = await this.breakdowns.breakdown(list, 'payment', asked, clock, unit);
@@ -424,7 +476,11 @@ export class ReportsController {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'profit');
     if (viewer.hideAmounts) throw new ForbiddenException('گزارش سود برای کسی که مبلغ‌ها را نمی‌بیند در دسترس نیست');
     const { group } = parse(z.object({ group: gatewayGroup }), query);
-    return this.profits.profit(list, parse(reportQuery, query), new Date(), unit, group);
+    const asked = parse(reportQuery, query);
+    const clock = new Date();
+    const data = await this.profits.profit(list, asked, clock, unit, group);
+    const memberShares = await this.categoryShares(wid, list, asked, clock, unit, data.group, data);
+    return memberShares.length ? { ...data, memberShares } : data;
   }
 
   @Get('stores/:sid/heatmap')
@@ -528,6 +584,7 @@ export class ReportsController {
       alerts: store.alerts,
       monthlyTarget: store.monthlyTarget,
       monthlyQuantityTarget: store.monthlyQuantityTarget === null ? null : Number(store.monthlyQuantityTarget),
+      dashboardPeople: await this.dashboardPeople(store),
       missing: await this.missing(wid, store),
       seenGateways: [...new Map(gateways.rows.map((r) => {
         const name = normalize(r.name) || 'نامشخص';
@@ -540,6 +597,13 @@ export class ReportsController {
   async update(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
     const store = await this.owned(wid, sid, user);
     const { monthlyQuantityTarget, ...next } = parse(settings, body);
+    if (next.paymentGroups) {
+      const people = await this.workspacePeople(store.workspaceId);
+      const ids = new Set(people.map((person) => person.userId));
+      if (next.paymentGroups.some((group) => group.shares?.some((share) => !ids.has(share.userId)))) {
+        throw new BadRequestException('سهم باید برای مالک یا عضو همین workspace باشد');
+      }
+    }
     await this.db.update(stores).set({
       ...next,
       ...(monthlyQuantityTarget !== undefined ? {
@@ -548,6 +612,79 @@ export class ReportsController {
     }).where(eq(stores.id, store.id));
     if (next.paymentGroups) await renameChannels(this.db, store, next.paymentGroups);
     return { ok: true };
+  }
+
+  /** The owner chooses the dashboard parts for the owner or one member of this store's workspace. */
+  @Put('stores/:sid/dashboard/:uid')
+  async updateDashboardPreference(
+    @Param('wid') wid: string, @Param('sid') sid: string, @Param('uid') uid: string,
+    @CurrentUser() user: User, @Body() body: unknown,
+  ) {
+    const store = await this.owned(wid, sid, user);
+    const target = parse(uuid, uid);
+    const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, store.workspaceId));
+    if (workspace!.ownerId !== target) {
+      const [member] = await this.db.select({ userId: members.userId }).from(members).where(and(
+        eq(members.workspaceId, store.workspaceId), eq(members.userId, target),
+      ));
+      if (!member) throw new NotFoundException('پیدا نشد');
+    }
+    const input = parse(dashboardSelection, body);
+    await this.db.insert(dashboardPreferences).values({
+      workspaceId: store.workspaceId, storeId: store.id, userId: target, widgets: input.widgets,
+    }).onConflictDoUpdate({
+      target: [dashboardPreferences.workspaceId, dashboardPreferences.storeId, dashboardPreferences.userId],
+      set: { widgets: input.widgets },
+    });
+    return { ok: true };
+  }
+
+  private async workspacePeople(workspaceId: string) {
+    const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
+    const [owner] = await this.db.select().from(users).where(eq(users.id, workspace!.ownerId));
+    const rows = await this.db.select({ user: users }).from(members)
+      .innerJoin(users, eq(users.id, members.userId))
+      .where(eq(members.workspaceId, workspaceId)).orderBy(members.createdAt);
+    return [
+      { userId: owner!.id, name: owner!.name, role: 'owner' as const },
+      ...rows.map(({ user }) => ({ userId: user.id, name: user.name, role: 'member' as const })),
+    ];
+  }
+
+  private async dashboardPeople(store: typeof stores.$inferSelect) {
+    const [people, preferences] = await Promise.all([
+      this.workspacePeople(store.workspaceId),
+      this.db.select().from(dashboardPreferences).where(and(
+        eq(dashboardPreferences.workspaceId, store.workspaceId), eq(dashboardPreferences.storeId, store.id),
+      )),
+    ]);
+    const widgetsFor = (userId: string) => selectedDashboardWidgets(
+      preferences.find((row) => row.userId === userId),
+    );
+    return people.map((person) => ({ ...person, widgets: widgetsFor(person.userId) }));
+  }
+
+  /** Calculate store-specific shares from the same profit figures used by the reports. */
+  private async categoryShares(
+    wid: string, list: ReportStore[], query: ReportQuery, clock: Date, unit: 'IRT' | 'IRR' | undefined,
+    selectedGroup: string | null, profitData?: Awaited<ReturnType<ProfitService['profit']>>,
+  ) {
+    const configured = list.filter((store) => store.paymentGroups?.some((group) => group.shares?.length));
+    if (!configured.length) return [];
+    const people = await this.workspacePeople(wid);
+    const stores = await Promise.all(configured.map(async (store) => {
+      // A single-store profit response already has exactly the figures needed.
+      const found = profitData && list.length === 1 && list[0]!.id === store.id
+        ? profitData
+        : await this.profits.profit([store], query, clock, unit);
+      return { ...store, groups: found.groups, currency: found.shownCurrency };
+    }));
+    try {
+      return categoryShareRows(stores, people, selectedGroup);
+    } catch (error) {
+      if (error instanceof CategoryShareConfigurationError) throw new BadRequestException(error.message);
+      throw error;
+    }
   }
 
   /** What is still unsaid that the figures lean on: purchase prices of what sold lately, and where the cash begins. */

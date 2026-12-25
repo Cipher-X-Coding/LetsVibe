@@ -73,6 +73,16 @@ export interface DashboardChanges {
 export interface NextAction {
   key: string; title: string; detail: string; to: string;
 }
+export type CategoryShareBasis = 'sales' | 'grossProfit' | 'netProfit';
+export interface CategoryShare {
+  userId: string; basis: CategoryShareBasis; percent: number;
+}
+export interface CategoryShareRow {
+  storeId: string; storeName: string; currency: string; groupKey: string; groupName: string;
+  userId: string; userName: string; role: 'owner' | 'member';
+  basis: CategoryShareBasis; percent: number; baseAmount: number; amount: number;
+}
+
 export interface Report {
   unit: 'hour' | 'day' | 'week' | 'month' | 'year';
   currency: string; shownCurrency: string; currencies: string[];
@@ -83,6 +93,8 @@ export interface Report {
   /** The gateway groups the dashboard can be narrowed to. */
   channels?: string[];
   paymentGroups?: { key: string; name: string; quantity: number; previousQuantity: number; items: number; amount?: number; previousAmount?: number; share?: number }[];
+  /** Per-person gateway-group allocations, present only when the viewer may see money. */
+  memberShares?: CategoryShareRow[];
 }
 
 interface Money { currency: string; shownCurrency: string; currencies: string[] }
@@ -208,6 +220,7 @@ export interface Profit extends Money {
   /** `percent` is null when the stores added together charge differently. */
   gateways: (ProfitFigures & { key: string; name: string; percent: number | null; feeAll: number; previousProfit: number })[];
   products: (ProfitFigures & { key: string; name: string; previousProfit: number; variations: (ProfitFigures & { name: string })[] })[];
+  memberShares?: CategoryShareRow[];
 }
 export interface Together {
   period: Period; orders: number; multiple: number; multipleShare: number;

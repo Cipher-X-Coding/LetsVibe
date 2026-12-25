@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PUSH_KINDS, type PushKind } from '../../../api/src/push/kinds';
 import { api, type Workspace } from '../api';
-import { currentSubscription, pushSupported, subscribeDevice } from '../push';
+import { currentSubscription, forgetDevice, pushSupported, subscribeDevice } from '../push';
 import { toast } from '../toast';
 import { Status } from '../ui';
 
@@ -66,7 +66,7 @@ export function NotificationsPage({ workspace }: { workspace: Workspace }) {
               <div className="row start">
                 <button type="button" className="primary" disabled={busy || !chosen.length} onClick={() => void run(save, on ? 'ذخیره شد' : 'اعلان‌ها روشن شد')}>{on ? 'ذخیره' : 'روشن‌کردن اعلان‌ها'}</button>
                 {on && <button type="button" disabled={busy} onClick={() => void run(() => api(`${path}/test`, 'POST', { endpoint: state.endpoint }).then(() => {}), 'فرستاده شد؛ باید تا چند ثانیهٔ دیگر برسد')}>ارسال آزمایشی</button>}
-                {on && <button type="button" className="ghost danger" disabled={busy} onClick={() => void run(() => api(`${path}/remove`, 'POST', { endpoint: state.endpoint }).then(() => {}), 'اعلان‌ها خاموش شد')}>خاموش‌کردن</button>}
+                {on && <button type="button" className="ghost danger" disabled={busy} onClick={() => void run(() => forgetDevice(state.endpoint), 'اعلان‌ها خاموش شد')}>خاموش‌کردن</button>}
               </div>
               <p className="muted">سرور هر ۱۰ دقیقه بررسی می‌کند و فقط بین ۹ صبح تا ۱۰ شب خبر می‌دهد. هر دستگاه را جدا روشن کنید.</p>
               <p className="muted">اعلان از سرویس گوگل یا اپل می‌گذرد و ممکن است از ایران نرسد؛ اول «ارسال آزمایشی» را بزنید.</p>

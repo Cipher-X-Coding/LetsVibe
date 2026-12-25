@@ -8,11 +8,12 @@ import { z } from 'zod';
 import { newToken, sha256 } from '../auth/crypto.js';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
-import { invites, members, memberStores, stores, users, workspaces } from '../db/schema.js';
+import { dashboardPreferences, invites, members, memberStores, stores, users, workspaces } from '../db/schema.js';
 import * as v from '../validation.js';
 import { AccessService } from './access.js';
 import { acceptInvite, usable } from './invites.js';
 import { SECTIONS } from './sections.js';
+import { categoryShareTotalIs100 } from '../reports/category-shares.js';
 
 const INVITE_TTL_MS = 7 * 24 * 3_600_000;
 
@@ -68,8 +69,31 @@ export class WorkspacesController {
   @UseGuards(AuthGuard) @Delete('workspaces/:wid/members/:uid')
   async removeMember(@Param('wid') wid: string, @Param('uid') uid: string, @CurrentUser() user: User) {
     await this.owner(wid, user);
-    await this.db.delete(members)
-      .where(and(eq(members.workspaceId, wid), eq(members.userId, v.parse(v.uuid, uid))));
+    const userId = v.parse(v.uuid, uid);
+    await this.db.transaction(async (tx) => {
+      const removed = await tx.delete(members).where(and(eq(members.workspaceId, wid), eq(members.userId, userId)))
+        .returning({ userId: members.userId });
+      if (!removed.length) return;
+      await tx.delete(dashboardPreferences).where(and(
+        eq(dashboardPreferences.workspaceId, wid), eq(dashboardPreferences.userId, userId),
+      ));
+      // Shares live with the store's gateway groups. Remove the departed
+      // person; if the remaining split no longer totals 100, disable that
+      // group's split until the owner configures it again.
+      const storeRows = await tx.select({ id: stores.id, paymentGroups: stores.paymentGroups })
+        .from(stores).where(eq(stores.workspaceId, wid));
+      for (const store of storeRows) {
+        let changed = false;
+        const paymentGroups = store.paymentGroups.map((group) => {
+          if (!group.shares?.some((share) => share.userId === userId)) return group;
+          changed = true;
+          const remaining = group.shares.filter((share) => share.userId !== userId);
+          const valid = !remaining.length || categoryShareTotalIs100(remaining);
+          return { ...group, shares: valid ? remaining : [] };
+        });
+        if (changed) await tx.update(stores).set({ paymentGroups }).where(eq(stores.id, store.id));
+      }
+    });
     return { ok: true };
   }
 

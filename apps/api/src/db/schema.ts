@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
+import type { CategoryShare } from '../reports/category-shares.js';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const time = (name: string) => timestamp(name, { withTimezone: true });
@@ -51,6 +52,14 @@ export interface GatewayTerms {
   earlier?: { before: string; percent: number; tax?: number }[];
 }
 
+export interface StorePaymentGroup {
+  name: string;
+  gateways: string[];
+  target?: { amount?: number; currency?: string; quantity?: number } | null;
+  /** Empty or omitted means that this group has no person allocation. */
+  shares?: CategoryShare[];
+}
+
 export const workspaces = pgTable('workspaces', {
   id: id(),
   name: text('name').notNull(),
@@ -78,10 +87,7 @@ export const stores = pgTable('stores', {
   saleStatuses: text('sale_statuses').array().notNull().default(['processing', 'completed']),
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
   /** The owner's names for sets of payment gateways, such as online and in person. A group can also carry its own monthly goal. */
-  paymentGroups: jsonb('payment_groups').$type<{
-    name: string; gateways: string[];
-    target?: { amount?: number; currency?: string; quantity?: number } | null;
-  }[]>().notNull().default([]),
+  paymentGroups: jsonb('payment_groups').$type<StorePaymentGroup[]>().notNull().default([]),
   /** Whether the dashboard shows the sales of each gateway group. */
   groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
   /** What each payment gateway keeps of the money paid through it, in percent. */
@@ -269,6 +275,22 @@ export const memberStores = pgTable('member_stores', {
   // Guarantees a member can only be granted a store of the same workspace.
   foreignKey({ columns: [t.workspaceId, t.storeId], foreignColumns: [stores.workspaceId, stores.id] })
     .onDelete('cascade'),
+]);
+
+/** The owner's dashboard layout choice for one person and one store. */
+export const dashboardPreferences = pgTable('dashboard_preferences', {
+  workspaceId: uuid('workspace_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  widgets: text('widgets').array().notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.workspaceId, t.storeId, t.userId] }),
+  // Keep the store and workspace together, and remove preferences with their owner.
+  foreignKey({ columns: [t.workspaceId, t.storeId], foreignColumns: [stores.workspaceId, stores.id] })
+    .onDelete('cascade'),
+  foreignKey({ columns: [t.userId], foreignColumns: [users.id] }).onDelete('cascade'),
+  index('dashboard_preferences_user').on(t.workspaceId, t.userId),
 ]);
 
 export const invites = pgTable('invites', {

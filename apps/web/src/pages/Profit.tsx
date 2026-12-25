@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useImages } from '../Thumb';
+import { CategoryShares } from '../CategoryShares';
 import { api, currencyName, type Profit, type ProfitFigures, type Workspace } from '../api';
 import { Spark, whole } from '../Chart';
 import { amountIn, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
@@ -133,6 +134,8 @@ function View({ path }: { path: string }) {
           </section>
         )}
         </div>
+
+        <CategoryShares rows={data!.memberShares ?? []} />
 
         <h2>محصولات</h2>
         <div className="pills no-print" role="group" aria-label="ترتیب">

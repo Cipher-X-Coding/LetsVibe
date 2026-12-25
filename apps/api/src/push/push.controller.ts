@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, UseGuards } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
@@ -75,5 +75,20 @@ export class PushController {
     const [found] = await this.db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.workspaceId, workspaceId),
       eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, address)));
     return found;
+  }
+}
+
+/** Remove this browser from every workspace without requiring a workspace membership. */
+@UseGuards(AuthGuard)
+@Controller('api/push')
+export class PushDeviceController {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  @Delete() @HttpCode(200)
+  async remove(@CurrentUser() user: User, @Body() body: unknown) {
+    const input = parse(device, body);
+    await this.db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, user.id),
+      eq(pushSubscriptions.endpoint, input.endpoint)));
+    return { ok: true };
   }
 }
