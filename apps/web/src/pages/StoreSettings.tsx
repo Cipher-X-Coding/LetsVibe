@@ -440,14 +440,18 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
                     </p>
                     {group.shares.map((share, j) => (
                       <div className="share-row" key={`${share.person}:${j}`}>
-                        <select aria-label={`شخص سهم ${groupName(i)}`} value={share.person} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, person: e.target.value } : item))}>
-                          {sharePeople(share.person).map((person) => <option key={person.ref} value={person.ref}>
-                            {person.name}{person.status === 'pending' ? ' (در انتظار پیوستن)' : ''}
-                          </option>)}
-                        </select>
-                        <select aria-label={`مبنای سهم ${groupName(i)}`} value={share.basis} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, basis: e.target.value as CategoryShareBasis } : item))}>
-                          {CATEGORY_SHARE_BASES.map((basis) => <option key={basis} value={basis}>{CATEGORY_SHARE_BASIS_LABELS[basis]}</option>)}
-                        </select>
+                        <Select
+                          label={`شخص سهم ${groupName(i)}`} className="share-person" value={share.person}
+                          options={sharePeople(share.person).map((person) => [
+                            person.ref, `${person.name}${person.status === 'pending' ? ' (در انتظار پیوستن)' : ''}`,
+                          ] as const)}
+                          onChange={(person) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, person } : item))}
+                        />
+                        <Select
+                          label={`مبنای سهم ${groupName(i)}`} className="share-basis" value={share.basis}
+                          options={CATEGORY_SHARE_BASES.map((basis) => [basis, CATEGORY_SHARE_BASIS_LABELS[basis]] as const)}
+                          onChange={(basis) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, basis } : item))}
+                        />
                         <input inputMode="decimal" dir="ltr" maxLength={16} aria-label={`درصد سهم ${groupName(i)}`} value={share.percent} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, percent: e.target.value } : item))} />
                         <button type="button" className="ghost danger" onClick={() => setShares(i, group.shares.filter((_, k) => k !== j))}>حذف</button>
                       </div>

@@ -123,7 +123,8 @@ function App() {
   };
   const pages: PageLink[] = menu.map(([to, label, icon]) => ({ to, label, icon, words: words[to] ?? '' }));
   const finder = (
-    <button type="button" className="finder" onClick={() => setSearching(true)}>
+    <button type="button" className="finder" aria-label="جست‌وجو" aria-haspopup="dialog" aria-expanded={searching}
+      title="جست‌وجو (Ctrl K)" onClick={() => setSearching(true)}>
       <Icon name="search" /><span>جست‌وجو</span><kbd>Ctrl K</kbd>
     </button>
   );
@@ -172,8 +173,10 @@ function App() {
       <aside>
         <Logo />
         {chooser}
-        {finder}
-        {profit && <QuickEntry key={workspace.id} workspace={workspace} className="finder quick-side" />}
+        <div className="side-actions" role="group" aria-label="ابزارهای سریع">
+          {finder}
+          {profit && <QuickEntry key={workspace.id} workspace={workspace} className="finder quick-side" />}
+        </div>
         <Glide as="nav" aria-label="بخش‌ها">
           {grouped(() => true)}
         </Glide>
