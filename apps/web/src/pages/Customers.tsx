@@ -6,6 +6,7 @@ import { amountIn, Figure, Change, number, PeriodControls, range, StorePage, use
 import { Glide, Select, Status, Help } from '../ui';
 import { FirstProductList, SlippingList, TroubledList } from './Loyalty';
 import { CustomerValue } from './CustomerValue';
+import { useDeepLink } from '../DeepLink';
 
 type Tab = 'overview' | 'value' | 'due' | 'slipping' | 'troubled' | 'first';
 
@@ -27,10 +28,12 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   const load = useCallback(async () => (ready ? api<Customers>(`${path}/customers?${asked}`) : undefined), [path, ready, asked]);
   const { data, error } = useLive(load);
   const [failed, setFailed] = useState('');
-  const [tab, setTab] = useState<Tab>('overview');
   // Names and numbers are only for those who may look customers up.
   const lookup = workspace.role === 'owner' || workspace.sections.includes('lookup');
   const tabs: [Tab, string][] = [['overview', 'نمای کلی'], ['value', 'LTV و RFM'], ...(lookup ? [['due', 'وقت خرید'], ['slipping', 'رو به رفتن'], ['troubled', 'پردردسر']] as [Tab, string][] : []), ['first', 'محصول اول']];
+  const tabLink = useDeepLink<Tab>('tab', 'overview', tabs.map(([key]) => key));
+  const tab = tabLink.value;
+  const setTab = tabLink.set;
   const amount = amountIn(data?.currency);
   const money = data ? currencyName(data.shownCurrency) : '';
 
@@ -240,7 +243,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
       <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && tab === 'overview' && body()}
       {ready && data && tab === 'value' && <CustomerValue data={data} />}
-      {(tab === 'due' || tab === 'slipping') && <SlippingList key={tab} kind={tab} workspace={workspace} path={path} query={asked} />}
+      {(tab === 'due' || tab === 'slipping') && <SlippingList key={`${tab}:${asked}:${tabLink.params.get('rfm') ?? '0'}`} kind={tab} workspace={workspace} path={path} query={asked} />}
       {tab === 'troubled' && <TroubledList path={path} query={asked} />}
       {tab === 'first' && <FirstProductList workspace={workspace} path={path} query={asked} />}
     </>

@@ -54,6 +54,25 @@ export interface Metrics {
   discount: number; refunds: number; tax: number; shipping: number;
 }
 export type ReportPoint = Metrics & { day: string; hour?: number };
+export type ChangeMetric = keyof Metrics;
+export interface DashboardChanges {
+  metric: ChangeMetric;
+  currency: string; shownCurrency: string;
+  period: { from: string; to: string }; comparedPeriod: { from: string; to: string };
+  drivers: {
+    key: string; kind: 'store' | 'gateway' | 'product' | 'coupon'; name: string;
+    store?: string; storeName?: string; current: number; previous: number; delta: number;
+    ref?: { kind: 'gateway' | 'product' | 'coupon'; store: string; id: string };
+    orders?: {
+      store: string; id: string; entry: string; number: string; status: string; at: string;
+      period: 'current' | 'previous'; kind: 'sale' | 'refund'; money?: Amount; ref: { kind: 'order'; store: string; id: string };
+    }[];
+  }[];
+}
+
+export interface NextAction {
+  key: string; title: string; detail: string; to: string;
+}
 export interface Report {
   unit: 'hour' | 'day' | 'week' | 'month' | 'year';
   currency: string; shownCurrency: string; currencies: string[];
@@ -117,12 +136,22 @@ export interface Delayed {
   days: number; within: number; older: number; unused: string[];
   rows: { key: string; storeName: string; number: string; name: string; mobile: string; city: string; shipping: string; at: string; days: number; items: { name: string; quantity: number }[]; money?: { amount: number; currency: string } }[];
 }
+export interface ClearanceScenarioRow {
+  discount: number; currency: string; sellableQuantity: number | null; price?: number;
+  unitProfit?: number; revenue?: number; profit?: number; baselineProfit?: number; feePercent?: number;
+}
+export interface ClearanceScenario {
+  discount: number; requestedQuantity: number | null; sellableQuantity: number;
+  unknownQuantity: number; unknownCost: number; profits?: { currency: string; amount: number }[];
+}
 export interface Clearance {
   window: number; currency: string; missing: string[]; tied?: number; estimatedTied?: number; unknownCost: number; uncounted: number;
+  scenario?: ClearanceScenario;
   rows: {
     key: string; storeName: string; product: string; variation: string; quantity: number | null; lastSale: string | null;
     price?: number; cost?: number; tied?: number; costSource?: 'stock' | 'order'; estimated?: boolean;
     discount?: { suggested: number | null; max: number }; partner?: { name: string; together: number };
+    scenario?: ClearanceScenarioRow;
   }[];
 }
 export interface Alerts {
@@ -147,7 +176,11 @@ export interface Carts {
 
 export interface Slipping extends Money {
   withoutDetails: number;
-  people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales?: number; store: string; person: string; followed?: { at: string; by: string } }[];
+  people: {
+    key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number;
+    last: string; items: string[]; sales?: number; store: string; person: string; followed?: { at: string; by: string };
+    rfm?: { recency: number; frequency: number; monetary?: number; total?: number; band?: string };
+  }[];
 }
 interface CustomerSide { customers: number; orders: number; sales?: number }
 export interface CustomerSplit { new: CustomerSide; returning: CustomerSide; unknown: { orders: number; sales?: number } }

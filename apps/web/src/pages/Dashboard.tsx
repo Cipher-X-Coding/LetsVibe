@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
-import { api, type Alerts, currencyName, type Report, type Metrics, type Store, type Workspace } from '../api';
+import { api, type Alerts, currencyName, type NextAction, type Report, type Metrics, type Store, type Workspace } from '../api';
 import { chime, confetti, saleSound, setSaleSound } from '../celebrate';
 import { Chart, Spark, whole } from '../Chart';
 import { ExportBar } from '../Export';
@@ -9,6 +9,8 @@ import { ChannelPick, channelQuery } from '../channels';
 import { amountIn, brief, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Icon } from '../icons';
 import { Counting, Select, Status } from '../ui';
+import { useDeepLink } from '../DeepLink';
+import { DashboardChanges } from './DashboardChanges';
 
 const UNITS = { '': 'خودکار', day: 'روزانه', week: 'هفتگی', month: 'ماهانه', year: 'سالانه' };
 
@@ -16,6 +18,7 @@ type Key = keyof Metrics;
 const MAIN: [Key, string][] = [['netSales', 'فروش خالص کالا'], ['total', 'کل مبلغ دریافتی'], ['orders', 'تعداد سفارش'], ['averageOrder', 'میانگین سبد']];
 const MORE: [Key, string][] = [['items', 'تعداد اقلام'], ['discount', 'تخفیف'], ['refunds', 'مرجوعی'], ['tax', 'مالیات'], ['shipping', 'هزینهٔ ارسال']];
 const COUNTS: Key[] = ['orders', 'items'];
+const METRIC_KEYS: Key[] = [...MAIN, ...MORE].map(([key]) => key);
 
 
 function label(point: { day: string; hour?: number }, unit: Report['unit']) {
@@ -147,8 +150,12 @@ function useSeen() {
 }
 
 /** The indicator cards and the trend of the chosen one. */
-export function Indicators({ data, hide, controls, gain }: { data: Report; hide: boolean; controls?: ReactNode; gain?: Gain }) {
-  const [chosen, setMetric] = useState<Key>('netSales');
+export function Indicators({ data, hide, controls, gain, metric: selected, onMetricChange }: {
+  data: Report; hide: boolean; controls?: ReactNode; gain?: Gain; metric?: Key; onMetricChange?: (key: Key) => void;
+}) {
+  const [local, setLocal] = useState<Key>('netSales');
+  const chosen = selected ?? local;
+  const setMetric = (key: Key) => { setLocal(key); onMetricChange?.(key); };
   const visible = ([key]: [Key, string]) => !hide || COUNTS.includes(key);
   const main = MAIN.filter(visible);
   const more = MORE.filter(visible);
@@ -343,6 +350,29 @@ function Warnings({ path, all }: { path: string; all: boolean }) {
   );
 }
 
+/** One useful next step, grounded in the figures already loaded on this page. */
+function NextActionCard({ data, workspace }: { data: Report; workspace: Workspace }) {
+  const can = (section: 'breakdown' | 'lookup') => workspace.role === 'owner' || workspace.sections.includes(section);
+  let action: NextAction;
+  if (data.totals.orders < data.previousTotals.orders) {
+    action = { key: 'change', title: 'علت کاهش سفارش‌ها را بررسی کنید', detail: 'عامل‌های تغییر و سفارش‌های مربوط را ببینید.', to: '/?metric=orders&changes=1' };
+  } else if (can('breakdown') && can('lookup')) {
+    action = { key: 'customers', title: 'مشتریان رو به رفتن را بازبینی کنید', detail: 'امتیاز RFM و پیش‌نویس پیام را برای پیگیری دستی آماده کنید.', to: '/customers?tab=slipping' };
+  } else if (can('breakdown')) {
+    action = { key: 'stock', title: 'کالاهای راکد را بررسی کنید', detail: 'سناریوی تخفیف را فقط برای بازبینی و محاسبه حساب کنید.', to: '/stock?tab=idle' };
+  } else if (can('lookup')) {
+    action = { key: 'followups', title: 'سفارش‌های ناتمام را پیگیری کنید', detail: 'فهرست پیگیری را بدون ارسال خودکار پیام بازبینی کنید.', to: '/followups' };
+  } else {
+    action = { key: 'change', title: 'تغییر شاخص را بازبینی کنید', detail: 'عامل‌های تغییر را در همین داشبورد ببینید.', to: '/?changes=1' };
+  }
+  return (
+    <section className="card next-action" aria-label="قدم بعدی">
+      <div className="row"><h2>قدم بعدی</h2><span className="muted">پیشنهاد بر اساس ارقام همین صفحه</span></div>
+      <Link to={action.to}><b>{action.title}</b><span className="muted"> · {action.detail}</span></Link>
+    </section>
+  );
+}
+
 function ReportView({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
   const period = usePeriod();
   const [unit, setUnit] = useState<keyof typeof UNITS>('');
@@ -351,6 +381,9 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
   const [unitFor, setUnitFor] = useState('');
   // The gateway group everything is narrowed to: '*' is the whole business, '' what is in no group.
   const [channel, setChannel] = useState('*');
+  const metricLink = useDeepLink<Key>('metric', 'netSales', METRIC_KEYS);
+  const metric = workspace.hideAmounts && !COUNTS.includes(metricLink.value) ? 'orders' : metricLink.value;
+  const changesOpen = metricLink.params.get('changes') === '1';
   const chosenUnit = unitFor === `${preset}${from}${to}` ? unit : '';
 
   const load = useCallback(async () => {
@@ -383,12 +416,14 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
       <Status error={error} loading={ready && !data} shape="figures" />
       {ready && data && (
         <>
-          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} controls={data.period.from !== data.period.to && (
+          <NextActionCard data={data} workspace={workspace} />
+          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={metric} onMetricChange={metricLink.set} controls={data.period.from !== data.period.to && (
             <Select label="واحد زمان" className="no-print" value={chosenUnit} options={Object.entries(UNITS) as [keyof typeof UNITS | '', string][]} onChange={(v) => {
               setUnit(v);
               setUnitFor(`${preset}${from}${to}`);
             }} />
           )} />
+          <DashboardChanges key={`${metric}:${query}:${channel}:${changesOpen}`} path={path} query={query} channel={channel} metric={metric} />
           {all && <Stores data={data} hide={workspace.hideAmounts} />}
         </>
       )}

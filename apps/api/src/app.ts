@@ -30,6 +30,7 @@ import { FollowupService } from './followups/followups.service.js';
 import { SearchController } from './search/search.controller.js';
 import { SearchService } from './search/search.service.js';
 import { ReportService } from './reports/report.service.js';
+import { DashboardService } from './reports/dashboard.service.js';
 import { StoresController } from './stores/stores.controller.js';
 import { PluginController } from './sync/plugin.controller.js';
 import { SyncService } from './sync/sync.service.js';
@@ -55,7 +56,7 @@ class AppModule {
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, StockService, ArrivalService, CashService, AlertService, ClearanceService, SearchService, FollowupService, SourceService, PushService,
+        AuthService, OtpService, SessionService, AuthGuard, AccessService, SyncService, ReportService, DashboardService, BreakdownService, TimeService, ExportService, CustomerService, OrderInsightService, ProfitService, StockService, ArrivalService, CashService, AlertService, ClearanceService, SearchService, FollowupService, SourceService, PushService,
       ],
     };
   }

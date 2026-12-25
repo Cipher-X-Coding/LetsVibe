@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { api, currencyName, type FirstProducts, type Slipping, type Troubled, type Workspace } from '../api';
 import { jalaliText } from '../DatePicker';
 import { download } from '../Export';
@@ -6,6 +7,7 @@ import { amountIn, number, useLive } from '../Filters';
 import { same } from '../Search';
 import { MarkButton } from './Mark';
 import { Status, Help } from '../ui';
+import { copyText } from '../copy';
 
 const PAGE = 30;
 const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
@@ -26,9 +28,60 @@ const LATE = {
 const whenDue = (every: number, ago: number) => (ago === every ? 'موعدش امروز است'
   : ago < every ? `${number(every - ago)} روز تا موعد` : `${number(ago - every)} روز از موعد گذشته`);
 
+const RFM_NAMES: Record<string, string> = { high: 'بسیار قوی', good: 'خوب', middle: 'متوسط', low: 'نیازمند توجه' };
+
+type Person = Slipping['people'][number];
+
+function campaignText(person: Person) {
+  const name = person.name.trim();
+  const items = person.items.join('، ');
+  return `سلام${name ? ` ${name}` : ''}،\n\nمدتی است از ما خرید نکرده‌اید.${items ? ` اگر ${items} هنوز برایتان کاربرد دارد،` : ''} خوشحال می‌شویم دوباره در خدمتتان باشیم.`;
+}
+
+/** A local, editable draft only. There is deliberately no send or delivery action. */
+function CampaignDraft({ person }: { person: Person }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(() => campaignText(person));
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const copy = async () => {
+    setBusy(true);
+    setMessage('');
+    try {
+      const done = await copyText(text);
+      setMessage(done ? 'پیش‌نویس کپی شد؛ هنوز چیزی ارسال نشده است.' : 'کپی نشد؛ متن را انتخاب و کپی کنید.');
+    } catch {
+      setMessage('کپی نشد؛ متن را انتخاب و کپی کنید.');
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="campaign-draft">
+      <button type="button" className="link" aria-expanded={open} onClick={() => {
+        if (!open) { setText(campaignText(person)); setMessage(''); }
+        setOpen(!open);
+      }}>{open ? 'بستن پیش‌نویس' : 'ساختن پیش‌نویس پیام'}</button>
+      {open && (
+        <div className="campaign-editor">
+          <p className="notice">این فقط یک پیش‌نویس قابل بازبینی و کپی است. اطلاعات تماس رضایت برای ارسال نیست و هیچ پیامک یا ایمیلی ارسال نمی‌شود.</p>
+          <label className="field"><span>متن را بازبینی و ویرایش کنید</span>
+            <textarea aria-label="پیش‌نویس پیام" rows={6} maxLength={1200} value={text} onChange={(e) => setText(e.target.value)} />
+          </label>
+          <div className="follow-actions">
+            <button type="button" className="primary" disabled={busy || !text.trim()} onClick={() => void copy()}>کپی پیش‌نویس</button>
+            <button type="button" onClick={() => { setText(campaignText(person)); setMessage(''); }}>بازنشانی متن</button>
+          </div>
+          {message && <p className="muted" role="status">{message}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Regular customers who are late or due, with what is needed to call them. */
 export function SlippingList({ workspace, path, query, kind = 'slipping' }: Props & { kind?: keyof typeof LATE }) {
-  const load = useCallback(() => api<Slipping>(`${path}/customers/slipping?${query}&kind=${kind}`), [path, query, kind]);
+  const [params, setParams] = useSearchParams();
+  const withRfm = params.get('rfm') === '1';
+  const load = useCallback(() => api<Slipping>(`${path}/customers/slipping?${query}&kind=${kind}&rfm=${withRfm ? '1' : '0'}`), [path, query, kind, withRfm]);
   const { data, error, reload } = useLive(load);
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -43,6 +96,14 @@ export function SlippingList({ workspace, path, query, kind = 'slipping' }: Prop
     <>
       <Status error={error || failed} loading={false} />
       <div className="lead"><p className="muted">{LATE[kind].title}</p><Help><p>{LATE[kind].help}</p></Help></div>
+      <div className="toolbar">
+        <label className="check"><input type="checkbox" checked={withRfm} onChange={() => {
+          const next = new URLSearchParams(params);
+          if (withRfm) next.delete('rfm'); else next.set('rfm', '1');
+          setParams(next);
+        }} /> افزودن امتیاز RFM</label>
+        {withRfm && <span className="muted">امتیازها نسبی‌اند و فقط برای مقایسه همین فهرست استفاده می‌شوند.</span>}
+      </div>
       {data.withoutDetails > 0 && (
         <p className="muted">{number(data.withoutDetails)} مشتری دیگر هم این وضع را دارند، ولی نام و شماره‌شان به روند نرسیده است (ارسال مشخصات مشتری در تنظیمات افزونه).</p>
       )}
@@ -69,6 +130,8 @@ export function SlippingList({ workspace, path, query, kind = 'slipping' }: Prop
                   <div className="meta"><span className="muted">{number(p.purchases)} بار خرید، معمولاً هر {number(p.every)} روز · <span className="nowrap">{kind === 'due' ? whenDue(p.every, p.ago) : `${number(p.ago)} روز است نیامده`}</span></span></div>
                   <div className="meta"><span className="muted">آخرین خرید {jalaliText(p.last)}{p.items.length > 0 && <>: <bdi>{p.items.join('، ')}</bdi></>}</span></div>
                   {p.followed && <div className="meta"><span className="muted">پیگیری {p.followed.by && `توسط ${p.followed.by} `}شد · {jalaliText(p.followed.at.slice(0, 10))}</span></div>}
+                  {p.rfm && <div className="meta"><span className="muted">RFM: تازگی {number(p.rfm.recency)}، تکرار {number(p.rfm.frequency)}{!workspace.hideAmounts && p.rfm.monetary !== undefined && `، ارزش ${number(p.rfm.monetary)}`}{!workspace.hideAmounts && p.rfm.total !== undefined && `، جمع ${number(p.rfm.total)}`}{!workspace.hideAmounts && p.rfm.band && ` · ${RFM_NAMES[p.rfm.band] ?? p.rfm.band}`}</span></div>}
+                  {kind === 'slipping' && (p.mobile || p.email) && <CampaignDraft person={p} />}
                   {p.mobile && (
                     <div className="follow-actions">
                       <a className="button" dir="ltr" href={`tel:${p.mobile}`}>{p.mobile}</a>

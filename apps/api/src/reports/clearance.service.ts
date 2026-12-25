@@ -9,6 +9,30 @@ import { StockService } from './stock.service.js';
 /** A suggested discount is half of what the profit allows, and no more than this. */
 const MOST_SUGGESTED = 30;
 
+export interface ClearanceScenarioRow {
+  discount: number;
+  currency: string;
+  /** The stock quantity capped by the requested quantity, when one was given. */
+  sellableQuantity: number | null;
+  /** Discounted unit price; money is present only when amounts are visible. */
+  price?: number;
+  /** Profit fields require both amount and cost access. */
+  unitProfit?: number;
+  revenue?: number;
+  profit?: number;
+  baselineProfit?: number;
+  feePercent?: number;
+}
+
+export interface ClearanceScenario {
+  discount: number;
+  requestedQuantity: number | null;
+  sellableQuantity: number;
+  unknownQuantity: number;
+  unknownCost: number;
+  profits?: { currency: string; amount: number }[];
+}
+
 export interface ClearanceRow {
   key: string; store: string; storeName: string; product: string; variation: string;
   quantity: number | null;
@@ -24,6 +48,8 @@ export interface ClearanceRow {
   discount?: { suggested: number | null; max: number };
   /** A thing that does sell, to offer it with; `together` is 0 when the two were never bought together. */
   partner?: { name: string; together: number };
+  /** A read-only what-if calculation; no discount is applied to the order or stock. */
+  scenario?: ClearanceScenarioRow;
 }
 
 interface Line {
@@ -39,6 +65,7 @@ export class ClearanceService {
   async clearance(
     stores: (ReportStore & { stockAt?: Date | null; gatewayFees?: { percent: number; tax?: number }[] })[],
     window: number, show: { amounts: boolean; costs: boolean }, clock = new Date(), unitOfAll?: 'IRT' | 'IRR',
+    scenario?: { discount: number; quantity?: number },
   ) {
     const rows: ClearanceRow[] = [];
     let currency = unitOfAll ?? '';
@@ -121,7 +148,7 @@ export class ClearanceService {
         if (r.quantity === null) uncounted++;
         else if (cost === null || cost === undefined) unknownCost++;
         if (show.amounts && last?.price) row.price = round(last.price);
-        if (show.costs && cost !== null && cost !== undefined) {
+        if (show.amounts && show.costs && cost !== null && cost !== undefined) {
           row.cost = round(cost);
           row.costSource = fromStock ? 'stock' : 'order';
           if (estimated) row.estimated = true;
@@ -131,24 +158,57 @@ export class ClearanceService {
           }
         }
         // The discount remains based on the last actual sale, not on a newer stock picture.
-        if (show.costs && last?.cost !== undefined && last.price > 0) {
+        if (show.amounts && show.costs && last?.cost !== undefined && last.price > 0) {
           const max = Math.max(0, Math.floor((1 - last.cost / (last.price * (1 - fee))) * 100));
           const half = Math.min(MOST_SUGGESTED, Math.floor(max / 10) * 5);
           row.discount = { max, suggested: half >= 5 ? half : null };
+        }
+        if (scenario) {
+          const sellableQuantity = r.quantity === null ? null
+            : Math.max(0, Math.min(r.quantity, scenario.quantity ?? r.quantity));
+          const discounted = last?.price ? last.price * (1 - scenario.discount / 100) : undefined;
+          const calculated: ClearanceScenarioRow = {
+            discount: scenario.discount, currency: shown, sellableQuantity,
+            ...(show.amounts && discounted !== undefined ? { price: round(discounted) } : {}),
+          };
+          if (show.amounts && show.costs && discounted !== undefined && cost !== null && cost !== undefined && sellableQuantity !== null) {
+            const unitProfit = discounted * (1 - fee) - cost;
+            calculated.unitProfit = round(unitProfit);
+            calculated.revenue = round(discounted * sellableQuantity);
+            calculated.profit = round(unitProfit * sellableQuantity);
+            calculated.baselineProfit = round((last!.price * (1 - fee) - cost) * sellableQuantity);
+            calculated.feePercent = Math.round(fee * 10_000) / 100;
+          }
+          row.scenario = calculated;
         }
         rows.push(row);
       }
     }
     rows.sort((a, b) => (b.tied ?? -1) - (a.tied ?? -1) || (b.quantity ?? 0) - (a.quantity ?? 0));
+    const scenarioSummary: ClearanceScenario | undefined = scenario ? {
+      discount: scenario.discount,
+      requestedQuantity: scenario.quantity ?? null,
+      sellableQuantity: Math.round(rows.reduce((sum, row) => sum + (row.scenario?.sellableQuantity ?? 0), 0) * 10_000) / 10_000,
+      unknownQuantity: rows.filter((row) => row.scenario?.sellableQuantity === null).length,
+      unknownCost: rows.filter((row) => show.amounts && show.costs && row.cost === undefined).length,
+      ...(show.amounts && show.costs ? {
+        profits: [...rows.reduce((sum, row) => {
+          const profit = row.scenario?.profit;
+          if (profit !== undefined && row.scenario) sum.set(row.scenario.currency, (sum.get(row.scenario.currency) ?? 0) + profit);
+          return sum;
+        }, new Map<string, number>())].map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 })),
+      } : {}),
+    } : undefined;
     return {
       window,
       currency,
       missing: stores.filter((s) => !s.stockAt).map((s) => s.name ?? ''),
-      tied: show.costs && new Set(stores.map((s) => units(s, unitOfAll).shown)).size === 1 ? Math.round(rows.reduce((t, r) => t + (r.tied ?? 0), 0) * 100) / 100 : undefined,
-      estimatedTied: show.costs && new Set(stores.map((s) => units(s, unitOfAll).shown)).size === 1 ? Math.round(estimatedTied * 100) / 100 : undefined,
+      tied: show.amounts && show.costs && new Set(stores.map((s) => units(s, unitOfAll).shown)).size === 1 ? Math.round(rows.reduce((t, r) => t + (r.tied ?? 0), 0) * 100) / 100 : undefined,
+      estimatedTied: show.amounts && show.costs && new Set(stores.map((s) => units(s, unitOfAll).shown)).size === 1 ? Math.round(estimatedTied * 100) / 100 : undefined,
       unknownCost,
       uncounted,
       rows,
+      ...(scenarioSummary ? { scenario: scenarioSummary } : {}),
     };
   }
 }

@@ -736,6 +736,12 @@ describe('slipping customers and first products', () => {
     const people = new CustomerService(server.db, report);
     const late = await people.slipping([store], query(), NOW);
     assert.deepEqual(late.people.map((p) => [p.name, p.every, p.purchases, p.items, p.sales]), [['late', 10, 3, ['کالا 2'], 300]]);
+    assert.equal(late.people[0]!.rfm, undefined, 'RFM is opt-in');
+    const scored = await people.slipping([store], query(), NOW, undefined, undefined, 'slipping', true, true);
+    assert.deepEqual(Object.keys(scored.people[0]!.rfm!).sort(), ['band', 'frequency', 'monetary', 'recency', 'total']);
+    const countsOnly = await people.slipping([store], query(), NOW, undefined, undefined, 'slipping', true, false);
+    assert.deepEqual(Object.keys(countsOnly.people[0]!.rfm!).sort(), ['frequency', 'recency']);
+    assert.ok(!JSON.stringify(countsOnly.people[0]!.rfm).includes('monetary'));
     // The slow one is past their usual day but not late yet; the late one is no longer merely due.
     assert.deepEqual((await people.slipping([store], query(), NOW, undefined, undefined, 'due')).people.map((p) => [p.name, p.every, p.ago]), [['slow', 100, 119]]);
     const soon = await people.slipping([store], query(), new Date('2026-09-02T12:00:00+03:30'), undefined, undefined, 'due');
@@ -894,6 +900,24 @@ describe('late orders and idle stock', () => {
     assert.equal(found.rows[0]!.costSource, 'order');
     assert.equal(found.rows[0]!.estimated, true);
     assert.equal(found.estimatedTied, 400);
+    const scenario = await idle.clearance([fresh], 60, { amounts: true, costs: true }, NOW, undefined, { discount: 10, quantity: 4 });
+    assert.deepEqual(scenario.rows[0]!.scenario, {
+      discount: 10, currency: 'IRT', sellableQuantity: 4, price: 180,
+      unitProfit: 140, revenue: 720, profit: 560, baselineProfit: 640, feePercent: 0,
+    });
+    assert.deepEqual(scenario.scenario, {
+      discount: 10, requestedQuantity: 4, sellableQuantity: 4, unknownQuantity: 0, unknownCost: 0,
+      profits: [{ currency: 'IRT', amount: 560 }],
+    });
+    const charged = await idle.clearance([{ ...fresh, gatewayFees: [{ gateway: 'test', percent: 10, tax: 1 }] }],
+      60, { amounts: true, costs: true }, NOW, undefined, { discount: 10, quantity: 4 });
+    assert.equal(charged.rows[0]!.scenario!.feePercent, 11);
+    assert.equal(charged.rows[0]!.scenario!.unitProfit, 120.2);
+    assert.equal(charged.rows[0]!.scenario!.profit, 480.8);
+    const hiddenScenario = await idle.clearance([fresh], 60, { amounts: false, costs: false }, NOW, undefined, { discount: 10 });
+    assert.equal(hiddenScenario.rows[0]!.scenario!.price, undefined);
+    assert.equal(hiddenScenario.rows[0]!.scenario!.profit, undefined);
+    assert.equal(hiddenScenario.scenario!.profits, undefined);
     const hidden = await idle.clearance([fresh], 60, { amounts: true, costs: false }, NOW);
     assert.deepEqual([hidden.rows[0]!.cost, hidden.tied, hidden.rows[0]!.price], [undefined, undefined, 200]);
   });

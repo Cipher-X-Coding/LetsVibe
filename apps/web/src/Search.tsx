@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import {
   api, currencyName, ORDER_STATUSES, type Amount, type SearchCard, type SearchKind, type SearchRef, type SearchResults, type Workspace,
 } from './api';
@@ -7,6 +7,7 @@ import { number } from './Filters';
 import { Icon, type IconName } from './icons';
 import { secret } from './privacy';
 import { Status } from './ui';
+import { searchRefPath } from './DeepLink';
 
 export interface PageLink { to: string; label: string; icon: IconName; words: string }
 
@@ -70,13 +71,17 @@ function Sides({ row, query, unit = 'عدد' }: {
   );
 }
 
-function Card({ path, item, onOpen }: { path: string; item: SearchRef; onOpen: (ref: SearchRef) => void }) {
+export function SearchCardView({ path, item, onOpen }: { path: string; item: SearchRef; onOpen: (ref: SearchRef) => void }) {
   const [card, setCard] = useState<SearchCard>();
   const [error, setError] = useState('');
   useEffect(() => {
+    let stale = false;
+    setCard(undefined);
+    setError('');
     api<SearchCard>(`${path}/item?${new URLSearchParams({ kind: item.kind, store: item.store, id: item.id })}`)
-      .then(setCard, (e: Error) => setError(e.message));
-  }, [path, item]);
+      .then((found) => { if (!stale) setCard(found); }, (e: Error) => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
+  }, [path, item.kind, item.store, item.id]);
   if (!card) return <Status error={error} loading />;
   return (
     <>
@@ -216,7 +221,7 @@ export function Search({ workspace, pages, open, setOpen }: {
         </div>
       )}
       <div className="search-body" ref={body}>
-        {open && item && <Card key={`${item.kind}:${item.store}:${item.id}`} path={path} item={item} onOpen={show} />}
+        {open && item && <SearchCardView key={`${item.kind}:${item.store}:${item.id}`} path={path} item={item} onOpen={show} />}
         {!item && (
           <>
             {!query && recent.length > 0 && (
@@ -246,5 +251,21 @@ export function Search({ workspace, pages, open, setOpen }: {
         )}
       </div>
     </dialog>
+  );
+}
+
+/** A shareable card URL; the API still applies the same section and store checks. */
+export function SearchItemPage({ workspace }: { workspace: Workspace }) {
+  const { kind, store, id } = useParams();
+  const navigate = useNavigate();
+  const valid = !!kind && Object.hasOwn(KINDS, kind) && !!store && !!id;
+  if (!valid) return <Navigate to="/" replace />;
+  const item: SearchRef = { kind: kind as SearchKind, store: store!, id: id! };
+  const path = `workspaces/${workspace.id}/search`;
+  return (
+    <div className="card search-item">
+      <button type="button" className="link no-print" onClick={() => navigate(-1)}>← بازگشت</button>
+      <SearchCardView path={path} item={item} onOpen={(next) => navigate(searchRefPath(next))} />
+    </div>
   );
 }
