@@ -81,7 +81,11 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env: { TLS_MODE: internal }
+    env:
+      TLS_MODE: internal
+      # Avoid a runner proxy listening on 127.0.0.2:443; the smoke test uses loopback.
+      HTTP_BIND: 127.0.0.1
+      HTTPS_BIND: 127.0.0.1
     steps:
       - uses: actions/checkout@v4
       - name: Install with Docker and use it over HTTPS
