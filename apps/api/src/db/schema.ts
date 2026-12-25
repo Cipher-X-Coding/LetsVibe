@@ -88,6 +88,8 @@ export const stores = pgTable('stores', {
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
   /** The owner's names for sets of payment gateways, such as online and in person. A group can also carry its own monthly goal. */
   paymentGroups: jsonb('payment_groups').$type<StorePaymentGroup[]>().notNull().default([]),
+  /** The gateway group the dashboard opens on; null means every gateway, and '' means ungrouped gateways. */
+  defaultChannel: text('default_channel'),
   /** Whether the dashboard shows the sales of each gateway group. */
   groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
   /** What each payment gateway keeps of the money paid through it, in percent. */
@@ -293,9 +295,27 @@ export const dashboardPreferences = pgTable('dashboard_preferences', {
   index('dashboard_preferences_user').on(t.workspaceId, t.userId),
 ]);
 
+/**
+ * A person the owner can name before that person has an account.  A real
+ * member can also have one of these rows; it gives the owner a stable identity
+ * for a share even while the invitation is still pending.
+ */
+export const workspacePeople = pgTable('workspace_people', {
+  id: id(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [
+  unique('workspace_people_workspace_user').on(t.workspaceId, t.userId),
+  index('workspace_people_workspace').on(t.workspaceId),
+]);
+
 export const invites = pgTable('invites', {
   id: id(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  /** The predefined person this link introduces, when one was chosen. */
+  personId: uuid('person_id').references(() => workspacePeople.id, { onDelete: 'set null' }),
   tokenHash: text('token_hash').notNull().unique(),
   label: text('label').notNull(),
   sections: text('sections').array().notNull(),

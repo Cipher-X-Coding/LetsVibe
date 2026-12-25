@@ -5,7 +5,8 @@ import { Field, Form, Status, useLoad } from '../ui';
 
 interface Grant { sections: Section[]; allStores: boolean; storeIds: string[]; hideAmounts: boolean }
 interface Member extends Grant { userId: string; name: string; contact: string }
-interface Invite { id: string; label: string; expiresAt: string }
+interface Invite { id: string; label: string; expiresAt: string; personId?: string | null; personName?: string | null }
+interface Person { id: string; personId: string; name: string; userId: string | null; createdAt: string }
 
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
@@ -118,10 +119,11 @@ function MemberCard({ member, stores, path, reload, isAdmin }: {
 export function Members({ workspace, authDisabled, isAdmin }: { workspace: Workspace; authDisabled: boolean; isAdmin: boolean }) {
   const path = `workspaces/${workspace.id}`;
   const load = useCallback(async () => {
-    const [members, invites, stores] = await Promise.all([
+    const [members, invites, stores, people] = await Promise.all([
       api<Member[]>(`${path}/members`), api<Invite[]>(`${path}/invites`), api<Store[]>(`${path}/stores`),
+      api<Person[]>(`${path}/people`),
     ]);
-    return { members, invites, stores };
+    return { members, invites, stores, people };
   }, [path]);
   const { data, error, reload } = useLoad(load);
   const [actionError, setActionError] = useState('');
@@ -130,16 +132,31 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
   const [link, setLink] = useState('');
   const [copied, setCopied] = useState(false);
   const [inviting, setInviting] = useState(false);
-  const alone = data?.members.length === 0 && data.invites.length === 0;
+  const [defineOnly, setDefineOnly] = useState(false);
+  const [invitePersonId, setInvitePersonId] = useState<string>();
+  const alone = !!data && data.members.length === 0 && data.invites.length === 0 && data.people.length === 0;
+  const openInvite = (person?: Person) => {
+    setInviting(true); setDefineOnly(false); setLink(''); setInvitePersonId(person?.personId);
+    setLabel(person?.name ?? '');
+  };
+  const openDefinition = () => {
+    setInviting(true); setDefineOnly(true); setLink(''); setInvitePersonId(undefined); setLabel('');
+  };
 
   return (
     <>
       <div className="row head">
         <h1>کاربران و دسترسی‌ها</h1>
         {data && !alone && (
-          <button type="button" className={inviting ? '' : 'primary'} aria-expanded={inviting} onClick={() => { setInviting(!inviting); setLink(''); }}>
-            {inviting ? 'بستن' : '+ دعوت همکار'}
-          </button>
+          <span>
+            <button type="button" className="ghost" onClick={openDefinition}>+ تعریف شخص</button>
+            <button type="button" className={inviting && !defineOnly ? '' : 'primary'} aria-expanded={inviting && !defineOnly} onClick={() => {
+              if (inviting && !defineOnly) { setInviting(false); setLink(''); }
+              else openInvite();
+            }}>
+              {inviting && !defineOnly ? 'بستن' : '+ دعوت همکار'}
+            </button>
+          </span>
         )}
       </div>
       {authDisabled && <p className="notice">ورود موقتاً خاموش است؛ لینک دعوت تا روشن‌شدن دوبارهٔ ورود قابل پذیرفتن نیست.</p>}
@@ -148,17 +165,33 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
       {data && (
         <>
           {(inviting || alone) && <div className="card">
-            <h2>دعوت همکار</h2>
-            <Form submit="ساخت لینک دعوت" onSubmit={async () => {
-              const { token } = await api<{ token: string }>(`${path}/invites`, 'POST', { label, ...grant });
+            <h2>{defineOnly ? 'تعریف شخص معرفی‌شده' : 'دعوت همکار'}</h2>
+            <Form submit={defineOnly ? 'تعریف شخص' : 'ساخت لینک دعوت'} onSubmit={async () => {
+              if (defineOnly) {
+                await api(`${path}/people`, 'POST', { name: label });
+                setDefineOnly(false); setInviting(false); setLabel('');
+                await reload();
+                return;
+              }
+              const { token } = await api<{ token: string }>(`${path}/invites`, 'POST', {
+                label, ...grant, ...(invitePersonId ? { personId: invitePersonId } : {}),
+              });
               setLink(`${location.origin}/invite#${token}`);
               setCopied(false);
-              setInviting(true);
+              setInviting(true); setDefineOnly(false); setInvitePersonId(undefined);
               setLabel('');
               await reload();
             }}>
-              <Field label="نام یا سمت همکار" value={label} onChange={(e) => setLabel(e.target.value)} required />
-              <GrantFields value={grant} stores={data.stores} onChange={setGrant} />
+              <Field label="نام یا سمت همکار" value={label} onChange={(e) => setLabel(e.target.value)} required readOnly={!!invitePersonId} />
+              {!invitePersonId && (
+                <label className="check toggle">
+                  <span>فقط تعریف شخص، بدون لینک دعوت</span>
+                  <input type="checkbox" role="switch" checked={defineOnly} onChange={(e) => {
+                    setDefineOnly(e.target.checked); setLink('');
+                  }} />
+                </label>
+              )}
+              {!defineOnly && <GrantFields value={grant} stores={data.stores} onChange={setGrant} />}
             </Form>
             {link && (
               <div className="notice">
@@ -177,10 +210,36 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
               ))}
             </div>
           )}
+          {data.people.length > 0 && (
+            <div className="card members">
+              <h2>افراد معرفی‌شده</h2>
+              <p className="muted">این نام‌ها برای تقسیم سهم دسته‌ها هم قابل انتخاب‌اند؛ تعریف شخص به معنای دادن دسترسی یا ساخت حساب نیست.</p>
+              {data.people.map((person) => {
+                const joined = !!person.userId && data.members.some((member) => member.userId === person.userId);
+                const hasInvite = data.invites.some((invite) => invite.personId === person.personId);
+                return (
+                  <div className="row" key={person.personId}>
+                    <span><b>{person.name}</b> <span className="badge">{joined ? 'عضو شده' : person.userId ? 'حساب متصل' : 'در انتظار پیوستن'}</span>{hasInvite && <span className="muted">لینک فعال</span>}</span>
+                    <span>
+                      {!person.userId && !hasInvite && <button type="button" className="ghost" onClick={() => openInvite(person)}>ساخت لینک دعوت</button>}
+                      {!person.userId && <button type="button" className="ghost danger" onClick={async () => {
+                        try {
+                          setActionError('');
+                          if (await ask({ title: `«${person.name}» حذف شود؟`, yes: 'حذف شخص', danger: true }) === null) return;
+                          await api(`${path}/people/${person.personId}`, 'DELETE');
+                          await reload();
+                        } catch (e) { setActionError((e as Error).message); }
+                      }}>حذف</button>}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {data.invites.length > 0 && <h2>دعوت‌های در انتظار</h2>}
           {data.invites.map((i) => (
             <div className="card row" key={i.id}>
-              <span><b>{i.label}</b> <span className="muted">تا {new Date(i.expiresAt).toLocaleDateString('fa-IR')}</span></span>
+              <span><b>{i.personName ?? i.label}</b> <span className="muted">تا {new Date(i.expiresAt).toLocaleDateString('fa-IR')}</span></span>
               <button type="button" className="ghost danger" onClick={async () => {
                 try {
                   setActionError('');

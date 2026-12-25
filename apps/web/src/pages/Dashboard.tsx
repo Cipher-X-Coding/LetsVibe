@@ -408,6 +408,9 @@ function NextActionCard({ data, workspace, changesEnabled }: {
 interface DashboardPreferencesResponse {
   preferences: Record<string, DashboardWidget[]>;
   combined: DashboardWidget[];
+  /** The opening channel for each store; '*' means all gateways. */
+  defaults?: Record<string, string>;
+  combinedDefault?: string;
 }
 
 function ReportView({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
@@ -416,27 +419,36 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
   const { ready, query, preset, from, to } = period;
   // A unit chosen for one period rarely fits another.
   const [unitFor, setUnitFor] = useState('');
-  // The gateway group everything is narrowed to: '*' is the whole business, '' what is in no group.
-  const [channel, setChannel] = useState('*');
+  // A manual choice belongs to this visit/store only. The saved opening choice
+  // is used until the owner picks another channel here.
+  const [choice, setChoice] = useState<{ path: string; value: string }>();
   const metricLink = useDeepLink<Key>('metric', 'netSales', METRIC_KEYS);
   const metric = workspace.hideAmounts && !COUNTS.includes(metricLink.value) ? 'orders' : metricLink.value;
   const changesOpen = metricLink.params.get('changes') === '1';
   const chosenUnit = unitFor === `${preset}${from}${to}` ? unit : '';
-
-  const load = useCallback(async () => {
-    if (!ready) return undefined;
-    const key = `${path}/report?${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`;
-    const found = await api<Report>(key);
-    asked.set(found, key);
-    return found;
-  }, [path, ready, query, channel, chosenUnit]);
-  const { data, error } = useLive(load);
+  const storeId = path.split('/').pop()!;
   const loadPreferences = useCallback(
     () => api<DashboardPreferencesResponse>(`workspaces/${workspace.id}/dashboard/preferences`),
     [workspace.id],
   );
   const { data: preferenceData, error: preferenceError } = useLoad(loadPreferences);
-  const storeId = path.split('/').pop()!;
+  const defaultChannel = preferenceData
+    ? storeId === 'all' ? preferenceData.combinedDefault ?? '*' : preferenceData.defaults?.[storeId] ?? '*'
+    : undefined;
+  // '*' is the whole business and '' is the ungrouped gateways, as in ChannelPick.
+  const channel = choice?.path === path ? choice.value : defaultChannel ?? '*';
+  const setChannel = (value: string) => setChoice({ path, value });
+
+  const load = useCallback(async () => {
+    // Wait for the opening choice so the first report is already the intended
+    // one, rather than flashing an unfiltered report and refetching it.
+    if (!ready || !preferenceData) return undefined;
+    const key = `${path}/report?${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`;
+    const found = await api<Report>(key);
+    asked.set(found, key);
+    return found;
+  }, [path, ready, query, channel, chosenUnit, preferenceData]);
+  const { data, error } = useLive(load);
   const widgets = preferenceData
     ? storeId === 'all' ? preferenceData.combined : preferenceData.preferences[storeId] ?? [...DEFAULT_DASHBOARD_WIDGETS]
     : null;
