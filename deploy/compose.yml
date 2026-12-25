@@ -58,7 +58,8 @@ services:
       args:
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     restart: unless-stopped
-    ports: ['80:80', '443:443']
+    # CI can use loopback when a runner proxy already owns a host port.
+    ports: ['${HTTP_BIND:-0.0.0.0}:80:80', '${HTTPS_BIND:-0.0.0.0}:443:443']
     environment:
       SERVER_IP: ${SERVER_IP:?run deploy/setup.sh}
       TLS_MODE: ${TLS_MODE:-ip}

@@ -179,6 +179,10 @@ try {
   assert.deepEqual(await stocked(simple), []);
   step('stock arrives, and what is gone is removed');
 
+  // HTTP WP-Cron also runs due Action Scheduler jobs. If an earlier stock
+  // picture treated these new products as arrivals, remove only this fixture's
+  // earlier rows so this assertion measures the explicit 3 -> 10 restock.
+  await db.query('delete from arrivals where store_id = $1 and product_id = $2 and variation_id = $3', [store.id, shared, own]);
   php(`wc_update_product_stock(${own}, 10); Ravand_Stock::start();`);
   const arrived = (await db.query('select received, before from arrivals where product_id = $1 and variation_id = $2', [shared, own])).rows;
   assert.deepEqual(arrived.map((r) => [Number(r.received), Number(r.before)]), [[7, 3]]);
