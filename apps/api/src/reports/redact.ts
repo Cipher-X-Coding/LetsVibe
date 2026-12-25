@@ -57,6 +57,9 @@ export function redactOccasions(r: Result<TimeService['occasions']>) {
 export function redactCustomers(r: Result<CustomerService['customers']>) {
   const side = ({ customers, orders }: { customers: number; orders: number }) => ({ customers, orders });
   const split = (s: (typeof r)['current']) => ({ new: side(s.new), returning: side(s.returning), unknown: { orders: s.unknown.orders } });
+  const { total: _total, average: _average, median: _median, top: _top, ...ltv } = r.ltv;
+  const { monetary: _monetaryAverage, ...average } = r.rfm.average;
+  const { monetary: _monetaryDistribution, ...distribution } = r.rfm.distribution;
   return {
     ...r,
     current: split(r.current),
@@ -64,6 +67,10 @@ export function redactCustomers(r: Result<CustomerService['customers']>) {
     trend: r.trend.map(({ month, newCustomers, returningCustomers }) => ({ month, newCustomers, returningCustomers })),
     groups: r.groups.map(({ sales: _sales, salesPerCustomer: _each, ...g }) => g),
     segments: r.segments.map(({ key, name, rule, customers, share, daysSince }) => ({ key, name, rule, customers, share, daysSince })),
+    // A monetary score or an LTV-sorted list can reveal the hidden amounts by ordering.
+    // Keep the response shape stable without exposing the value-sorted list.
+    ltv: { ...ltv, top: [] },
+    rfm: { ...r.rfm, average, distribution, bands: [] },
   };
 }
 

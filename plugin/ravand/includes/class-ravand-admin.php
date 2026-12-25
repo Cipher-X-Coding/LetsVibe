@@ -96,6 +96,7 @@ final class Ravand_Admin
         delete_option('ravand_state');
         Ravand_Queue::clear();
         as_unschedule_all_actions('', array(), Ravand_Sync::GROUP);
+        wp_clear_scheduled_hook('ravand_cron');
         if ($error) {
             throw new RuntimeException('اتصال در این سایت قطع شد، ولی سرور خبردار نشد. از داشبورد هم قطع کنید.');
         }
@@ -117,7 +118,9 @@ final class Ravand_Admin
 
     private static function retry(): void
     {
+        Ravand_Queue::retry();
         Ravand_Sync::set_state(array('retry_after' => 0));
+        Ravand_Sync::schedule_cron();
         Ravand_Sync::flush();
         $error = Ravand_Sync::state()['last_error'] ?? '';
         if ($error) {
@@ -134,7 +137,8 @@ final class Ravand_Admin
         echo '<div class="wrap ravand" dir="rtl"><div class="rv-head">'
             . '<svg class="rv-logo" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4f46e5"/>'
             . '<path d="M7 22l6-7 5 4 7-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-            . '<h1>روند — گزارش و تحلیل فروش</h1>';
+            . '<h1>روند — گزارش و تحلیل فروش</h1>'
+            . '<button type="button" class="rv-button rv-theme" data-ravand-theme aria-pressed="false">پوستهٔ تیره</button>';
         printf('<span class="rv-badge%s">%s</span></div>', $connection ? ' on' : '', $connection ? '● متصل' : '○ قطع');
         if ($notice) {
             // Not WordPress's own "notice" class, whose script would move it out of the page.
@@ -156,12 +160,15 @@ final class Ravand_Admin
 
         $state = Ravand_Sync::state();
         $counts = Ravand_Queue::counts();
+        $cron = wp_next_scheduled('ravand_cron');
         $rows = array(
             'سرور' => $connection['server'],
             'سفارش‌های در صف' => !empty($state['importing']) ? 'در حال فهرست‌کردن سفارش‌ها…' : number_format_i18n($counts['pending']),
             'سفارش‌های ناموفق' => number_format_i18n($counts['failed']),
             'آخرین ارسال موفق' => empty($state['last_success']) ? '—' : wp_date('Y/m/d H:i', $state['last_success']),
             'آخرین خطا' => ($state['last_error'] ?? '') ?: '—',
+            'زمان‌بندی WP-Cron' => $cron ? wp_date('Y/m/d H:i', $cron) : 'برنامه‌ریزی نشده',
+            'آخرین اجرای WP-Cron' => empty($state['last_cron']) ? '—' : wp_date('Y/m/d H:i', $state['last_cron']),
         );
         echo '<div class="rv-card"><h2>وضعیت</h2><dl class="rv-facts">';
         foreach ($rows as $label => $value) {

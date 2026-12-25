@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
+import { stock as stockTable } from '../db/schema.js';
 import { units } from '../search/search.service.js';
 import type { ReportStore } from './report.service.js';
 import { StockService } from './stock.service.js';
@@ -16,6 +17,9 @@ export interface ClearanceRow {
   price?: number; cost?: number;
   /** The money lying in this stock, at cost. */
   tied?: number;
+  /** The valuation uses the current stock cost, or the last order cost as a fallback. */
+  costSource?: 'stock' | 'order';
+  estimated?: boolean;
   /** `max` takes the whole profit away; `suggested` is null when there is no room. */
   discount?: { suggested: number | null; max: number };
   /** A thing that does sell, to offer it with; `together` is 0 when the two were never bought together. */
@@ -24,7 +28,7 @@ export interface ClearanceRow {
 
 interface Line {
   order: string; product: number; variation: number; name: string; at: string;
-  quantity: string; total: string; cost: string | null;
+  quantity: string; total: string; cost: string | null; estimated: boolean;
 }
 
 /** What is in stock and has not sold for a while, and ways of moving it. */
@@ -38,6 +42,9 @@ export class ClearanceService {
   ) {
     const rows: ClearanceRow[] = [];
     let currency = unitOfAll ?? '';
+    let unknownCost = 0;
+    let uncounted = 0;
+    let estimatedTied = 0;
     for (const store of stores) {
       const { shown } = units(store, unitOfAll);
       currency ||= shown;
@@ -46,12 +53,17 @@ export class ClearanceService {
       const stock = (await this.stocks.stock([store], window, clock)).rows;
       const idle = stock.filter((r) => r.sold === 0 && (r.state === 'idle' || r.state === 'uncounted'));
       if (!idle.length) continue;
+      // The plugin's current purchase cost is better than an old order-line cost.
+      // Keep the fallback for shops that predate the stock-cost field.
+      const snapshots = await this.db.select({ product: stockTable.productId, variation: stockTable.variationId, cost: stockTable.cost })
+        .from(stockTable).where(eq(stockTable.storeId, store.id));
+      const costs = new Map(snapshots.map((item) => [`${item.product}:${item.variation}`, item.cost === null ? null : Number(item.cost)]));
 
       const statuses = sql.join(store.saleStatuses.map((s) => sql`${s}`), sql`, `);
       const lines = (await this.db.execute(sql`
         select o.order_id::text as "order", i.product_id::float8 as product, i.variation_id::float8 as variation,
           coalesce(nullif(i.product_name, ''), i.name) as name, coalesce(o.paid_at, o.created_at) as at, i.quantity, i.total,
-          case when o.currency = ${store.currency} then i.unit_cost end as cost
+          case when o.currency = ${store.currency} then i.unit_cost end as cost, i.cost_estimated as estimated
         from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
         where o.store_id = ${store.id} and not o.deleted and o.status in (${statuses}) and i.product_id <> 0
           and o.currency = ${store.currency}
@@ -60,7 +72,7 @@ export class ClearanceService {
       const ids = (key: string) => key.split(':').slice(1).map(Number) as [number, number];
       // A variation without a row of its own draws on its product's stock.
       const own = new Set(stock.map((r) => ids(r.key).join(':')));
-      const latest = new Map<string, { at: string; price: number; cost?: number }>();
+      const latest = new Map<string, { at: string; price: number; cost?: number; estimated: boolean }>();
       const orders = new Map<string, Set<number>>();
       const names = new Map<number, string>();
       for (const l of lines) {
@@ -71,6 +83,7 @@ export class ClearanceService {
           at: new Date(l.at).toISOString(),
           price: Number(l.quantity) > 0 ? Number(l.total) / Number(l.quantity) : before?.price ?? 0,
           cost: l.cost === null ? before?.cost : Number(l.cost),
+          estimated: l.cost === null ? before?.estimated ?? false : l.estimated,
         });
         names.set(l.product, l.name);
         const inOrder = orders.get(l.order) ?? new Set<number>();
@@ -101,15 +114,27 @@ export class ClearanceService {
           quantity: r.quantity, lastSale: last?.at ?? null,
           partner: other === undefined ? undefined : { name: names.get(other)!, together: paired?.[1] ?? 0 },
         };
+        const snapshotCost = costs.get(`${product}:${variation}`);
+        const fromStock = snapshotCost !== null && snapshotCost !== undefined;
+        const cost = fromStock ? snapshotCost : last?.cost;
+        const estimated = !fromStock && last?.estimated === true;
+        if (r.quantity === null) uncounted++;
+        else if (cost === null || cost === undefined) unknownCost++;
         if (show.amounts && last?.price) row.price = round(last.price);
-        if (show.costs && last?.cost !== undefined) {
-          row.cost = round(last.cost);
-          if (r.quantity !== null) row.tied = round(last.cost * r.quantity);
-          if (last.price > 0) {
-            const max = Math.max(0, Math.floor((1 - last.cost / (last.price * (1 - fee))) * 100));
-            const half = Math.min(MOST_SUGGESTED, Math.floor(max / 10) * 5);
-            row.discount = { max, suggested: half >= 5 ? half : null };
+        if (show.costs && cost !== null && cost !== undefined) {
+          row.cost = round(cost);
+          row.costSource = fromStock ? 'stock' : 'order';
+          if (estimated) row.estimated = true;
+          if (r.quantity !== null) {
+            row.tied = round(cost * r.quantity);
+            if (estimated) estimatedTied += row.tied;
           }
+        }
+        // The discount remains based on the last actual sale, not on a newer stock picture.
+        if (show.costs && last?.cost !== undefined && last.price > 0) {
+          const max = Math.max(0, Math.floor((1 - last.cost / (last.price * (1 - fee))) * 100));
+          const half = Math.min(MOST_SUGGESTED, Math.floor(max / 10) * 5);
+          row.discount = { max, suggested: half >= 5 ? half : null };
         }
         rows.push(row);
       }
@@ -120,6 +145,9 @@ export class ClearanceService {
       currency,
       missing: stores.filter((s) => !s.stockAt).map((s) => s.name ?? ''),
       tied: show.costs && new Set(stores.map((s) => units(s, unitOfAll).shown)).size === 1 ? Math.round(rows.reduce((t, r) => t + (r.tied ?? 0), 0) * 100) / 100 : undefined,
+      estimatedTied: show.costs && new Set(stores.map((s) => units(s, unitOfAll).shown)).size === 1 ? Math.round(estimatedTied * 100) / 100 : undefined,
+      unknownCost,
+      uncounted,
       rows,
     };
   }

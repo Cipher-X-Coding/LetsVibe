@@ -291,11 +291,44 @@ describe('customers', () => {
     const shahrivar = r.cohorts.find((c) => c.month === '2026-08-23')!;
     assert.deepEqual([shahrivar.customers, shahrivar.returned], [1, [0, 0, 0, 100]]);
     assert.deepEqual(r.trend.at(-1), { month: '2026-12-22', newCustomers: 1, returningCustomers: 1, newSales: 200, returningSales: 300 });
+    assert.deepEqual([r.ltv.customers, r.ltv.total, r.ltv.average, r.ltv.median], [3, 800, 266.67, 200]);
+    assert.equal(r.ltv.top.length, 0, 'names are not returned without lookup access');
+    assert.equal(r.rfm.customers, 3);
+    assert.equal(r.rfm.bands.reduce((sum, band) => sum + band.customers, 0), 3);
+    assert.deepEqual(r.rfm.distribution.recency.reduce((sum, n) => sum + n, 0), 3);
+
+    const named = await customers().customers([store], query(), NOW, undefined, undefined, true);
+    assert.deepEqual(named.ltv.top.map((p) => [p.name, p.ltv]), [['a', 500], ['b', 200], ['c', 100]]);
 
     const loyal = await customers().members([store], 'loyal', query(), NOW);
     assert.deepEqual(loyal.people.map((p) => [p.name, p.mobile, p.purchases, p.sales]), [['a', '0912-a', 3, 500]]);
-    const hidden = JSON.stringify(redactCustomers(r));
+    const redacted = redactCustomers(r);
+    const hidden = JSON.stringify(redacted);
     assert.ok(!/sales/i.test(hidden));
+    assert.deepEqual(redacted.ltv, { customers: 3, top: [] });
+    assert.ok(!('monetary' in redacted.rfm.average));
+    assert.ok(!('monetary' in redacted.rfm.distribution));
+    assert.deepEqual(redacted.rfm.bands, []);
+  });
+
+  it('uses lifetime order value after refunds, even outside the selected period', async () => {
+    const store = await newStore('https://lifetime-value.example');
+    await load(store, [
+      sale(1, 'a', '2025-01-01T10:00:00+03:30', 1000, {
+        refunds: [{ at: '2026-12-30T10:00:00+03:30', net: 200 }],
+      }),
+      sale(2, 'a', at(23), 300),
+      // Another order on the same day is still one purchase for RFM frequency.
+      sale(3, 'a', at(23, 11), 100),
+      sale(4, 'b', at(24), 500),
+    ]);
+    const service = customers();
+    const result = await service.customers([store], query({ preset: 'today' }), NOW);
+    assert.deepEqual([result.ltv.total, result.ltv.average, result.ltv.median], [1700, 850, 850]);
+    const named = await service.customers([store], query({ preset: 'today' }), NOW, undefined, undefined, true);
+    assert.deepEqual(named.ltv.top.map((p) => [p.name, p.ltv, p.purchases, p.recency]), [
+      ['a', 1200, 2, 8], ['b', 500, 1, 7],
+    ]);
   });
 
   it('puts each customer in the gateway group of their first purchase', async () => {
@@ -858,8 +891,30 @@ describe('late orders and idle stock', () => {
     const found = await idle.clearance([fresh], 60, { amounts: true, costs: true }, NOW);
     assert.deepEqual(found.rows.map((r) => [r.product, r.tied, r.discount, r.partner]),
       [['کلاه', 400, { max: 80, suggested: 30 }, { name: 'ماگ', together: 1 }]]);
+    assert.equal(found.rows[0]!.costSource, 'order');
+    assert.equal(found.rows[0]!.estimated, true);
+    assert.equal(found.estimatedTied, 400);
     const hidden = await idle.clearance([fresh], 60, { amounts: true, costs: false }, NOW);
     assert.deepEqual([hidden.rows[0]!.cost, hidden.tied, hidden.rows[0]!.price], [undefined, undefined, 200]);
+  });
+
+  it('values dead stock at the current cost and reports unknown or uncounted pieces', async () => {
+    const store = await newStore('https://dead-value.example');
+    const item = (productId: number, quantity: number | null, cost: number | null) => ({
+      productId, variationId: 0, productName: `کالا ${productId}`, name: '', quantity, status: quantity === null ? 'instock' : 'instock', image: '', cost,
+    });
+    await new SyncService(server.db).applyStock(store.id, stockBody.parse({
+      snapshotAt: 1, done: true, items: [item(1, 4, 25), item(2, 3, null), item(3, null, 10)],
+    }));
+    const idle = new ClearanceService(server.db, new StockService(server.db));
+    const found = await idle.clearance([{ ...store, stockAt: NOW }], 60, { amounts: true, costs: true }, NOW);
+    assert.equal(found.tied, 100);
+    assert.equal(found.estimatedTied, 0);
+    assert.equal(found.unknownCost, 1);
+    assert.equal(found.uncounted, 1);
+    assert.deepEqual(found.rows.map((r) => [r.product, r.tied, r.costSource, r.estimated]), [
+      ['کالا 1', 100, 'stock', undefined], ['کالا 2', undefined, undefined, undefined], ['کالا 3', undefined, 'stock', undefined],
+    ]);
   });
 });
 

@@ -35,9 +35,11 @@ export function ClearanceList({ path, all }: { path: string; all: boolean }) {
           <div className="lead">
           <p className="muted">
             {number(data.rows.length)} کالا موجود است و در {number(data.window)} روز اخیر فروشی نداشته.
-            {data.tied !== undefined && data.tied > 0 && <> حدود <b>{amount(data.tied)}</b> (به قیمت خرید) در آن‌ها خوابیده است.</>}
+            {data.tied !== undefined && data.tied > 0 && <> حدود <b>{amount(data.tied)}</b> (به قیمت خرید) ارزش این کالاهای راکد است.</>}
+            {data.estimatedTied !== undefined && data.estimatedTied > 0 && <> از این مبلغ <b>{amount(data.estimatedTied)}</b> برآوردی است و از آخرین سفارش آمده.</>}
+            {(data.unknownCost > 0 || data.uncounted > 0) && <span> ارزش {number(data.unknownCost)} کالا با قیمت خرید نامشخص و تعداد {number(data.uncounted)} کالا بدون عدد موجودی حساب نشده است.</span>}
           </p>
-          <Help><p>کالای تازه‌اضافه‌شده هم ممکن است در این فهرست باشد. قیمت، آخرین مبلغی است که واقعاً پرداخت شده؛ تخفیف با قیمت خرید و بیشترین کارمزد درگاه حساب می‌شود.</p></Help>
+          <Help><p>کالای تازه‌اضافه‌شده هم ممکن است در این فهرست باشد. ارزش راکد با قیمت خرید فعلی موجودی حساب می‌شود و در نبود آن از آخرین سفارش می‌آید؛ موارد برآوردی و نامشخص جدا نوشته می‌شوند. تخفیف با آخرین قیمت خرید و بیشترین کارمزد درگاه حساب می‌شود.</p></Help>
           </div>
           <div className="card">
             {data.rows.length === 0 ? <p className="muted">کالای راکدی نیست.</p> : (
@@ -52,7 +54,7 @@ export function ClearanceList({ path, all }: { path: string; all: boolean }) {
                       </div>
                       <div className="meta">
                         <span className="muted">{r.lastSale ? `آخرین فروش ${date(r.lastSale)}` : 'فروشی از آن ثبت نشده'}{r.price !== undefined && ` · ${amount(r.price)}`}</span>
-                        {r.tied !== undefined && <span className="muted nowrap">خوابیده: {amount(r.tied)}</span>}
+                        {r.tied !== undefined && <span className="muted nowrap">ارزش راکد: {amount(r.tied)}{r.costSource === 'order' ? ' · از آخرین سفارش' : ''}{r.estimated ? ' · برآوردی' : ''}</span>}
                       </div>
                       {r.partner && (
                         <div>

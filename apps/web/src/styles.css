@@ -389,8 +389,8 @@ a.button:hover { background: var(--hover); }
 .row.start { justify-content: flex-start; }
 .avatar { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 10px; background: var(--soft); color: var(--accent); font-weight: 700; }
 .stores { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 0 1rem; }
-.store-head { display: flex; align-items: center; gap: .75rem; }
-.store-head .title { flex: 1; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; line-height: 1.6; }
+.store-head { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.store-head .title { flex: 1 1 12rem; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; line-height: 1.6; }
 .store-head .badge { white-space: nowrap; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: 1rem 0; padding: .75rem 0; border-block: 1px solid var(--border); }
 .stats dt { font-size: .76rem; color: var(--muted); }
@@ -453,14 +453,24 @@ a.button:hover { background: var(--hover); }
 .members { padding-block: .25rem; }
 .member { padding: .9rem 0; border-top: 1px solid var(--border); }
 .member:first-child { border-top: 0; }
-.who-row { display: flex; align-items: center; gap: .75rem; }
+.who-row { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.who-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.member > .row { align-items: flex-start; }
+.member > .row > span:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .35rem; }
+.member > .row .ghost { margin-inline-start: 0; }
 .tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .25rem; }
 .auth .ghost { border: 0; margin: .5rem auto 0; display: flex; gap: .5rem; align-items: center; color: var(--muted); }
+.auth .card > .ghost:last-child { margin-bottom: 0; }
 @media (max-width: 860px) {
   .section { grid-template-columns: minmax(0, 1fr); }
   .goal-fields { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
   .savebar { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 480px) {
+  .stats { grid-template-columns: 1fr; }
+  .member > .row > span:last-child { width: 100%; justify-content: flex-start; }
+  .member > .row .ghost { margin: 0; }
 }
 @media print { .back { display: none; } }
 

@@ -6,6 +6,7 @@ import { dayNumber, isoDay, monthStart, previousMonth } from './jalali.js';
 import type { Moment, Range } from './periods.js';
 import { phoneDigits } from '../search/text.js';
 import { ReportService, type ReportQuery, type ReportStore } from './report.service.js';
+import { mean as meanValue, median as medianValue, relativeScores, rfmBand, RFM_BANDS, scoreDistribution } from './customer-analytics.js';
 
 /** How far back months are shown. */
 const MONTHS_BACK = 12;
@@ -111,7 +112,7 @@ export class CustomerService {
    * With `group` (a key of `groups`, empty for gateways in no group) the report is of the customers who
    * came in through it, with all their purchases however they paid. An unknown key means everyone.
    */
-  async customers(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string) {
+  async customers(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string, includeNames = false) {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const money = (v: number) => Math.round((v / scope.factor) * 100) / 100;
     const today = Math.max(...stores.map((s) => s.now.day));
@@ -214,6 +215,57 @@ export class CustomerService {
       };
     });
 
+    // LTV is the lifetime order value after refunds. RFM uses the same history:
+    // recency is days since the last purchase day, frequency is purchase days, and
+    // monetary value is that same lifetime amount. Scores are relative to this selection.
+    const valueRows = everyone.map((c) => ({
+      customer: c,
+      amount: c.orders.reduce((sum, order) => sum + order.amount, 0),
+      recency: Math.max(0, today - c.days.at(-1)!),
+      frequency: c.days.length,
+    }));
+    const recencyScores = relativeScores(valueRows.map((row) => row.recency), false);
+    const frequencyScores = relativeScores(valueRows.map((row) => row.frequency));
+    const monetaryScores = relativeScores(valueRows.map((row) => row.amount));
+    const scored = valueRows.map((row, i) => ({
+      ...row,
+      rfm: {
+        recency: recencyScores[i]!, frequency: frequencyScores[i]!, monetary: monetaryScores[i]!,
+        total: recencyScores[i]! + frequencyScores[i]! + monetaryScores[i]!,
+      },
+    }));
+    const storeNames = new Map(stores.map((s) => [s.store.id, s.store.name ?? '']));
+    const customerNames = new Map<string, string>();
+    if (includeNames) {
+      // Names are only requested by the controller for members with customer lookup.
+      for (const s of stores) {
+        const found = await this.details(s.store.id);
+        for (const c of s.customers) customerNames.set(`${s.store.id}:${c.key}`, found.get(c.key)?.name || 'بدون مشخصات');
+      }
+    }
+    const top = includeNames ? [...scored].sort((a, b) => b.amount - a.amount || a.recency - b.recency).slice(0, 10).map((row) => ({
+      key: `${row.customer.store}:${row.customer.key}`,
+      name: customerNames.get(`${row.customer.store}:${row.customer.key}`) ?? 'بدون مشخصات',
+      store: row.customer.store, storeName: storeNames.get(row.customer.store) ?? '',
+      purchases: row.frequency, recency: row.recency, frequency: row.frequency,
+      ltv: money(row.amount), rfm: row.rfm,
+    })) : [];
+    const ltvValues = scored.map((row) => money(row.amount));
+    const totalValue = scored.reduce((sum, row) => sum + row.amount, 0);
+    const rfm = {
+      customers: scored.length,
+      average: {
+        recency: meanValue(recencyScores), frequency: meanValue(frequencyScores), monetary: meanValue(monetaryScores),
+      },
+      distribution: {
+        recency: scoreDistribution(recencyScores), frequency: scoreDistribution(frequencyScores), monetary: scoreDistribution(monetaryScores),
+      },
+      bands: RFM_BANDS.map((band) => {
+        const customers = scored.filter((row) => rfmBand(row.rfm.total).key === band.key).length;
+        return { key: band.key, name: band.name, min: band.min, max: band.max, customers, share: percent(customers, scored.length) };
+      }),
+    };
+
     const { range, earlier } = scope.stores[0]!;
     const describe = (r: Range) => ({ from: isoDay(r.from.day), to: isoDay(r.to.second > 0 ? r.to.day : r.to.day - 1) });
     return {
@@ -231,6 +283,14 @@ export class CustomerService {
       trend: trend.map((t) => ({ ...t, newSales: money(t.newSales), returningSales: money(t.returningSales) })),
       cohorts: cohorts.map((c) => ({ month: c.month, customers: c.customers, returned: c.returned.map((n) => percent(n, c.customers)) })),
       total: everyone.length,
+      ltv: {
+        customers: scored.length,
+        total: money(totalValue),
+        average: money(scored.length ? totalValue / scored.length : 0),
+        median: medianValue(ltvValues),
+        top,
+      },
+      rfm,
       /** How many bought once, twice, three times, and four or more. */
       bought,
       secondPurchase: {

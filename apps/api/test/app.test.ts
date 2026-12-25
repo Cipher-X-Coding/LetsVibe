@@ -293,6 +293,10 @@ describe('customer list', () => {
     const seen = await member('GET', `${base}/customers`);
     assert.equal(seen.status, 200);
     assert.ok(!/sales/i.test(JSON.stringify(seen.body)));
+    assert.deepEqual(seen.body.ltv, { customers: 0, top: [] });
+    assert.deepEqual(seen.body.rfm.bands, []);
+    assert.ok(!('monetary' in seen.body.rfm.average));
+    assert.ok(!('monetary' in seen.body.rfm.distribution));
     assert.equal((await member('GET', `${base}/customers/export?segment=loyal`)).status, 403);
     assert.equal((await client()('GET', `${base}/customers`)).status, 401);
   });

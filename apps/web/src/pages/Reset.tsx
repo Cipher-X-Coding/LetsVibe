@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Field, Form, Logo } from '../ui';
+import { Field, Form, Logo, ThemeToggle } from '../ui';
 
 export function Reset({ token }: { token: string }) {
   const [password, setPassword] = useState('');
@@ -24,6 +24,7 @@ export function Reset({ token }: { token: string }) {
               value={password} onChange={(e) => setPassword(e.target.value)} required />
           </Form>
         )}
+        <ThemeToggle />
       </div>
     </main>
   );

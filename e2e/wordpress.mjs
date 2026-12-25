@@ -1,6 +1,8 @@
 // End-to-end: a real WordPress + WooCommerce store syncing into the real API.
 // Needs: WP_PATH (WooCommerce and the plugin active), wp-cli, and `npm run dev:db` running.
-// Scheduled actions are run by hand here; WP-Cron triggering them is not covered.
+// Set WP_CRON_URL to the site's wp-cron.php to exercise the real HTTP WP-Cron path.
+// Without it, the fallback only runs the hook through WP-CLI; physical server-cron and
+// device checks still belong to the staging checklist in docs/VALIDATION.md.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -13,7 +15,20 @@ const wp = (...args) => execFileSync('wp', [`--path=${process.env.WP_PATH}`, ...
 const php = (code) => wp('eval', code);
 const step = (name) => console.log(`\n✔ ${name}`);
 const flush = () => php('Ravand_Sync::set_state(["retry_after" => 0]); Ravand_Sync::flush();');
+// Make the native event due, then use the same wp-cron.php endpoint as a website visit.
+// WP-CLI's `cron event run` is only a fallback: it does not execute the HTTP cron script.
+const cronFlush = async () => {
+  php('delete_transient("doing_cron"); wp_clear_scheduled_hook("ravand_cron"); wp_schedule_event(time() - 1, "ravand_minute", "ravand_cron");');
+  if (process.env.WP_CRON_URL) {
+    const response = await fetch(process.env.WP_CRON_URL);
+    assert.ok(response.ok, `WP-Cron HTTP response: ${response.status}`);
+  } else {
+    console.warn('WP_CRON_URL is not set; using the WP-CLI hook runner, not full HTTP WP-Cron.');
+    wp('cron', 'event', 'run', 'ravand_cron', '--due-now');
+  }
+};
 const queued = () => Number(php('echo Ravand_Queue::counts()["pending"];'));
+const cronRuns = () => Number(php('echo (int) (Ravand_Sync::state()["cron_runs"] ?? 0);'));
 
 let api;
 async function startApi() {
@@ -87,6 +102,7 @@ try {
   const store = await one('select * from stores where url = $1', wp('option', 'get', 'home').toLowerCase());
   assert.equal(store.import_total, 2);
   assert.equal(store.import_done, 2);
+  assert.equal(Number(php('echo (int) (bool) wp_next_scheduled("ravand_cron");')), 1, 'native WP-Cron safety net is scheduled');
   step('connect and import history');
 
   const screen = () => php('ob_start(); Ravand_Admin::render(); echo ob_get_clean();');
@@ -97,7 +113,11 @@ try {
 
   php(`wc_get_order(${second})->update_status("completed");`);
   php(`wc_create_refund(["order_id" => ${first}, "amount" => "50000"]);`);
-  flush();
+  const beforeCron = cronRuns();
+  await cronFlush();
+  assert.equal(cronRuns(), beforeCron + 1, process.env.WP_CRON_URL
+    ? 'the HTTP WP-Cron request invoked ravand_cron'
+    : 'the WP-CLI fallback invoked ravand_cron');
   assert.equal((await order(second)).status, 'completed');
   assert.equal(Number((await one('select total from refunds where order_id = $1', first)).total), 50000);
   step('status change and refund');
@@ -181,15 +201,26 @@ try {
   assert.deepEqual(cart.items, [{ name: 'سبد رهاشده', quantity: 3 }]);
   step('an unfinished cart arrives with its owner');
 
+  // This order reaches the server before the outage, so its id is known for reconciliation.
+  const fourth = create('processing');
+  flush();
+  assert.ok(await order(fourth));
   await stopApi();
   const third = create('processing');
+  php(`wc_get_order(${fourth})->delete(true);`);
   flush();
   assert.ok(queued() >= 1, 'the order waits while the server is down');
   await startApi();
-  flush();
+  // The outage starts exponential backoff. Move only that clock forward in this
+  // deterministic test; the queued rows and reconciliation still run through WP-Cron.
+  php('Ravand_Sync::set_state(["retry_after" => time() - 1]);');
+  const beforeRecoveryCron = cronRuns();
+  await cronFlush();
+  assert.equal(cronRuns(), beforeRecoveryCron + 1, 'recovery also goes through the native WP-Cron hook');
   assert.equal(queued(), 0);
   assert.ok(await order(third));
-  step('outage loses nothing');
+  assert.equal((await order(fourth)).deleted, true, 'an order deleted during the outage is tombstoned');
+  step('outage loses nothing, and deleted orders are reconciled through WP-Cron');
 
   php('update_option("ravand_settings", ["pii" => false]); Ravand_Sync::set_state(["notify" => true]);');
   flush();

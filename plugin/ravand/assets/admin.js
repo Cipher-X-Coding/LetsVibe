@@ -4,6 +4,25 @@
   var page = document.querySelector('.ravand');
   if (!page) return;
 
+  var themeButton = page.querySelector('[data-ravand-theme]');
+  function applyTheme(theme) {
+    page.setAttribute('data-theme', theme);
+    if (!themeButton) return;
+    var dark = theme === 'dark';
+    themeButton.textContent = dark ? 'پوستهٔ روشن' : 'پوستهٔ تیره';
+    themeButton.setAttribute('aria-pressed', String(dark));
+    themeButton.setAttribute('title', dark ? 'پوستهٔ روشن' : 'پوستهٔ تیره');
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem('ravand-theme'); } catch (e) { /* storage can be blocked */ }
+  applyTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme
+    : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  if (themeButton) themeButton.addEventListener('click', function () {
+    var next = page.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem('ravand-theme', next); } catch (e) { /* as above */ }
+  });
+
   function element(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;

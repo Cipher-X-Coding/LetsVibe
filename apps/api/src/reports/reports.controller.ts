@@ -243,7 +243,7 @@ export class ReportsController {
   async customers(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
     const { group } = parse(z.object({ group: gatewayGroup }), query);
-    const data = await this.people.customers(list, parse(reportQuery, query), new Date(), unit, group);
+    const data = await this.people.customers(list, parse(reportQuery, query), new Date(), unit, group, viewer.sections.includes('lookup'));
     return viewer.hideAmounts ? redactCustomers(data) : data;
   }
 

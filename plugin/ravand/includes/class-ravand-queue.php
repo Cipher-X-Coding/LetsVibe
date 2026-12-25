@@ -8,6 +8,7 @@ defined('ABSPATH') || exit;
 final class Ravand_Queue
 {
     public const MAX_ATTEMPTS = 3;
+    public const SCHEMA_VERSION = 2;
 
     public static function table(): string
     {
@@ -15,11 +16,18 @@ final class Ravand_Queue
         return $wpdb->prefix . 'ravand_queue';
     }
 
+    public static function known_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'ravand_known';
+    }
+
     public static function install(): void
     {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = self::table();
+        $known = self::known_table();
         $charset = $wpdb->get_charset_collate();
         dbDelta("CREATE TABLE $table (
             order_id bigint(20) unsigned NOT NULL,
@@ -30,12 +38,30 @@ final class Ravand_Queue
             PRIMARY KEY  (order_id),
             KEY priority (priority, order_id)
         ) $charset;");
+        // Ids read for sync let a later full scan find orders deleted during an outage.
+        dbDelta("CREATE TABLE $known (
+            order_id bigint(20) unsigned NOT NULL,
+            PRIMARY KEY  (order_id)
+        ) $charset;");
+        update_option('ravand_schema_version', self::SCHEMA_VERSION, false);
+    }
+
+    /** Also upgrades an already-connected installation without running dbDelta on every request. */
+    public static function maybe_install(): void
+    {
+        if ((int) get_option('ravand_schema_version', 0) < self::SCHEMA_VERSION) {
+            self::install();
+        }
     }
 
     /** @param int[] $ids Live changes get priority over the history import. */
     public static function add(array $ids, bool $import = false): void
     {
         global $wpdb;
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($id) => $id > 0));
+        if (!$ids) {
+            return;
+        }
         $table = self::table();
         $flag = $import ? 1 : 0;
         foreach (array_chunk($ids, 500) as $chunk) {
@@ -85,6 +111,59 @@ final class Ravand_Queue
             self::MAX_ATTEMPTS
         ));
         return array('pending' => (int) $row->pending, 'import' => (int) $row->import, 'failed' => (int) $row->failed);
+    }
+
+    /** A manual retry also gives permanently rejected rows a fresh chance. */
+    public static function retry(): void
+    {
+        global $wpdb;
+        $table = self::table();
+        $wpdb->query($wpdb->prepare(
+            "UPDATE $table SET attempts = 0, priority = 0 WHERE attempts >= %d",
+            self::MAX_ATTEMPTS
+        ));
+    }
+
+    /** @return int[] ids read for sync; re-sending them is idempotent */
+    public static function known(): array
+    {
+        global $wpdb;
+        $known = self::known_table();
+        return array_map('intval', $wpdb->get_col("SELECT order_id FROM $known"));
+    }
+
+    /** @param int[] $ids */
+    public static function remember(array $ids): void
+    {
+        global $wpdb;
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($id) => $id > 0));
+        if (!$ids) {
+            return;
+        }
+        $known = self::known_table();
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $values = implode(',', array_map(static fn($id) => sprintf('(%d)', $id), $chunk));
+            $wpdb->query("INSERT IGNORE INTO $known (order_id) VALUES $values");
+        }
+    }
+
+    /** @param int[] $ids */
+    public static function forget(array $ids): void
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($id) => $id > 0));
+        if (!$ids) {
+            return;
+        }
+        global $wpdb;
+        $known = self::known_table();
+        // Every value is an integer after the map above, so this is not user-supplied SQL.
+        $wpdb->query("DELETE FROM $known WHERE order_id IN (" . implode(',', $ids) . ')');
+    }
+
+    public static function clear_known(): void
+    {
+        global $wpdb;
+        $wpdb->query('DELETE FROM ' . self::known_table());
     }
 
     public static function clear(): void

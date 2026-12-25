@@ -53,6 +53,7 @@ function MemberCard({ member, stores, path, reload, isAdmin }: {
 }) {
   const [grant, setGrant] = useState<Grant>();
   const [reset, setReset] = useState<{ link?: string; error?: string }>();
+  const [failed, setFailed] = useState('');
   return (
     <div className="member">
       <div className="row">
@@ -82,13 +83,18 @@ function MemberCard({ member, stores, path, reload, isAdmin }: {
             {grant ? 'بستن' : 'ویرایش دسترسی'}
           </button>
           <button type="button" className="ghost danger" onClick={async () => {
-            if (await ask({ title: `دسترسی «${member.name}» حذف شود؟`, yes: 'حذف دسترسی', danger: true }) === null) return;
-            await api(`${path}/members/${member.userId}`, 'DELETE');
-            await reload();
+            try {
+              setFailed('');
+              if (await ask({ title: `دسترسی «${member.name}» حذف شود؟`, yes: 'حذف دسترسی', danger: true }) === null) return;
+              await api(`${path}/members/${member.userId}`, 'DELETE');
+              await reload();
+            } catch (e) {
+              setFailed((e as Error).message);
+            }
           }}>حذف</button>
         </span>
       </div>
-      {reset?.error && <p className="error" role="alert">{reset.error}</p>}
+      {(reset?.error || failed) && <p className="error" role="alert">{reset?.error || failed}</p>}
       {reset?.link && (
         <div className="notice">
           <p>این لینک را فقط به خود «{member.name}» بدهید. یک‌بارمصرف است و ۲۴ ساعت اعتبار دارد.</p>
@@ -118,6 +124,7 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
     return { members, invites, stores };
   }, [path]);
   const { data, error, reload } = useLoad(load);
+  const [actionError, setActionError] = useState('');
   const [label, setLabel] = useState('');
   const [grant, setGrant] = useState<Grant>({ sections: ['overview'], allStores: true, storeIds: [], hideAmounts: false });
   const [link, setLink] = useState('');
@@ -137,6 +144,7 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
       </div>
       {authDisabled && <p className="notice">ورود موقتاً خاموش است؛ لینک دعوت تا روشن‌شدن دوبارهٔ ورود قابل پذیرفتن نیست.</p>}
       <Status error={error} loading={!data} />
+      {actionError && <p className="error" role="alert">{actionError}</p>}
       {data && (
         <>
           {(inviting || alone) && <div className="card">
@@ -174,9 +182,14 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
             <div className="card row" key={i.id}>
               <span><b>{i.label}</b> <span className="muted">تا {new Date(i.expiresAt).toLocaleDateString('fa-IR')}</span></span>
               <button type="button" className="ghost danger" onClick={async () => {
-                await api(`${path}/invites/${i.id}`, 'DELETE');
-                setLink('');
-                await reload();
+                try {
+                  setActionError('');
+                  await api(`${path}/invites/${i.id}`, 'DELETE');
+                  setLink('');
+                  await reload();
+                } catch (e) {
+                  setActionError((e as Error).message);
+                }
               }}>لغو</button>
             </div>
           ))}
