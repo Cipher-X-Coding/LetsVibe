@@ -75,11 +75,16 @@ export interface NextAction {
 }
 export type CategoryShareBasis = 'sales' | 'grossProfit' | 'netProfit';
 export interface CategoryShare {
-  userId: string; basis: CategoryShareBasis; percent: number;
+  userId?: string; personId?: string; basis: CategoryShareBasis; percent: number;
+}
+export interface CategorySharePerson {
+  userId?: string; personId?: string; name: string;
+  role: 'owner' | 'member' | 'invitee'; status?: 'joined' | 'pending';
 }
 export interface CategoryShareRow {
   storeId: string; storeName: string; currency: string; groupKey: string; groupName: string;
-  userId: string; userName: string; role: 'owner' | 'member';
+  userId: string | null; personId?: string; userName: string;
+  role: 'owner' | 'member' | 'invitee'; status?: 'joined' | 'pending';
   basis: CategoryShareBasis; percent: number; baseAmount: number; amount: number;
 }
 

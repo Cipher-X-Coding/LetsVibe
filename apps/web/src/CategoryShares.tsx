@@ -16,11 +16,12 @@ export function CategoryShares({ rows }: { rows: readonly CategoryShareRow[] }) 
             const amount = amountIn(['IR', 'IRT', 'IRR'].includes(item.currency) ? 'IR' : item.currency);
             const money = currencyName(item.currency);
             return (
-              <tr key={`${item.storeId}:${item.groupKey}:${item.userId}:${index}`}>
+              <tr key={`${item.storeId}:${item.groupKey}:${item.personId ?? item.userId ?? 'person'}:${index}`}>
                 <th scope="row">
                   {item.groupName}{item.storeName && <small className="muted"> · {item.storeName}</small>}
                 </th>
-                <td>{item.userName} <small className="muted">({item.role === 'owner' ? 'مالک' : 'عضو'})</small></td>
+                <td>{item.userName} <small className="muted">({item.status === 'pending' || item.role === 'invitee'
+                  ? 'در انتظار پیوستن' : item.role === 'owner' ? 'مالک' : 'عضو'})</small></td>
                 <td>
                   {CATEGORY_SHARE_BASIS_LABELS[item.basis]}
                   <small className="muted block">مبنا: {amount(item.baseAmount)} {money}</small>

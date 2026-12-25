@@ -3,16 +3,27 @@ export const CATEGORY_SHARE_BASES = ['sales', 'grossProfit', 'netProfit'] as con
 export type CategoryShareBasis = (typeof CATEGORY_SHARE_BASES)[number];
 
 export interface CategoryShare {
-  userId: string;
+  /** A real account, used by the original member-based allocations. */
+  userId?: string;
+  /** A predefined workspace person, including one whose invite is still pending. */
+  personId?: string;
   basis: CategoryShareBasis;
   percent: number;
 }
 
+/** The stable identity used to prevent the same person appearing twice in a split. */
+export const sharePersonKey = (share: Pick<CategoryShare, 'userId' | 'personId'>) => share.personId ?? share.userId ?? '';
+
 export interface CategorySharePerson {
-  userId: string;
+  userId?: string;
+  personId?: string;
   name: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'member' | 'invitee';
+  status?: 'joined' | 'pending';
 }
+
+/** Once both references resolve, they must have one canonical identity. */
+export const categorySharePersonKey = (person: Pick<CategorySharePerson, 'userId' | 'personId'>) => person.userId ?? person.personId ?? '';
 
 export interface CategoryShareFigures {
   key: string;
@@ -41,9 +52,13 @@ export interface CategoryShareRow {
   currency: string;
   groupKey: string;
   groupName: string;
-  userId: string;
+  /** Null only for a predefined person who has not joined yet. */
+  userId: string | null;
+  /** Present when the share names a predefined person explicitly. */
+  personId?: string;
   userName: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'member' | 'invitee';
+  status?: 'joined' | 'pending';
   basis: CategoryShareBasis;
   percent: number;
   /** The selected basis before applying the person's percent. */
@@ -93,7 +108,8 @@ export function categoryShareBase(figures: CategoryShareFigures, basis: Category
 export function categoryShareRows(
   stores: readonly CategoryShareStore[], people: readonly CategorySharePerson[], selectedGroup: string | null = null,
 ): CategoryShareRow[] {
-  const peopleById = new Map(people.map((person) => [person.userId, person]));
+  const peopleByUser = new Map(people.filter((person) => person.userId).map((person) => [person.userId!, person]));
+  const peopleByPerson = new Map(people.filter((person) => person.personId).map((person) => [person.personId!, person]));
   const selected = selectedGroup === null ? null : categoryShareKey(selectedGroup);
   const rows: CategoryShareRow[] = [];
   for (const store of stores) {
@@ -102,31 +118,42 @@ export function categoryShareRows(
       const key = categoryShareKey(group.name);
       if (selected !== null && key !== selected) continue;
       if (!group.shares?.length) continue;
-      const current = group.shares.filter((share) => peopleById.has(share.userId));
+      const resolved = group.shares.map((share) => ({
+        share,
+        person: share.personId ? peopleByPerson.get(share.personId)
+          : share.userId ? peopleByUser.get(share.userId) : undefined,
+      }));
       // Never calculate a partial split. The owner can repair it in Store Settings.
-      if (current.length !== group.shares.length) {
-        throw new CategoryShareConfigurationError(`شخصی در دستهٔ «${group.name}» دیگر عضو workspace نیست`);
+      // A pending predefined person is valid; a person outside this workspace is not.
+      if (resolved.some(({ share, person }) => !person || (!!share.userId === !!share.personId))) {
+        throw new CategoryShareConfigurationError(`شخصی در دستهٔ «${group.name}» دیگر عضو یا معرفی‌شدهٔ workspace نیست`);
       }
-      if (new Set(current.map((share) => share.userId)).size !== current.length) {
+      const current = resolved as { share: CategoryShare; person: CategorySharePerson }[];
+      if (new Set(current.map(({ person }) => categorySharePersonKey(person))).size !== current.length) {
         throw new CategoryShareConfigurationError(`هر شخص فقط یک بار در دستهٔ «${group.name}» باشد`);
       }
-      if (current.some((share) => !Number.isFinite(share.percent) || share.percent < 0 || share.percent > 100)) {
+      if (current.some(({ share }) => !Number.isFinite(share.percent) || share.percent < 0 || share.percent > 100)) {
         throw new CategoryShareConfigurationError(`درصد سهم افراد دستهٔ «${group.name}» باید بین ۰ تا ۱۰۰ باشد`);
       }
-      if (current.some((share) => !CATEGORY_SHARE_BASES.includes(share.basis))) {
+      if (current.some(({ share }) => !CATEGORY_SHARE_BASES.includes(share.basis))) {
         throw new CategoryShareConfigurationError(`مبنای سهم افراد دستهٔ «${group.name}» معتبر نیست`);
       }
-      if (!categoryShareTotalIs100(current)) {
+      if (!categoryShareTotalIs100(current.map(({ share }) => share))) {
         throw new CategoryShareConfigurationError(`جمع درصد سهم افراد دستهٔ «${group.name}» باید دقیقاً ۱۰۰ باشد`);
       }
       const figure = figures.get(key);
       if (!figure) continue;
-      for (const share of current) {
-        const person = peopleById.get(share.userId)!;
+      for (const { share, person } of current) {
         const baseAmount = categoryShareBase(figure, share.basis);
+        // Existing user-based rows keep their original shape.  The extra
+        // identity/status is needed only for an explicit predefined person or
+        // a person who has not joined yet.
+        const named = !!share.personId || !person.userId;
         rows.push({
           storeId: store.id, storeName: store.name ?? '', currency: store.currency ?? '', groupKey: key, groupName: figure.name || group.name,
-          userId: person.userId, userName: person.name, role: person.role,
+          userId: person.userId ?? null,
+          ...(named && person.personId ? { personId: person.personId } : {}),
+          userName: person.name, role: person.role, ...(named && person.status ? { status: person.status } : {}),
           basis: share.basis, percent: share.percent, baseAmount,
           amount: money(baseAmount * share.percent / 100),
         });

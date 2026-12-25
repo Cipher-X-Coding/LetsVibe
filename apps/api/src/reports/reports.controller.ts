@@ -6,7 +6,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser, type User } from '../auth/session.js';
 import { DB, type Db } from '../db/db.js';
-import { dashboardPreferences, members, occasions, stores, users, workspaces } from '../db/schema.js';
+import { dashboardPreferences, members, occasions, stores, users, workspacePeople, workspaces } from '../db/schema.js';
 import { renameChannels } from '../cash/channels.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
@@ -35,7 +35,8 @@ import {
 } from './dashboard-preferences.js';
 import { TimeService } from './time.service.js';
 import {
-  CATEGORY_SHARE_BASES, CategoryShareConfigurationError, categoryShareTotalIs100, categoryShareRows,
+  CATEGORY_SHARE_BASES, CategoryShareConfigurationError, categorySharePersonKey, categoryShareTotalIs100, categoryShareRows,
+  sharePersonKey, type CategorySharePerson,
 } from './category-shares.js';
 
 const day = z.iso.date('تاریخ معتبر نیست');
@@ -68,10 +69,13 @@ const goalTarget = z.object({
   .refine((t) => t.amount === undefined || !!t.currency, 'واحد پول هدف فروش را مشخص کنید');
 
 const categoryShare = z.object({
-  userId: uuid,
+  // `userId` keeps existing allocations working; `personId` also names a
+  // predefined person who has not accepted an invitation yet.
+  userId: uuid.optional(),
+  personId: uuid.optional(),
   basis: z.enum(CATEGORY_SHARE_BASES),
   percent: z.number().finite().min(0, 'درصد باید بین ۰ تا ۱۰۰ باشد').max(100, 'درصد باید بین ۰ تا ۱۰۰ باشد'),
-});
+}).refine((share) => !!share.userId !== !!share.personId, 'یکی از شناسهٔ شخص یا کاربر را مشخص کنید');
 
 const paymentGroup = z.object({
   name: z.string().trim().min(1, 'برای هر دسته نام بنویسید').max(40, 'نام دسته حداکثر ۴۰ حرف است'),
@@ -82,7 +86,7 @@ const paymentGroup = z.object({
   shares: z.array(categoryShare).max(1000).optional(),
 }).refine((group) => {
   if (!group.shares?.length) return true;
-  if (new Set(group.shares.map((share) => share.userId)).size !== group.shares.length) return false;
+  if (new Set(group.shares.map(sharePersonKey)).size !== group.shares.length) return false;
   return categoryShareTotalIs100(group.shares);
 }, 'مجموع درصد سهم افراد هر دسته باید ۱۰۰ و هر شخص فقط یک بار باشد');
 
@@ -96,6 +100,8 @@ const settings = z.object({
       return new Set(all).size === all.length;
     }, 'هر درگاه فقط در یک دسته می‌تواند باشد')
     .optional(),
+  /** Null opens on all gateways; an empty string opens on ungrouped gateways. */
+  defaultChannel: z.string().max(100).nullable().optional(),
   groupsOnDashboard: z.boolean().optional(),
   alerts: z.object({
     off: z.array(z.enum(ALERT_KINDS)).max(ALERT_KINDS.length),
@@ -138,7 +144,8 @@ const gatewayGroup = z.string().max(100).optional();
 
 /** The gateway group the whole dashboard is narrowed to, by name; empty for gateways in no group. */
 const narrowed = z.object({ channel: z.string().max(100).optional() });
-type Grouped = ReportStore & { paymentGroups: { name: string; gateways: string[] }[]; groupsOnDashboard: boolean };
+type ChannelStore = { paymentGroups: { name: string; gateways: string[] }[]; groupsOnDashboard: boolean };
+type Grouped = ReportStore & ChannelStore;
 
 const lateKind = z.enum(['slipping', 'due']).default('slipping');
 
@@ -188,15 +195,28 @@ export class ReportsController {
     const workspaceId = parse(uuid, wid);
     const visible = await this.access.visibleStores(workspaceId, user.id);
     const ids = visible.map((store) => store.id);
-    if (!ids.length) return { preferences: {}, combined: [...DEFAULT_DASHBOARD_WIDGETS] };
-    const rows = await this.db.select().from(dashboardPreferences).where(and(
-      eq(dashboardPreferences.workspaceId, workspaceId), eq(dashboardPreferences.userId, user.id),
-      inArray(dashboardPreferences.storeId, ids),
-    ));
-    const byStore = new Map(rows.map((row) => [row.storeId, row]));
+    if (!ids.length) return { preferences: {}, combined: [...DEFAULT_DASHBOARD_WIDGETS], defaults: {}, combinedDefault: '*' };
+    const [rows, preferences, viewer] = await Promise.all([
+      this.db.select({
+        id: stores.id, defaultChannel: stores.defaultChannel, paymentGroups: stores.paymentGroups,
+        groupsOnDashboard: stores.groupsOnDashboard,
+      }).from(stores).where(inArray(stores.id, ids)),
+      this.db.select().from(dashboardPreferences).where(and(
+        eq(dashboardPreferences.workspaceId, workspaceId), eq(dashboardPreferences.userId, user.id),
+        inArray(dashboardPreferences.storeId, ids),
+      )),
+      this.access.rights(workspaceId, user.id),
+    ]);
+    const byStore = new Map(preferences.map((row) => [row.storeId, row]));
+    const defaults = Object.fromEntries(rows.map((store) => [store.id, this.defaultChannelFor(store, viewer.sections)]));
+    const choices = rows.map((store) => defaults[store.id]!);
     return {
       preferences: Object.fromEntries(ids.map((id) => [id, selectedDashboardWidgets(byStore.get(id))])),
       combined: commonDashboardWidgets(ids.map((id) => byStore.get(id))),
+      defaults,
+      // A combined view can only open on one group when every visible store
+      // agrees; otherwise the safe and useful choice is the whole business.
+      combinedDefault: choices.length && choices.every((choice) => choice === choices[0]) ? choices[0] : '*',
     };
   }
 
@@ -579,7 +599,9 @@ export class ReportsController {
       saleStatuses: store.saleStatuses, displayUnit: store.displayUnit, currency: store.currency,
       seenStatuses: rows.map((r) => r.status),
       paymentGroups: store.paymentGroups,
+      defaultChannel: store.defaultChannel,
       groupsOnDashboard: store.groupsOnDashboard,
+      sharePeople: await this.workspacePeople(store.workspaceId),
       gatewayFees: store.gatewayFees,
       alerts: store.alerts,
       monthlyTarget: store.monthlyTarget,
@@ -597,15 +619,37 @@ export class ReportsController {
   async update(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
     const store = await this.owned(wid, sid, user);
     const { monthlyQuantityTarget, ...next } = parse(settings, body);
+    const groups = next.paymentGroups ?? store.paymentGroups;
+    // The dashboard uses '*' for its temporary all-gateways choice; accept it
+    // here too, while storing the database's null representation.
+    const requestedDefault = next.defaultChannel === '*' ? null : next.defaultChannel;
+    if (requestedDefault !== undefined && requestedDefault !== null && requestedDefault !== ''
+      && !groups.some((group) => matching(group.name) === matching(requestedDefault))) {
+      throw new BadRequestException('دستهٔ پیش‌فرض در تنظیمات همین فروشگاه وجود ندارد');
+    }
     if (next.paymentGroups) {
       const people = await this.workspacePeople(store.workspaceId);
-      const ids = new Set(people.map((person) => person.userId));
-      if (next.paymentGroups.some((group) => group.shares?.some((share) => !ids.has(share.userId)))) {
-        throw new BadRequestException('سهم باید برای مالک یا عضو همین workspace باشد');
+      const ids = new Set(people.flatMap((person) => [person.userId, person.personId].filter((id): id is string => !!id)));
+      if (next.paymentGroups.some((group) => group.shares?.some((share) => !ids.has(sharePersonKey(share))))) {
+        throw new BadRequestException('سهم باید برای مالک، عضو یا شخص معرفی‌شدهٔ همین workspace باشد');
+      }
+      if (next.paymentGroups.some((group) => {
+        const keys = (group.shares ?? []).map((share) => {
+          const person = people.find((candidate) => share.personId
+            ? candidate.personId === share.personId : candidate.userId === share.userId);
+          return person ? categorySharePersonKey(person) : sharePersonKey(share);
+        });
+        return new Set(keys).size !== keys.length;
+      })) {
+        throw new BadRequestException('هر شخص فقط یک بار در دسته باشد');
       }
     }
+    const defaultChannel = requestedDefault !== undefined ? requestedDefault
+      : next.paymentGroups ? this.defaultChannelAfterRename(store.defaultChannel, store.paymentGroups, next.paymentGroups)
+        : store.defaultChannel;
     await this.db.update(stores).set({
       ...next,
+      defaultChannel,
       ...(monthlyQuantityTarget !== undefined ? {
         monthlyQuantityTarget: monthlyQuantityTarget === null ? null : String(monthlyQuantityTarget),
       } : {}),
@@ -639,16 +683,35 @@ export class ReportsController {
     return { ok: true };
   }
 
-  private async workspacePeople(workspaceId: string) {
+  private async workspacePeople(workspaceId: string): Promise<CategorySharePerson[]> {
     const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
     const [owner] = await this.db.select().from(users).where(eq(users.id, workspace!.ownerId));
-    const rows = await this.db.select({ user: users }).from(members)
-      .innerJoin(users, eq(users.id, members.userId))
-      .where(eq(members.workspaceId, workspaceId)).orderBy(members.createdAt);
-    return [
-      { userId: owner!.id, name: owner!.name, role: 'owner' as const },
+    const [rows, defined] = await Promise.all([
+      this.db.select({ member: members, user: users }).from(members)
+        .innerJoin(users, eq(users.id, members.userId))
+        .where(eq(members.workspaceId, workspaceId)).orderBy(members.createdAt),
+      this.db.select().from(workspacePeople).where(eq(workspacePeople.workspaceId, workspaceId))
+        .orderBy(workspacePeople.createdAt),
+    ]);
+    const actual: CategorySharePerson[] = [
+      { userId: owner!.id, name: owner!.name, role: 'owner' },
       ...rows.map(({ user }) => ({ userId: user.id, name: user.name, role: 'member' as const })),
     ];
+    const actualByUser = new Map(actual.map((person) => [person.userId!, person]));
+    const linked = new Map(defined.filter((person) => person.userId && actualByUser.has(person.userId))
+      .map((person) => [person.userId!, person]));
+    const result: CategorySharePerson[] = actual.map((person) => {
+      const named = linked.get(person.userId!);
+      return named ? { ...person, personId: named.id, name: named.name, status: 'joined' } : person;
+    });
+    // A predefined row is not another member until its invite is accepted.  If
+    // its account has since left, keep it as a named person rather than silently
+    // turning it back into a user-based grant.
+    for (const person of defined) {
+      if (person.userId && actualByUser.has(person.userId)) continue;
+      result.push({ personId: person.id, name: person.name, role: 'invitee', status: 'pending' });
+    }
+    return result;
   }
 
   private async dashboardPeople(store: typeof stores.$inferSelect) {
@@ -661,7 +724,13 @@ export class ReportsController {
     const widgetsFor = (userId: string) => selectedDashboardWidgets(
       preferences.find((row) => row.userId === userId),
     );
-    return people.map((person) => ({ ...person, widgets: widgetsFor(person.userId) }));
+    // Dashboard layouts belong to real accounts only; a pending person can be
+    // allocated a share without receiving a dashboard or workspace login.
+    return people.filter((person) => person.userId && (person.role === 'owner' || person.role === 'member'))
+      .map((person) => ({
+        userId: person.userId!, name: person.name, role: person.role === 'owner' ? 'owner' as const : 'member' as const,
+        widgets: widgetsFor(person.userId!),
+      }));
   }
 
   /** Calculate store-specific shares from the same profit figures used by the reports. */
@@ -700,11 +769,36 @@ export class ReportsController {
     return { uncosted: Number(rows[0]!.uncosted), cash: !!workspace!.cashSince };
   }
 
+  /** Keep a store's opening group with it when its group is renamed; removing it returns to all gateways. */
+  private defaultChannelAfterRename(
+    current: string | null, before: { name: string; gateways: string[] }[], after: { name: string; gateways: string[] }[],
+  ): string | null {
+    if (current === null || current === '') return current;
+    if (current === '*') return null;
+    const key = matching(current);
+    const kept = after.find((group) => matching(group.name) === key);
+    if (kept) return kept.name;
+    const old = before.find((group) => matching(group.name) === key);
+    if (!old) return null;
+    const renamed = after.find((group) => !before.some((candidate) => matching(candidate.name) === matching(group.name))
+      && group.gateways.some((gateway) => old.gateways.includes(gateway)));
+    return renamed?.name ?? null;
+  }
+
+  /** A member only gets an opening group they are actually allowed to choose. */
+  private defaultChannelFor(store: ChannelStore & { defaultChannel: string | null }, sections: readonly string[]): string {
+    const value = store.defaultChannel ?? '*';
+    const allowed = this.channels([store], sections);
+    if (value === '*' || !allowed.length) return '*';
+    if (value === '' || allowed.some((name) => matching(name) === matching(value))) return value;
+    return '*';
+  }
+
   /**
    * The owner's gateway groups a member may narrow the dashboard by: theirs to see with the breakdown section,
    * or when the owner has put the groups on the dashboard. Groups of the same name are one across stores.
    */
-  private channels(list: Grouped[], sections: readonly string[]) {
+  private channels(list: ChannelStore[], sections: readonly string[]) {
     const open = sections.includes('breakdown') ? list : list.filter((s) => s.groupsOnDashboard);
     return [...new Map(open.flatMap((s) => s.paymentGroups).map((g) => [matching(g.name), g.name])).values()];
   }

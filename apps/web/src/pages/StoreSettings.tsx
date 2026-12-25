@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router';
 import {
-  api, currencyName, ORDER_STATUSES as STATUSES, type CategoryShare, type CategoryShareBasis, type Workspace,
+  api, currencyName, ORDER_STATUSES as STATUSES, type CategoryShare, type CategoryShareBasis, type CategorySharePerson, type Workspace,
 } from '../api';
 import {
   DASHBOARD_WIDGET_LABELS, DASHBOARD_WIDGETS, type DashboardWidget,
@@ -22,8 +22,9 @@ interface Settings {
     name: string; gateways: string[];
     target?: { amount?: number; currency?: string; quantity?: number } | null;
     shares?: CategoryShare[];
-  }[]; seenGateways: string[]; groupsOnDashboard: boolean;
+  }[]; seenGateways: string[]; groupsOnDashboard: boolean; defaultChannel: string | null;
   dashboardPeople: { userId: string; name: string; role: 'owner' | 'member'; widgets: DashboardWidget[] }[];
+  sharePeople: CategorySharePerson[];
   gatewayFees: {
     gateway: string; percent: number; tax?: number; stages?: { share: number; months: number; day: number }[];
     earlier?: { before: string; percent: number; tax?: number }[];
@@ -44,6 +45,9 @@ const fa = (n: number) => n.toLocaleString('fa-IR', { maximumFractionDigits: 4, 
 const shareText = (n: number) => String(n)
   .replace(/[0-9]/g, (digit) => String.fromCharCode(0x06f0 + Number(digit)))
   .replace('.', '٫');
+const personRef = (share: CategoryShare) => share.userId ? `user:${share.userId}` : `person:${share.personId ?? ''}`;
+const personValue = (ref: string): Pick<CategoryShare, 'userId' | 'personId'> => ref.startsWith('person:')
+  ? { personId: ref.slice(7) } : { userId: ref.slice(5) };
 
 /** A gateway's terms as typed. */
 interface Terms {
@@ -78,13 +82,14 @@ function termsOf(gateway: string, t: Terms) {
 const MONEY = [['IRT', 'تومان'], ['IRR', 'ریال']] as const;
 
 interface DraftTarget { amount: string; quantity: string }
-interface DraftShare { userId: string; basis: CategoryShareBasis; percent: string }
+/** `person:` names a predefined person; `user:` names a real account. */
+interface DraftShare { person: string; basis: CategoryShareBasis; percent: string }
 interface DraftGroup { name: string; gateways: string[]; target: DraftTarget; shares: DraftShare[] }
 
 /** What the owner can change, as it stands in the fields. */
 interface Draft {
   saleStatuses: string[]; displayUnit: Settings['displayUnit'];
-  paymentGroups: DraftGroup[]; groupsOnDashboard: boolean;
+  paymentGroups: DraftGroup[]; groupsOnDashboard: boolean; defaultChannel: string;
   dashboard: Record<string, DashboardWidget[]>;
   // Kept as typed, so a half-written number is not rewritten under the cursor.
   fees: Record<string, Terms>;
@@ -104,6 +109,7 @@ const draftOf = (s: Settings): Draft => {
     ? amount * rials(currency) / rials(unit) : amount);
   return {
     saleStatuses: s.saleStatuses, displayUnit: s.displayUnit, groupsOnDashboard: s.groupsOnDashboard,
+    defaultChannel: s.defaultChannel ?? '*',
     dashboard: Object.fromEntries((s.dashboardPeople ?? []).map((person) => [person.userId, [...person.widgets]])),
     paymentGroups: s.paymentGroups.map((g) => ({
       name: g.name, gateways: g.gateways,
@@ -112,7 +118,7 @@ const draftOf = (s: Settings): Draft => {
         quantity: g.target?.quantity !== undefined ? fa(g.target.quantity) : '',
       },
       shares: (g.shares ?? []).map((share) => ({
-        userId: share.userId, basis: share.basis, percent: shareText(share.percent),
+        person: personRef(share), basis: share.basis, percent: shareText(share.percent),
       })),
     })),
     // A saved zero is shown as written: it says the gateway keeps nothing, not that nobody has said.
@@ -135,10 +141,10 @@ const dashboardComparable = (d: Draft) => JSON.stringify(
 
 /** The same choices read the same, in whatever order they were made. */
 const settingsComparable = (d: Draft) => JSON.stringify([
-  [...d.saleStatuses].sort(), d.displayUnit, d.groupsOnDashboard,
+  [...d.saleStatuses].sort(), d.displayUnit, d.groupsOnDashboard, d.defaultChannel,
   d.paymentGroups.map((g) => [
     g.name, [...g.gateways].sort(), g.target.amount.trim(), g.target.quantity.trim(),
-    g.shares.map((share) => [share.userId, share.basis, share.percent.trim()]),
+    g.shares.map((share) => [share.person, share.basis, share.percent.trim()]),
   ]),
   Object.entries(d.fees).filter(([, t]) => charges(t)).sort(([a], [b]) => a.localeCompare(b)),
   [...d.alerts.off].sort(), d.alerts.delayedDays, d.target.trim(), d.quantityTarget.trim(),
@@ -244,16 +250,28 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
   const statuses = [...new Set([...Object.keys(STATUSES), ...data.seenStatuses, ...data.saleStatuses])].filter((s) => s !== 'refunded');
   const money = currencyName(value.displayUnit ?? data.currency);
   const groupName = (i: number) => groups[i]!.name.trim() || `دستهٔ بی‌نام ${fa(i + 1)}`;
+  const defaultChannelOptions: [string, string][] = [
+    ['*', 'همهٔ درگاه‌ها'],
+    ...groups.filter((group) => group.name.trim()).map((group) => [group.name, group.name] as [string, string]),
+    ...(groups.length ? [['', 'بدون دسته (مشترک)'] as [string, string]] : []),
+  ];
   const place = (gateway: string, index: number) => change({
     paymentGroups: groups.map((g, i) => ({ ...g, gateways: [...g.gateways.filter((x) => x !== gateway), ...(i === index ? [gateway] : [])] })),
   });
   const setShares = (index: number, shares: DraftShare[]) => change({
     paymentGroups: groups.map((group, i) => i === index ? { ...group, shares } : group),
   });
-  const sharePeople = (currentId?: string) => {
-    const people = (data.dashboardPeople ?? []).map(({ userId, name }) => ({ userId, name }));
-    if (currentId && !people.some((person) => person.userId === currentId)) {
-      people.push({ userId: currentId, name: 'عضو خارج‌شدهٔ workspace' });
+  const sharePeople = (currentRef?: string) => {
+    const source: CategorySharePerson[] = data.sharePeople ?? data.dashboardPeople ?? [];
+    const people = source.map((person) => ({
+      // Once a predefined person has joined, either reference identifies the
+      // same real account.  Prefer that account so older saved shares keep
+      // selecting the same option instead of becoming an unknown person.
+      ref: person.userId ? `user:${person.userId}` : `person:${person.personId ?? ''}`,
+      name: person.name, status: person.status,
+    }));
+    if (currentRef && !people.some((person) => person.ref === currentRef)) {
+      people.push({ ref: currentRef, name: 'شخص خارج‌شدهٔ workspace', status: 'pending' as const });
     }
     return people;
   };
@@ -262,7 +280,7 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
   }));
   const shareTotal = (shares: readonly DraftShare[]) => categorySharePercentTotal(shareValues(shares));
   const sharesAre100 = (shares: readonly DraftShare[]) => (
-    new Set(shares.map((share) => share.userId)).size === shares.length
+    new Set(shares.map((share) => share.person)).size === shares.length
     && shares.every((share) => {
       const percent = percentOf(share.percent);
       return !!share.percent.trim() && Number.isFinite(percent) && percent >= 0 && percent <= 100;
@@ -293,7 +311,7 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
         const paymentGroups = value!.paymentGroups.map((g) => {
           const amount = goalNumber(g.target.amount, `هدف فروش دستهٔ ${g.name}`);
           const quantity = goalNumber(g.target.quantity, `هدف تعداد کالای دستهٔ ${g.name}`);
-          if (new Set(g.shares.map((share) => share.userId)).size !== g.shares.length) {
+          if (new Set(g.shares.map((share) => share.person)).size !== g.shares.length) {
             throw new Error(`هر شخص فقط یک بار در دستهٔ «${g.name}» باشد`);
           }
           const shares = g.shares.map((share) => {
@@ -301,7 +319,7 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
             if (!share.percent.trim() || !Number.isFinite(percent) || percent < 0 || percent > 100) {
               throw new Error(`درصد سهم هر شخص در دستهٔ «${g.name}» باید بین ۰ تا ۱۰۰ باشد`);
             }
-            return { userId: share.userId, basis: share.basis, percent };
+            return { ...personValue(share.person), basis: share.basis, percent };
           });
           if (shares.length && !categoryShareTotalIs100(shares)) {
             throw new Error(`جمع درصد سهم افراد دستهٔ «${g.name}» باید دقیقاً ۱۰۰ باشد`);
@@ -316,7 +334,9 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
         });
         await api(`${path}/settings`, 'PATCH', {
           saleStatuses: value!.saleStatuses, displayUnit: value!.displayUnit, paymentGroups,
-          groupsOnDashboard: value!.groupsOnDashboard, gatewayFees, alerts: value!.alerts,
+          groupsOnDashboard: value!.groupsOnDashboard,
+          defaultChannel: value!.defaultChannel === '*' ? null : value!.defaultChannel,
+          gatewayFees, alerts: value!.alerts,
           monthlyTarget: target ? { amount: target, currency: unit } : null,
           monthlyQuantityTarget: quantityTarget || null,
         });
@@ -405,10 +425,10 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
                   <span>تقسیم سهم افراد این دسته</span>
                   <input type="checkbox" role="switch" checked={group.shares.length > 0} onChange={(e) => {
                     if (!e.target.checked) { setShares(i, []); return; }
-                    const people = data.dashboardPeople ?? [];
+                    const people = sharePeople();
                     const cents = Math.floor(10000 / Math.max(people.length, 1));
                     setShares(i, people.map((person, j) => ({
-                      userId: person.userId, basis: 'sales',
+                      person: person.ref, basis: 'sales',
                       percent: shareText(j === people.length - 1 ? (10000 - cents * (people.length - 1)) / 100 : cents / 100),
                     })));
                   }} />
@@ -419,9 +439,11 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
                       جمع درصد: {fa(shareTotal(group.shares))}٪؛ باید دقیقاً ۱۰۰٪ باشد.
                     </p>
                     {group.shares.map((share, j) => (
-                      <div className="share-row" key={`${share.userId}:${j}`}>
-                        <select aria-label={`شخص سهم ${groupName(i)}`} value={share.userId} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, userId: e.target.value } : item))}>
-                          {sharePeople(share.userId).map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}
+                      <div className="share-row" key={`${share.person}:${j}`}>
+                        <select aria-label={`شخص سهم ${groupName(i)}`} value={share.person} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, person: e.target.value } : item))}>
+                          {sharePeople(share.person).map((person) => <option key={person.ref} value={person.ref}>
+                            {person.name}{person.status === 'pending' ? ' (در انتظار پیوستن)' : ''}
+                          </option>)}
                         </select>
                         <select aria-label={`مبنای سهم ${groupName(i)}`} value={share.basis} onChange={(e) => setShares(i, group.shares.map((item, k) => k === j ? { ...item, basis: e.target.value as CategoryShareBasis } : item))}>
                           {CATEGORY_SHARE_BASES.map((basis) => <option key={basis} value={basis}>{CATEGORY_SHARE_BASIS_LABELS[basis]}</option>)}
@@ -431,8 +453,8 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
                       </div>
                     ))}
                     <button type="button" className="ghost" onClick={() => {
-                      const person = sharePeople().find((candidate) => !group.shares.some((share) => share.userId === candidate.userId));
-                      if (person) setShares(i, [...group.shares, { userId: person.userId, basis: 'sales', percent: '0' }]);
+                      const person = sharePeople().find((candidate) => !group.shares.some((share) => share.person === candidate.ref));
+                      if (person) setShares(i, [...group.shares, { person: person.ref, basis: 'sales', percent: '0' }]);
                     }}>+ اضافه کردن شخص</button>
                   </div>
                 )}
@@ -580,30 +602,36 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
       )}
 
       {tab === 'dashboard' && (
-        <Section title="نمایش داشبورد برای هر شخص" hint="تیک بزنید چه بخش‌هایی برای هر شخص در همین فروشگاه نشان داده شود. فقط مالک می‌تواند این انتخاب‌ها را تغییر دهد؛ در نمای همهٔ فروشگاه‌ها فقط بخش‌های مشترک نمایش داده می‌شوند.">
-          {(data.dashboardPeople ?? []).map((person) => {
-            const selected = value.dashboard[person.userId] ?? person.widgets;
-            const toggle = (widget: DashboardWidget, checked: boolean) => change({
-              dashboard: {
-                ...value.dashboard,
-                [person.userId]: checked ? [...selected.filter((x) => x !== widget), widget] : selected.filter((x) => x !== widget),
-              },
-            });
-            return (
-              <div className="member dashboard-person" key={person.userId}>
-                <h3>{person.name} <span className="muted">({person.role === 'owner' ? 'مالک' : 'عضو'})</span></h3>
-                <div className="chips" role="group" aria-label={`بخش‌های داشبورد ${person.name}`}>
-                  {DASHBOARD_WIDGETS.map((widget) => (
-                    <label className="check" key={widget}>
-                      <input type="checkbox" checked={selected.includes(widget)} onChange={(e) => toggle(widget, e.target.checked)} />
-                      {DASHBOARD_WIDGET_LABELS[widget]}
-                    </label>
-                  ))}
+        <>
+          <Section title="دستهٔ پیش‌فرض داشبورد" hint="وقتی داشبورد باز می‌شود، همین دسته انتخاب شود. «همهٔ درگاه‌ها» یعنی بدون محدودیت؛ انتخاب دیگری روی همین صفحه فقط برای همین بازدید موقت است و پیش‌فرض را عوض نمی‌کند.">
+            <Select label="دسته‌ای که با ورود دیده می‌شود" value={value.defaultChannel} options={defaultChannelOptions}
+              onChange={(defaultChannel) => change({ defaultChannel })} />
+          </Section>
+          <Section title="نمایش داشبورد برای هر شخص" hint="تیک بزنید چه بخش‌هایی برای هر شخص در همین فروشگاه نشان داده شود. فقط مالک می‌تواند این انتخاب‌ها را تغییر دهد؛ در نمای همهٔ فروشگاه‌ها فقط بخش‌های مشترک نمایش داده می‌شوند.">
+            {(data.dashboardPeople ?? []).map((person) => {
+              const selected = value.dashboard[person.userId] ?? person.widgets;
+              const toggle = (widget: DashboardWidget, checked: boolean) => change({
+                dashboard: {
+                  ...value.dashboard,
+                  [person.userId]: checked ? [...selected.filter((x) => x !== widget), widget] : selected.filter((x) => x !== widget),
+                },
+              });
+              return (
+                <div className="member dashboard-person" key={person.userId}>
+                  <h3>{person.name} <span className="muted">({person.role === 'owner' ? 'مالک' : 'عضو'})</span></h3>
+                  <div className="chips" role="group" aria-label={`بخش‌های داشبورد ${person.name}`}>
+                    {DASHBOARD_WIDGETS.map((widget) => (
+                      <label className="check" key={widget}>
+                        <input type="checkbox" checked={selected.includes(widget)} onChange={(e) => toggle(widget, e.target.checked)} />
+                        {DASHBOARD_WIDGET_LABELS[widget]}
+                      </label>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </Section>
+              );
+            })}
+          </Section>
+        </>
       )}
 
       {tab === 'connection' && connection}
