@@ -38,7 +38,8 @@ export function QuickEntry({ workspace, className }: { workspace: Workspace; cla
   useSwipeDown(dialog, open, close);
   return (
     <>
-      <button type="button" className={`${className} no-print`} aria-label="ثبت سریع" title="ثبت هزینه، چک یا خرید" onClick={() => setOpen(true)}>
+      <button type="button" className={`${className} no-print`} aria-label="ثبت سریع" aria-haspopup="dialog" aria-expanded={open}
+        title="ثبت هزینه، چک یا خرید" onClick={() => setOpen(true)}>
         <Icon name="plus" /><span>ثبت سریع</span>
       </button>
       {open && (
