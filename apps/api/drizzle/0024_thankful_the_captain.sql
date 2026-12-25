@@ -1,0 +1,1 @@
+ALTER TABLE "stores" ADD COLUMN "monthly_quantity_target" numeric(14, 4);

@@ -6,6 +6,6 @@ export const PUSH_KINDS = {
   quiet: 'فروش خیلی کمتر از معمول است',
   delayed: 'سفارش پرداخت‌شده معطل مانده است',
   cheque: 'سررسید چک فردا یا امروز است',
-  goal: 'به هدف فروش ماه رسیدید',
+  goal: 'به هدف ماهانهٔ فروش یا تعداد کالا رسیدید',
 } as const;
 export type PushKind = keyof typeof PUSH_KINDS;

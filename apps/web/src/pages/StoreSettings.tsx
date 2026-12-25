@@ -10,13 +10,17 @@ import { Glide, Section, Select, Status, useLoad } from '../ui';
 
 interface Settings {
   saleStatuses: string[]; displayUnit: 'IRT' | 'IRR' | null; currency: string; seenStatuses: string[];
-  paymentGroups: { name: string; gateways: string[] }[]; seenGateways: string[]; groupsOnDashboard: boolean;
+  paymentGroups: {
+    name: string; gateways: string[];
+    target?: { amount?: number; currency?: string; quantity?: number } | null;
+  }[]; seenGateways: string[]; groupsOnDashboard: boolean;
   gatewayFees: {
     gateway: string; percent: number; tax?: number; stages?: { share: number; months: number; day: number }[];
     earlier?: { before: string; percent: number; tax?: number }[];
   }[];
   alerts: { off: string[]; delayedDays: number };
   monthlyTarget: { amount: number; currency: string } | null;
+  monthlyQuantityTarget: number | null;
   missing: { uncosted: number; cash: boolean };
 }
 
@@ -59,14 +63,18 @@ function termsOf(gateway: string, t: Terms) {
 
 const MONEY = [['IRT', 'تومان'], ['IRR', 'ریال']] as const;
 
+interface DraftTarget { amount: string; quantity: string }
+interface DraftGroup { name: string; gateways: string[]; target: DraftTarget }
+
 /** What the owner can change, as it stands in the fields. */
 interface Draft {
   saleStatuses: string[]; displayUnit: Settings['displayUnit'];
-  paymentGroups: Settings['paymentGroups']; groupsOnDashboard: boolean;
+  paymentGroups: DraftGroup[]; groupsOnDashboard: boolean;
   // Kept as typed, so a half-written number is not rewritten under the cursor.
   fees: Record<string, Terms>;
   alerts: Settings['alerts'];
   target: string;
+  quantityTarget: string;
 }
 
 const rials = (unit: string) => (unit === 'IRT' ? 10 : 1);
@@ -74,27 +82,39 @@ const amountText = (n: number) => Math.round(n).toLocaleString('fa-IR');
 /** A typed sum, in either kind of digits, with or without separators. */
 const sumOf = (text: string) => percentOf(text.replace(/[٬،,\s]/g, ''));
 
-const draftOf = (s: Settings): Draft => ({
-  saleStatuses: s.saleStatuses, displayUnit: s.displayUnit, paymentGroups: s.paymentGroups, groupsOnDashboard: s.groupsOnDashboard,
-  // A saved zero is shown as written: it says the gateway keeps nothing, not that nobody has said.
-  fees: Object.fromEntries(s.gatewayFees.map((f) => [f.gateway, {
-    percent: fa(f.percent), tax: f.tax ? fa(f.tax) : '',
-    stages: (f.stages ?? []).map((x) => ({ share: fa(x.share), months: x.months, day: fa(x.day) })),
-    earlier: (f.earlier ?? []).map((x) => ({ before: x.before, percent: fa(x.percent), tax: x.tax ? fa(x.tax) : '' })),
-  }])),
-  alerts: s.alerts,
-  target: s.monthlyTarget ? amountText(['IRT', 'IRR'].includes(s.currency)
-    ? s.monthlyTarget.amount * rials(s.monthlyTarget.currency) / rials(s.displayUnit ?? s.currency) : s.monthlyTarget.amount) : '',
-});
+const draftOf = (s: Settings): Draft => {
+  const unit = s.displayUnit ?? s.currency;
+  const money = (amount: number, currency: string) => amountText(['IRT', 'IRR'].includes(s.currency)
+    ? amount * rials(currency) / rials(unit) : amount);
+  return {
+    saleStatuses: s.saleStatuses, displayUnit: s.displayUnit, groupsOnDashboard: s.groupsOnDashboard,
+    paymentGroups: s.paymentGroups.map((g) => ({
+      name: g.name, gateways: g.gateways,
+      target: {
+        amount: g.target?.amount !== undefined ? money(g.target.amount, g.target.currency ?? s.currency) : '',
+        quantity: g.target?.quantity !== undefined ? fa(g.target.quantity) : '',
+      },
+    })),
+    // A saved zero is shown as written: it says the gateway keeps nothing, not that nobody has said.
+    fees: Object.fromEntries(s.gatewayFees.map((f) => [f.gateway, {
+      percent: fa(f.percent), tax: f.tax ? fa(f.tax) : '',
+      stages: (f.stages ?? []).map((x) => ({ share: fa(x.share), months: x.months, day: fa(x.day) })),
+      earlier: (f.earlier ?? []).map((x) => ({ before: x.before, percent: fa(x.percent), tax: x.tax ? fa(x.tax) : '' })),
+    }])),
+    alerts: s.alerts,
+    target: s.monthlyTarget ? money(s.monthlyTarget.amount, s.monthlyTarget.currency) : '',
+    quantityTarget: s.monthlyQuantityTarget != null ? fa(s.monthlyQuantityTarget) : '',
+  };
+};
 
 const charges = (t: Terms) => !!(t.percent.trim() || t.tax.trim() || t.stages.length || t.earlier.length);
 
 /** The same choices read the same, in whatever order they were made. */
 const comparable = (d: Draft) => JSON.stringify([
   [...d.saleStatuses].sort(), d.displayUnit, d.groupsOnDashboard,
-  d.paymentGroups.map((g) => [g.name, [...g.gateways].sort()]),
+  d.paymentGroups.map((g) => [g.name, [...g.gateways].sort(), g.target.amount.trim(), g.target.quantity.trim()]),
   Object.entries(d.fees).filter(([, t]) => charges(t)).sort(([a], [b]) => a.localeCompare(b)),
-  [...d.alerts.off].sort(), d.alerts.delayedDays, d.target.trim(),
+  [...d.alerts.off].sort(), d.alerts.delayedDays, d.target.trim(), d.quantityTarget.trim(),
 ]);
 
 const ALERTS = [
@@ -208,13 +228,30 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
       const empty = groups.find((g) => !g.gateways.length);
       if (empty) throw new Error(`دستهٔ «${empty.name}» درگاهی ندارد؛ آن را در کارت یک درگاه انتخاب کنید یا حذفش کنید`);
       const gatewayFees = Object.entries(value!.fees).filter(([, t]) => charges(t)).map(([gateway, t]) => termsOf(gateway, t));
-      const target = value!.target.trim() ? sumOf(value!.target) : 0;
-      if (!(target >= 0)) throw new Error('هدف فروش باید عدد باشد');
+      const goalNumber = (text: string, label: string) => {
+        const n = text.trim() ? sumOf(text) : 0;
+        if (!Number.isFinite(n) || n < 0) throw new Error(`${label} باید عدد باشد`);
+        return n;
+      };
+      const unit = value!.displayUnit ?? data!.currency;
+      const target = goalNumber(value!.target, 'هدف فروش');
+      const quantityTarget = goalNumber(value!.quantityTarget, 'هدف تعداد کالا');
+      const paymentGroups = value!.paymentGroups.map((g) => {
+        const amount = goalNumber(g.target.amount, `هدف فروش دستهٔ ${g.name}`);
+        const quantity = goalNumber(g.target.quantity, `هدف تعداد کالای دستهٔ ${g.name}`);
+        return {
+          name: g.name, gateways: g.gateways,
+          ...(amount > 0 || quantity > 0 ? {
+            target: { currency: unit, ...(amount > 0 ? { amount } : {}), ...(quantity > 0 ? { quantity } : {}) },
+          } : {}),
+        };
+      });
       setBusy(true);
       await api(`${path}/settings`, 'PATCH', {
-        saleStatuses: value!.saleStatuses, displayUnit: value!.displayUnit, paymentGroups: value!.paymentGroups,
+        saleStatuses: value!.saleStatuses, displayUnit: value!.displayUnit, paymentGroups,
         groupsOnDashboard: value!.groupsOnDashboard, gatewayFees, alerts: value!.alerts,
-        monthlyTarget: target ? { amount: target, currency: value!.displayUnit ?? data!.currency } : null,
+        monthlyTarget: target ? { amount: target, currency: unit } : null,
+        monthlyQuantityTarget: quantityTarget || null,
       });
       drafts.delete(path);
       setBase(value);
@@ -261,7 +298,7 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
 
       {tab === 'gateways' && (
         <>
-          <Section title="دسته‌ها" hint="درگاه‌ها را زیر یک نام جمع کنید، مثلاً «آنلاین» یا «حضوری». داشبورد، حسابداری و موجودی نقدی به تفکیک همین دسته‌ها دیده می‌شوند.">
+          <Section title="دسته‌ها" hint="درگاه‌ها را زیر یک نام جمع کنید، مثلاً «آنلاین» یا «حضوری». برای هر دسته می‌توانید هدف ماهانهٔ جداگانهٔ فروش یا تعداد کالا هم بنویسید.">
             {groups.map((group, i) => (
               <div className="group" key={i}>
                 <div className="group-head">
@@ -270,9 +307,26 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
                   <button type="button" className="ghost danger" onClick={() => change({ paymentGroups: groups.filter((_, j) => j !== i) })}>حذف</button>
                 </div>
                 <p className="muted members">{group.gateways.length ? group.gateways.join('، ') : 'در کارت هر درگاه، این دسته را برایش انتخاب کنید.'}</p>
+                <div className="group-goals">
+                  <span className="muted">هدف ماهانهٔ همین دسته</span>
+                  <div className="goal-fields">
+                    <label>فروش خالص ({money})
+                      <input inputMode="decimal" dir="ltr" maxLength={24} placeholder="بدون هدف" aria-label={`هدف فروش ${groupName(i)}`}
+                        value={group.target.amount} onChange={(e) => change({
+                          paymentGroups: groups.map((g, j) => (i === j ? { ...g, target: { ...g.target, amount: e.target.value } } : g)),
+                        })} />
+                    </label>
+                    <label>تعداد کالا
+                      <input inputMode="decimal" dir="ltr" maxLength={12} placeholder="بدون هدف" aria-label={`هدف تعداد کالا ${groupName(i)}`}
+                        value={group.target.quantity} onChange={(e) => change({
+                          paymentGroups: groups.map((g, j) => (i === j ? { ...g, target: { ...g.target, quantity: e.target.value } } : g)),
+                        })} />
+                    </label>
+                  </div>
+                </div>
               </div>
             ))}
-            {gateways.length > 0 && <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [] }] })}>+ دستهٔ تازه</button>}
+            {gateways.length > 0 && <button type="button" onClick={() => change({ paymentGroups: [...groups, { name: '', gateways: [], target: { amount: '', quantity: '' } }] })}>+ دستهٔ تازه</button>}
             <label className="check toggle">
               <span>نمایش فروش هر دسته در داشبورد</span>
               <input type="checkbox" role="switch" checked={value.groupsOnDashboard} onChange={(e) => change({ groupsOnDashboard: e.target.checked })} />
@@ -368,11 +422,18 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
           {['IRT', 'IRR'].includes(data.currency) && (
             <Section title="واحد پول" hint="واحدی که گزارش‌ها برای همهٔ کاربران نشان داده می‌شوند.">
               <Select label="واحد پول گزارش‌ها" value={value.displayUnit ?? data.currency} options={MONEY}
-                onChange={(v) => change({
-                  displayUnit: v as 'IRT' | 'IRR',
-                  // The hope is the same money in the other unit.
-                  target: sumOf(value.target) > 0 ? amountText(sumOf(value.target) * rials(value.displayUnit ?? data.currency) / rials(v)) : value.target,
-                })} />
+                onChange={(v) => {
+                  const old = value.displayUnit ?? data.currency;
+                  const convert = (text: string) => sumOf(text) > 0 ? amountText(sumOf(text) * rials(old) / rials(v)) : text;
+                  change({
+                    displayUnit: v as 'IRT' | 'IRR',
+                    // Every money goal keeps the same value in the other unit.
+                    target: convert(value.target),
+                    paymentGroups: value.paymentGroups.map((g) => ({
+                      ...g, target: { ...g.target, amount: convert(g.target.amount) },
+                    })),
+                  });
+                }} />
             </Section>
           )}
           <Section title="هدف فروش ماهانه" hint="فروش خالصی که برای هر ماه شمسی می‌خواهید. پیشرفتش روی داشبورد دیده می‌شود. خالی یعنی بدون هدف.">
@@ -381,6 +442,14 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
               <input inputMode="numeric" dir="ltr" maxLength={24} placeholder="مثلاً ۵۰۰٬۰۰۰٬۰۰۰" value={value.target}
                 onChange={(e) => change({ target: e.target.value })}
                 onBlur={() => { const n = sumOf(value.target); if (value.target.trim() && n >= 0) change({ target: amountText(n) }); }} />
+            </label>
+          </Section>
+          <Section title="هدف تعداد کالای ماهانه" hint="مجموع تعداد کالاهای فروخته‌شده در هر ماه شمسی، نه تعداد سفارش. مثلاً سه کالا در یک سفارش سه عدد حساب می‌شود و مرجوعی کم می‌شود. پیشرفتش روی داشبورد دیده می‌شود.">
+            <label className="field">
+              <span>هدف ماه (عدد کالا)</span>
+              <input inputMode="decimal" dir="ltr" maxLength={12} placeholder="مثلاً ۱۰۰" value={value.quantityTarget}
+                onChange={(e) => change({ quantityTarget: e.target.value })}
+                onBlur={() => { const n = sumOf(value.quantityTarget); if (value.quantityTarget.trim() && n >= 0) change({ quantityTarget: fa(n) }); }} />
             </label>
           </Section>
           <Section title="هشدارهای داشبورد" hint="کدام هشدارها نشان داده شوند.">

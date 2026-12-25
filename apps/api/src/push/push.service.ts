@@ -102,9 +102,16 @@ export class PushService {
     }
     if (kinds.has('goal')) {
       const goal = await monthGoal(this.reports, list, workspace!.displayUnit, clock);
-      if (goal && goal.achieved >= goal.target) {
+      const reached = goal?.goals.find((g) => (g.key === 'store:amount' || g.key === 'store:quantity') && g.achieved >= g.target);
+      if (reached) {
         const { year, month } = toJalali(today);
-        found.push({ kind: 'goal', title: `به هدف فروش ${MONTHS[month - 1]} رسیدید 🎉`, body: 'دست‌مریزاد! فروش این ماه از هدف گذشت.', url: '/', tag: `goal:${year}-${month}` });
+        const quantity = reached.metric === 'quantity';
+        found.push({
+          kind: 'goal',
+          title: quantity ? `به هدف تعداد کالای ${MONTHS[month - 1]} رسیدید 🎉` : `به هدف فروش ${MONTHS[month - 1]} رسیدید 🎉`,
+          body: quantity ? 'دست‌مریزاد! تعداد کالای فروخته‌شدهٔ این ماه از هدف گذشت.' : 'دست‌مریزاد! فروش این ماه از هدف گذشت.',
+          url: '/', tag: quantity ? `goal:quantity:${year}-${month}` : `goal:${year}-${month}`,
+        });
       }
     }
     return found;
