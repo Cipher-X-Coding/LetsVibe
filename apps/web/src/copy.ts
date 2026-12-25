@@ -19,7 +19,7 @@ function read(element: HTMLElement) {
   return typedOut((copy.textContent ?? '').replace(/\s+/g, ' '));
 }
 
-async function write(text: string) {
+export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -87,7 +87,7 @@ export function holdToCopy() {
     if (!text) return;
     // Letting go of a long press is not a tap on what is under it.
     e.preventDefault();
-    void write(text).then((done) => say(done ? `کپی شد: ${text.length > 40 ? `${text.slice(0, 40)}…` : text}` : 'کپی نشد'));
+    void copyText(text).then((done) => say(done ? `کپی شد: ${text.length > 40 ? `${text.slice(0, 40)}…` : text}` : 'کپی نشد'));
   }, { passive: false });
   addEventListener('touchcancel', drop);
   addEventListener('contextmenu', (e) => { if (target) e.preventDefault(); });

@@ -1145,3 +1145,44 @@ input[type=checkbox][role=switch]:disabled { cursor: not-allowed; opacity: .5; }
     transition: none !important;
   }
 }
+
+/* Compared-period explanations and the next action share the dashboard's cards. */
+.next-action { border-inline-start: 4px solid var(--primary); }
+.next-action > a { display: flex; flex-wrap: wrap; gap: .25rem .5rem; text-decoration: none; }
+.next-action > a b { color: var(--accent); }
+.change-explanation .period { margin-top: .75rem; }
+.responsive-table.scroll { overflow-x: auto; }
+.responsive-table.scroll tr > :first-child {
+  position: sticky; z-index: 1; inset-inline-start: 0; background: var(--surface);
+}
+.responsive-table .responsive-details > td { white-space: normal; background: var(--bg); }
+.responsive-cells { flex-wrap: wrap; }
+.drill-orders { margin-top: .5rem; }
+.drill-orders ul { list-style: none; margin: .25rem 0 0; padding: 0; }
+.drill-orders li { padding: .2rem 0; overflow-wrap: anywhere; }
+.drill-orders a { font-weight: 600; }
+
+/* Campaign text stays local and editable; copying is an explicit action. */
+.campaign-draft { margin-top: .45rem; }
+.campaign-editor { margin-top: .5rem; padding: .75rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.campaign-editor textarea {
+  width: 100%; min-height: 8rem; resize: vertical; padding: .6rem .75rem;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text);
+  font: inherit; line-height: 1.8;
+}
+.campaign-editor .notice { margin: 0 0 .75rem; }
+
+/* A read-only what-if form; it never submits a mutation. */
+.scenario-panel {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem;
+  margin-bottom: .9rem; padding: .85rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+}
+.scenario-panel .field { margin: 0; }
+.scenario-panel .follow-actions, .scenario-panel > p { grid-column: 1 / -1; }
+.scenario-summary { margin-bottom: 1rem; }
+.scenario-summary p { margin: .35rem 0 0; }
+.scenario-row { display: flex; flex-wrap: wrap; gap: .2rem .45rem; margin-top: .45rem; }
+@media (max-width: 560px) {
+  .scenario-panel { grid-template-columns: 1fr; }
+  .next-action > a { display: block; }
+}

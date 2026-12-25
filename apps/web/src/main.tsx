@@ -23,7 +23,7 @@ import { forgetDevice } from './push';
 import { QuickEntry } from './quick';
 import { Reset } from './pages/Reset';
 import { ServerPage } from './pages/Server';
-import { Search, type PageLink } from './Search';
+import { Search, SearchItemPage, type PageLink } from './Search';
 import { Stores, StorePageSettings } from './pages/Stores';
 import { SummaryPage } from './pages/Summary';
 import { TimePage } from './pages/Time';
@@ -212,6 +212,7 @@ function App() {
           {can('export') && can('overview') && <Route path="/summary" element={<SummaryPage workspace={workspace} />} />}
           {can('breakdown') && <Route path="/customers" element={<CustomersPage workspace={workspace} />} />}
           {can('lookup') && <Route path="/followups" element={<FollowupsPage workspace={workspace} />} />}
+          {(can('breakdown') || can('lookup')) && <Route path="/search/:kind/:store/:id" element={<SearchItemPage workspace={workspace} />} />}
           {can('breakdown') && <Route path="/stock" element={<StockPage workspace={workspace} />} />}
           {profit && <Route path="/discount" element={<DiscountPage workspace={workspace} />} />}
           {profit && <Route path="/profit" element={<ProfitPage workspace={workspace} />} />}

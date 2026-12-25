@@ -28,6 +28,7 @@ import { SourceService } from './sources.service.js';
 import { OCCASIONS } from './occasions.js';
 import { PRESETS, UNITS } from './periods.js';
 import { ReportService, type ReportStore } from './report.service.js';
+import { CHANGE_METRICS, DashboardService } from './dashboard.service.js';
 import { TimeService } from './time.service.js';
 
 const day = z.iso.date('تاریخ معتبر نیست');
@@ -133,6 +134,7 @@ export class ReportsController {
     @Inject(DB) private readonly db: Db,
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(ReportService) private readonly reports: ReportService,
+    @Inject(DashboardService) private readonly dashboard: DashboardService,
     @Inject(BreakdownService) private readonly breakdowns: BreakdownService,
     @Inject(CustomerService) private readonly people: CustomerService,
     @Inject(OrderInsightService) private readonly insights: OrderInsightService,
@@ -165,8 +167,15 @@ export class ReportsController {
   async clearance(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'breakdown');
     const days = z.coerce.number().pipe(z.union([z.literal(30), z.literal(60), z.literal(90)])).default(60);
+    const input = parse(z.object({
+      window: days,
+      discount: z.coerce.number().finite().min(0).max(100).optional(),
+      quantity: z.coerce.number().finite().positive().max(1e9).optional(),
+    }), query);
     const show = { amounts: !viewer.hideAmounts, costs: !viewer.hideAmounts && viewer.sections.includes('profit') };
-    return this.idle.clearance(list, parse(z.object({ window: days }), query).window, show, new Date(), list.length > 1 ? unit ?? undefined : undefined);
+    const scenario = input.discount !== undefined || input.quantity !== undefined
+      ? { discount: input.discount ?? 0, quantity: input.quantity } : undefined;
+    return this.idle.clearance(list, input.window, show, new Date(), list.length > 1 ? unit ?? undefined : undefined, scenario);
   }
 
   /** This Persian month's money and piece goals, including each configured gateway group. */
@@ -194,6 +203,23 @@ export class ReportsController {
         goals: goals.map(visible),
       },
     };
+  }
+
+  /** Why the selected dashboard figure moved, with only the permitted drill-down. */
+  @Get('stores/:sid/changes')
+  async changes(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
+    const asked = parse(reportQuery, query);
+    const { metric } = parse(z.object({ metric: z.enum(CHANGE_METRICS).default('netSales') }), query);
+    const channels = this.channels(list, viewer.sections);
+    const { channel } = parse(narrowed, query);
+    const picked = channels.length ? channel : undefined;
+    const part = await this.narrow(list, picked);
+    return this.dashboard.changes(part, asked, metric, new Date(), unit, {
+      catalog: viewer.sections.includes('breakdown'),
+      lookup: viewer.sections.includes('lookup'),
+      amounts: !viewer.hideAmounts,
+    });
   }
 
   @Get('stores/:sid/report')
@@ -277,8 +303,10 @@ export class ReportsController {
   @Get('stores/:sid/customers/slipping')
   async slipping(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'lookup');
-    const { group, kind } = parse(z.object({ group: gatewayGroup, kind: lateKind }), query);
-    const data = await this.people.slipping(list, parse(reportQuery, query), new Date(), unit, group, kind);
+    const { group, kind, rfm } = parse(z.object({ group: gatewayGroup, kind: lateKind, rfm: z.enum(['0', '1']).default('0') }), query);
+    const data = await this.people.slipping(
+      list, parse(reportQuery, query), new Date(), unit, group, kind, rfm === '1', !viewer.hideAmounts,
+    );
     return viewer.hideAmounts ? { ...data, people: data.people.map(({ sales: _hidden, ...p }) => p) } : data;
   }
 
@@ -292,7 +320,7 @@ export class ReportsController {
     const money = shownCurrency === 'IRT' ? 'تومان' : shownCurrency === 'IRR' ? 'ریال' : shownCurrency;
     const body = await toXlsx([{ name: kind === 'due' ? 'وقت خریدشان' : 'رو به رفتن', rows: [
       ['نام', 'موبایل', 'ایمیل', 'دفعات خرید', 'فاصلهٔ معمول (روز)', 'روز از آخرین خرید', 'آخرین خرید', 'کالاهای آخرین خرید', `مبلغ خرید (${money})`],
-      ...people.map((p) => [p.name, p.mobile, p.email, p.purchases, p.every, p.ago, jalaliDate(p.last), p.items.join('، '), p.sales]),
+      ...people.map((p) => [p.name, p.mobile, p.email, p.purchases, p.every, p.ago, jalaliDate(p.last), p.items.join('، '), p.sales ?? 0]),
     ] }]);
     return new StreamableFile(body, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

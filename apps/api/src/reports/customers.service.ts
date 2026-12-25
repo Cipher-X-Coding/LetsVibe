@@ -393,11 +393,38 @@ export class CustomerService {
    * Regular customers who have stayed away much longer than usual (`slipping`), or whose usual time to
    * buy again has come and who are not that late yet (`due`); the biggest buyers first.
    */
-  async slipping(list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string, kind: 'slipping' | 'due' = 'slipping') {
+  async slipping(
+    list: ReportStore[], query: ReportQuery, clock = new Date(), unitOfAll?: 'IRT' | 'IRR', group?: string,
+    kind: 'slipping' | 'due' = 'slipping', withRfm = false, amounts = true,
+  ) {
     const { scope, stores } = await this.history(list, query, clock, unitOfAll);
     const chosen = this.known(list, group);
-    const people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales: number;
-      store: string; person: string; followed?: { at: string; by: string } }[] = [];
+    // RFM is relative to the same complete customer history as the RFM tab.
+    // It is optional so the ordinary follow-up lists keep their small payload.
+    const scores = new Map<string, { recency: number; frequency: number; monetary: number; total: number; band: string }>();
+    if (withRfm) {
+      const today = Math.max(...stores.map((s) => s.now.day));
+      const rows = stores.flatMap((s) => s.customers.filter((c) => chosen === null || c.group === chosen).map((c) => ({
+        key: `${s.store.id}:${c.key}`,
+        amount: c.orders.reduce((sum, order) => sum + order.amount, 0),
+        recency: Math.max(0, today - c.days.at(-1)!),
+        frequency: c.days.length,
+      })));
+      const recency = relativeScores(rows.map((row) => row.recency), false);
+      const frequency = relativeScores(rows.map((row) => row.frequency));
+      const monetary = relativeScores(rows.map((row) => row.amount));
+      rows.forEach((row, index) => {
+        const total = recency[index]! + frequency[index]! + monetary[index]!;
+        scores.set(row.key, {
+          recency: recency[index]!, frequency: frequency[index]!, monetary: monetary[index]!, total,
+          band: rfmBand(total).key,
+        });
+      });
+    }
+    const people: { key: string; name: string; mobile: string; email: string; purchases: number; every: number; ago: number; last: string; items: string[]; sales?: number;
+      store: string; person: string; followed?: { at: string; by: string }; rfm?: {
+        recency: number; frequency: number; monetary?: number; total?: number; band?: string;
+      } }[] = [];
     let withoutDetails = 0;
     for (const s of stores) {
       const [items, details, marks] = await Promise.all([this.items(s.store.id), this.details(s.store.id), this.contacted(s.store.id, clock)]);
@@ -420,11 +447,21 @@ export class CustomerService {
           key: `${s.store.id}:${c.key}`, name: found.name, mobile: found.mobile, email: found.email,
           purchases: c.days.length, every, ago, last: isoDay(c.days.at(-1)!),
           items: [...new Set(c.orders.filter((o) => o.day === c.days.at(-1)).flatMap((o) => items.get(o.id) ?? []).map((i) => i.name))],
-          sales: Math.round((c.orders.reduce((t, o) => t + o.amount, 0) / scope.factor) * 100) / 100,
+          ...(amounts ? { sales: Math.round((c.orders.reduce((t, o) => t + o.amount, 0) / scope.factor) * 100) / 100 } : {}),
+          ...(withRfm ? {
+            rfm: amounts ? scores.get(`${s.store.id}:${c.key}`) : (() => {
+              const score = scores.get(`${s.store.id}:${c.key}`)!;
+              return { recency: score.recency, frequency: score.frequency };
+            })(),
+          } : {}),
         });
       }
     }
-    return { currency: scope.currency, shownCurrency: scope.shown, withoutDetails, people: people.sort((a, b) => b.sales - a.sales) };
+    // Ordering by hidden money would reveal it indirectly; use recency instead.
+    return {
+      currency: scope.currency, shownCurrency: scope.shown, withoutDetails,
+      people: people.sort((a, b) => amounts ? (b.sales ?? 0) - (a.sales ?? 0) : b.ago - a.ago || a.key.localeCompare(b.key)),
+    };
   }
 
   /**

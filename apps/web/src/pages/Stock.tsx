@@ -5,6 +5,7 @@ import { number, StorePage, useLive } from '../Filters';
 import { same } from '../Search';
 import { Glide, Select, Status, Help } from '../ui';
 import { ClearanceList } from './Clearance';
+import { useDeepLink } from '../DeepLink';
 import { ArrivalList } from './Arrivals';
 import { RestockList } from './Restock';
 
@@ -89,7 +90,9 @@ function View({ path, all }: { path: string; all: boolean }) {
 }
 
 function Sections({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
-  const [tab, setTab] = useState<'days' | 'buy' | 'arrivals' | 'idle'>('days');
+  const tabLink = useDeepLink<'days' | 'buy' | 'arrivals' | 'idle'>('tab', 'days', ['days', 'buy', 'arrivals', 'idle']);
+  const tab = tabLink.value;
+  const setTab = tabLink.set;
   return (
     <>
       <Glide className="pills" role="group" aria-label="بخش‌های موجودی">
@@ -99,7 +102,7 @@ function Sections({ workspace, path, all }: { workspace: Workspace; path: string
         <button type="button" aria-pressed={tab === 'idle'} onClick={() => setTab('idle')}>کالای راکد</button>
       </Glide>
       {tab === 'buy' ? <RestockList path={path} all={all} />
-        : tab === 'idle' ? <ClearanceList path={path} all={all} />
+        : tab === 'idle' ? <ClearanceList key={`${tabLink.params.get('discount') ?? ''}:${tabLink.params.get('quantity') ?? ''}`} workspace={workspace} path={path} all={all} />
         : tab === 'arrivals' ? <ArrivalList workspace={workspace} path={path} all={all} />
           : <View path={path} all={all} />}
     </>
