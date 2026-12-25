@@ -13,6 +13,7 @@
     "dev:db": "node scripts/dev-db.mjs",
     "dev:api": "npm run dev -w apps/api",
     "dev:web": "npm run plugin:zip && npm run dev -w apps/web",
-    "plugin:zip": "python3 scripts/build-plugin.py"
+    "plugin:zip": "python3 scripts/build-plugin.py",
+    "benchmark:local": "npm run build -w apps/api && node scripts/benchmark-local.mjs"
   }
 }

@@ -4,13 +4,15 @@ import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
 import { api, type Alerts, currencyName, type NextAction, type Report, type Metrics, type Store, type Workspace } from '../api';
 import { chime, confetti, saleSound, setSaleSound } from '../celebrate';
 import { Chart, Spark, whole } from '../Chart';
+import { CategoryShares } from '../CategoryShares';
 import { ExportBar } from '../Export';
 import { ChannelPick, channelQuery } from '../channels';
 import { amountIn, brief, Change, Figure, number, PeriodControls, range, StorePage, useLive, usePeriod } from '../Filters';
 import { Icon } from '../icons';
-import { Counting, Select, Status } from '../ui';
+import { Counting, Select, Status, useLoad } from '../ui';
 import { useDeepLink } from '../DeepLink';
 import { DashboardChanges } from './DashboardChanges';
+import { DEFAULT_DASHBOARD_WIDGETS, type DashboardWidget } from '../../../api/src/reports/dashboard-preferences';
 
 const UNITS = { '': 'خودکار', day: 'روزانه', week: 'هفتگی', month: 'ماهانه', year: 'سالانه' };
 
@@ -19,6 +21,19 @@ const MAIN: [Key, string][] = [['netSales', 'فروش خالص کالا'], ['tot
 const MORE: [Key, string][] = [['items', 'تعداد اقلام'], ['discount', 'تخفیف'], ['refunds', 'مرجوعی'], ['tax', 'مالیات'], ['shipping', 'هزینهٔ ارسال']];
 const COUNTS: Key[] = ['orders', 'items'];
 const METRIC_KEYS: Key[] = [...MAIN, ...MORE].map(([key]) => key);
+const ALL_METRICS: [Key, string][] = [...MAIN, ...MORE];
+const REPORT_WIDGETS: DashboardWidget[] = [...METRIC_KEYS, 'chart', 'paymentGroups', 'memberShares', 'changes', 'stores'];
+
+/** Keep the chart and the change explanation on a metric this viewer may see. */
+export function dashboardMetric(
+  widgets: readonly DashboardWidget[], hide: boolean, chosen: Key,
+): Key {
+  const available = ALL_METRICS.filter(([key]) => widgets.includes(key) && (!hide || COUNTS.includes(key)));
+  if (available.some(([key]) => key === chosen)) return chosen;
+  // A standalone chart or change card still needs a metric. Never fall back to
+  // an amount for someone whose workspace hides amounts.
+  return available[0]?.[0] ?? (hide ? 'orders' : 'netSales');
+}
 
 
 function label(point: { day: string; hour?: number }, unit: Report['unit']) {
@@ -150,16 +165,23 @@ function useSeen() {
 }
 
 /** The indicator cards and the trend of the chosen one. */
-export function Indicators({ data, hide, controls, gain, metric: selected, onMetricChange }: {
+export function Indicators({ data, hide, controls, gain, metric: selected, onMetricChange, widgets = DEFAULT_DASHBOARD_WIDGETS }: {
   data: Report; hide: boolean; controls?: ReactNode; gain?: Gain; metric?: Key; onMetricChange?: (key: Key) => void;
+  widgets?: readonly DashboardWidget[];
 }) {
   const [local, setLocal] = useState<Key>('netSales');
   const chosen = selected ?? local;
   const setMetric = (key: Key) => { setLocal(key); onMetricChange?.(key); };
-  const visible = ([key]: [Key, string]) => !hide || COUNTS.includes(key);
+  const allowed = ([key]: [Key, string]) => !hide || COUNTS.includes(key);
+  const visible = (entry: [Key, string]) => allowed(entry) && widgets.includes(entry[0]);
   const main = MAIN.filter(visible);
   const more = MORE.filter(visible);
-  const metric = hide && !COUNTS.includes(chosen) ? 'orders' : chosen;
+  const metric = dashboardMetric(widgets, hide, chosen);
+  const showChart = widgets.includes('chart');
+  const paymentGroups = widgets.includes('paymentGroups') ? data.paymentGroups ?? [] : [];
+  const hasGroups = paymentGroups.length > 0;
+  const showDetails = more.length > 0;
+  if (!main.length && !showChart && !hasGroups && !showDetails) return null;
   const money = currencyName(data.shownCurrency);
   const amount = amountIn(data.currency);
   const show = (key: Key, v: number) => (COUNTS.includes(key) ? number(v) : `${amount(v)} ${money}`);
@@ -171,13 +193,14 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
   return (
     <>
       <p className="muted period">{range(data.period)}<span> در برابر {range(data.comparedPeriod)}</span></p>
+      {main.length > 0 && (
       <div className="card trend staged">
         <div className="metrics" role="group" aria-label="شاخص نمودار">
           {main.map(([key, title]) => (
             <button type="button" key={key} className="kpi" aria-pressed={metric === key} onClick={() => setMetric(key)}>
               <span className="muted">{title}</span>
               <b data-copy={hide && !COUNTS.includes(key) ? undefined : data.totals[key]}>{value(key)}</b>
-              {gain && key === main[0]![0] && (
+              {gain && key === 'netSales' && (
                 <span className="gain no-print" key={gain.id} role="status">
                   {!hide && gain.amount > 0 ? `+${brief(gain.amount, data.currency)} ${money}` : `+${number(gain.orders)} سفارش`}
                 </span>
@@ -195,13 +218,15 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
           ))}
         </div>
       </div>
+      )}
       {/* On a wide screen the parts stand beside the chart. */}
+      {(showChart || hasGroups || showDetails) && (
       <div className="board">
-        {data.paymentGroups && data.paymentGroups.length > 0 && (
+        {hasGroups && (
           <div className="card groups">
             <h2>{hide ? 'سفارش‌ها' : 'کل مبلغ دریافتی'} به تفکیک دستهٔ درگاه</h2>
             <ul>
-              {data.paymentGroups.map((g) => (
+              {paymentGroups.map((g) => (
                 <li key={g.key}>
                   <span className="muted">{g.name}</span>
                   <b>{hide ? <Counting value={g.quantity} format={number} /> : <><Figure value={g.amount!} currency={data.currency} /> <small>{money}</small></>}</b>
@@ -216,9 +241,10 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
             </ul>
           </div>
         )}
+        {showChart && (
         <div className="card plotted">
           <div className="row">
-            <h2>روند {[...MAIN, ...MORE].find(([k]) => k === metric)![1]}</h2>
+            <h2>روند {ALL_METRICS.find(([k]) => k === metric)?.[1] ?? 'شاخص'}</h2>
             {controls}
           </div>
           <Chart money={!COUNTS.includes(metric)} format={(v) => show(metric, v)} points={data.series.map((p, i) => {
@@ -229,7 +255,8 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
             };
           })} />
         </div>
-        {more.length > 0 && (
+        )}
+        {showDetails && (
           <div className="card details">
             <h2>جزئیات فروش</h2>
             <div className="list" role="group" aria-label="جزئیات فروش">
@@ -244,6 +271,7 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
           </div>
         )}
       </div>
+      )}
     </>
   );
 }
@@ -351,10 +379,12 @@ function Warnings({ path, all }: { path: string; all: boolean }) {
 }
 
 /** One useful next step, grounded in the figures already loaded on this page. */
-function NextActionCard({ data, workspace }: { data: Report; workspace: Workspace }) {
+function NextActionCard({ data, workspace, changesEnabled }: {
+  data: Report; workspace: Workspace; changesEnabled: boolean;
+}) {
   const can = (section: 'breakdown' | 'lookup') => workspace.role === 'owner' || workspace.sections.includes(section);
   let action: NextAction;
-  if (data.totals.orders < data.previousTotals.orders) {
+  if (data.totals.orders < data.previousTotals.orders && changesEnabled) {
     action = { key: 'change', title: 'علت کاهش سفارش‌ها را بررسی کنید', detail: 'عامل‌های تغییر و سفارش‌های مربوط را ببینید.', to: '/?metric=orders&changes=1' };
   } else if (can('breakdown') && can('lookup')) {
     action = { key: 'customers', title: 'مشتریان رو به رفتن را بازبینی کنید', detail: 'امتیاز RFM و پیش‌نویس پیام را برای پیگیری دستی آماده کنید.', to: '/customers?tab=slipping' };
@@ -362,8 +392,10 @@ function NextActionCard({ data, workspace }: { data: Report; workspace: Workspac
     action = { key: 'stock', title: 'کالاهای راکد را بررسی کنید', detail: 'سناریوی تخفیف را فقط برای بازبینی و محاسبه حساب کنید.', to: '/stock?tab=idle' };
   } else if (can('lookup')) {
     action = { key: 'followups', title: 'سفارش‌های ناتمام را پیگیری کنید', detail: 'فهرست پیگیری را بدون ارسال خودکار پیام بازبینی کنید.', to: '/followups' };
-  } else {
+  } else if (changesEnabled) {
     action = { key: 'change', title: 'تغییر شاخص را بازبینی کنید', detail: 'عامل‌های تغییر را در همین داشبورد ببینید.', to: '/?changes=1' };
+  } else {
+    action = { key: 'dashboard', title: 'داشبورد را بازبینی کنید', detail: 'شاخص‌ها و گزارش‌های همین صفحه را ببینید.', to: '/' };
   }
   return (
     <section className="card next-action" aria-label="قدم بعدی">
@@ -371,6 +403,11 @@ function NextActionCard({ data, workspace }: { data: Report; workspace: Workspac
       <Link to={action.to}><b>{action.title}</b><span className="muted"> · {action.detail}</span></Link>
     </section>
   );
+}
+
+interface DashboardPreferencesResponse {
+  preferences: Record<string, DashboardWidget[]>;
+  combined: DashboardWidget[];
 }
 
 function ReportView({ workspace, path, all }: { workspace: Workspace; path: string; all: boolean }) {
@@ -394,6 +431,24 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
     return found;
   }, [path, ready, query, channel, chosenUnit]);
   const { data, error } = useLive(load);
+  const loadPreferences = useCallback(
+    () => api<DashboardPreferencesResponse>(`workspaces/${workspace.id}/dashboard/preferences`),
+    [workspace.id],
+  );
+  const { data: preferenceData, error: preferenceError } = useLoad(loadPreferences);
+  const storeId = path.split('/').pop()!;
+  const widgets = preferenceData
+    ? storeId === 'all' ? preferenceData.combined : preferenceData.preferences[storeId] ?? [...DEFAULT_DASHBOARD_WIDGETS]
+    : null;
+  const show = (key: DashboardWidget) => !!widgets?.includes(key);
+  const reportVisible = !!widgets && REPORT_WIDGETS.some((key) => widgets.includes(key));
+  const activeMetric = widgets ? dashboardMetric(widgets, workspace.hideAmounts, metric) : metric;
+  const unitControl = data && data.period.from !== data.period.to ? (
+    <Select label="واحد زمان" className="no-print" value={chosenUnit} options={Object.entries(UNITS) as [keyof typeof UNITS | '', string][]} onChange={(v) => {
+      setUnit(v);
+      setUnitFor(`${preset}${from}${to}`);
+    }} />
+  ) : null;
   const gain = useNewSales(data);
   useSeen();
   // Kept while the next figures load, so the choice does not leave the page and come back.
@@ -403,28 +458,28 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
   return (
     <>
       <div className="pulse-line">
-        <Freshness workspace={workspace} path={path} />
+        {show('freshness') && <Freshness workspace={workspace} path={path} />}
         <SoundSwitch />
       </div>
-      <Warnings path={path} all={all} />
-      {channel === '*' && <Hope path={path} />}
+      {show('warnings') && <Warnings path={path} all={all} />}
+      {channel === '*' && show('goals') && <Hope path={path} />}
       {channels.length > 0 && <ChannelPick channels={channels.map((name) => ({ id: name, name }))} value={channel} onChange={setChannel} />}
-      {channel !== '*' && <p className="muted period">همهٔ ارقام و نمودار این صفحه فقط برای سفارش‌های همین دسته است؛ هشدارها برای کل کسب‌وکارند.</p>}
+      {channel !== '*' && (show('warnings') || reportVisible) && <p className="muted period">همهٔ ارقام و نمودار این صفحه فقط برای سفارش‌های همین دسته است؛ هشدارها برای کل کسب‌وکارند.</p>}
       <PeriodControls period={period} data={data} actions={ready && data && (
-        <ExportBar workspace={workspace} path={path} query={`${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
-      )} />
-      <Status error={error} loading={ready && !data} shape="figures" />
-      {ready && data && (
         <>
-          <NextActionCard data={data} workspace={workspace} />
-          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={metric} onMetricChange={metricLink.set} controls={data.period.from !== data.period.to && (
-            <Select label="واحد زمان" className="no-print" value={chosenUnit} options={Object.entries(UNITS) as [keyof typeof UNITS | '', string][]} onChange={(v) => {
-              setUnit(v);
-              setUnitFor(`${preset}${from}${to}`);
-            }} />
-          )} />
-          <DashboardChanges key={`${metric}:${query}:${channel}:${changesOpen}`} path={path} query={query} channel={channel} metric={metric} />
-          {all && <Stores data={data} hide={workspace.hideAmounts} />}
+          {(!widgets || !show('chart')) && unitControl}
+          <ExportBar workspace={workspace} path={path} query={`${query}${channelQuery(channel)}${chosenUnit ? `&unit=${chosenUnit}` : ''}`} files />
+        </>
+      )} />
+      <Status error={error || preferenceError} loading={ready && (!data || !preferenceData)} shape="figures" />
+      {ready && data && widgets && (
+        <>
+          {show('nextAction') && <NextActionCard data={data} workspace={workspace} changesEnabled={show('changes')} />}
+          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={activeMetric} onMetricChange={metricLink.set} widgets={widgets} controls={unitControl} />
+          {show('memberShares') && <CategoryShares rows={data.memberShares ?? []} />}
+          {show('changes') && <DashboardChanges key={`${activeMetric}:${query}:${channel}:${changesOpen}`} path={path} query={query} channel={channel} metric={activeMetric} />}
+          {all && show('stores') && <Stores data={data} hide={workspace.hideAmounts} />}
+          {widgets.length === 0 && <p className="muted">هیچ بخشی برای نمایش در این داشبورد انتخاب نشده است.</p>}
         </>
       )}
     </>

@@ -221,6 +221,8 @@ button.party { display: flex; justify-content: space-between; gap: .75rem; width
 .ledger.moves { border-inline-start: 2px solid var(--border); padding-inline-start: .75rem; }
 .sum .total { font-weight: 700; font-size: 1.15rem; }
 .tabs.three { grid-template-columns: 1fr 1fr 1fr; }
+.tabs.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 40rem) { .tabs.four { grid-template-columns: 1fr 1fr; } }
 .terms { display: flex; flex-direction: column; gap: .5rem; padding: .75rem 0; border-bottom: 1px solid var(--border); }
 .terms:last-child { border-bottom: 0; }
 .terms > div { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
@@ -426,6 +428,15 @@ a.button:hover { background: var(--hover); }
 .goal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .goal-fields label { font-size: .8rem; }
 .goal-fields input { width: 100%; }
+.share-toggle { margin-top: .65rem; }
+.share-editor { display: grid; gap: .45rem; margin-top: .55rem; padding-top: .55rem; border-top: 1px solid var(--border); }
+.share-editor > p { margin: 0; font-size: .82rem; }
+.share-editor > button { justify-self: start; margin: 0; }
+.share-row { display: grid; grid-template-columns: minmax(7rem, 1.2fr) minmax(7rem, 1fr) minmax(5rem, .6fr) auto; gap: .4rem; align-items: center; }
+.share-row select, .share-row input { min-width: 0; width: 100%; }
+.share-row button { margin: 0; white-space: nowrap; }
+.category-shares table { width: 100%; }
+.category-shares th, .category-shares td { vertical-align: top; }
 .meter { position: relative; height: .6rem; margin: .5rem 0; border-radius: 9px; background: var(--soft); }
 .meter i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .6s var(--ease); }
 .meter span { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .5; }
@@ -464,6 +475,9 @@ a.button:hover { background: var(--hover); }
 @media (max-width: 860px) {
   .section { grid-template-columns: minmax(0, 1fr); }
   .goal-fields { grid-template-columns: 1fr; }
+  .share-row { grid-template-columns: 1fr 1fr; }
+  .share-row input { grid-column: 1; }
+  .share-row button { grid-column: 2; justify-self: start; }
   .stats { grid-template-columns: 1fr 1fr; }
   .savebar { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 }
@@ -822,7 +836,8 @@ html.loading .page .card:not(.skeleton .card) { opacity: .55; transition-delay: 
 /* Folded sections open and close smoothly where the browser can. */
 :root { interpolate-size: allow-keywords; }
 details::details-content { block-size: 0; overflow: clip; transition: block-size .25s var(--ease), content-visibility .25s allow-discrete; }
-details[open]::details-content { block-size: auto; }
+/* An open section must not clip an absolutely positioned date picker. */
+details[open]::details-content { block-size: auto; overflow: visible; }
 
 /* A form over the page: from the bottom on phones, in the middle on wide screens. */
 button.opener { display: block; width: 100%; margin-bottom: 1rem; padding: .6rem; font-weight: 700; }

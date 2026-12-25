@@ -1,3 +1,5 @@
+import { api } from './api';
+
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 export async function currentSubscription() {
@@ -22,5 +24,15 @@ export async function subscribeDevice(publicKey: string) {
   }
 }
 
-/** Whoever signs out must not keep hearing about the business on this device. */
-export const forgetDevice = async () => void await (await currentSubscription())?.unsubscribe();
+/** Revoke this device on the server (in every workspace) and in the browser. */
+export const forgetDevice = async (endpoint?: string) => {
+  let subscription: Awaited<ReturnType<typeof currentSubscription>> = null;
+  try { subscription = await currentSubscription(); }
+  catch (error) { if (!endpoint) throw error; }
+  const address = endpoint ?? subscription?.endpoint;
+  try {
+    if (address) await api('push', 'DELETE', { endpoint: address });
+  } finally {
+    await subscription?.unsubscribe();
+  }
+};

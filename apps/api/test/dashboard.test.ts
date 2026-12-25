@@ -105,6 +105,38 @@ describe('dashboard change explanations', () => {
       coupons.drivers.find((driver) => driver.kind === 'store')!.delta);
   });
 
+  it('keeps only the six latest drill-down entries without duplicate lines', async () => {
+    const store = await newStore('dashboard-drilldown-limit');
+    await load(store, Array.from({ length: 10 }, (_, index) => ({
+      id: index + 1,
+      paid: at(index + 22),
+      lines: [line(1, 100), line(1, 50)],
+      payment: 'gateway-a',
+      total: 150,
+    })));
+    const dashboard = new DashboardService(server.db, new ReportService(server.db));
+    const result = await dashboard.changes([store], query(), 'netSales', NOW, undefined,
+      { catalog: true, lookup: true, amounts: true });
+    const product = result.drivers.find((driver) => driver.kind === 'product');
+    assert.ok(product);
+    assert.deepEqual(product.orders?.map((order) => order.id), ['10', '9', '8', '7', '6', '5']);
+    assert.equal(new Set(product.orders?.map((order) => order.entry)).size, 6);
+
+    const earlier = await newStore('dashboard-drilldown-previous');
+    await load(earlier, Array.from({ length: 10 }, (_, index) => ({
+      id: index + 1,
+      paid: new Date(Date.UTC(2026, 10, 22 + index, 6, 30)).toISOString(),
+      lines: [line(1, 100), line(1, 50)],
+      payment: 'gateway-a',
+      total: 150,
+    })));
+    const previousResult = await dashboard.changes([earlier], query(), 'netSales', NOW, undefined,
+      { catalog: true, lookup: true, amounts: true });
+    const previousProduct = previousResult.drivers.find((driver) => driver.kind === 'product');
+    assert.ok(previousProduct);
+    assert.deepEqual(previousProduct.orders?.map((order) => order.id), ['10', '9', '8', '7', '6', '5']);
+  });
+
   it('keeps equal product ids in different stores separate and resolves every reference', async () => {
     const first = await newStore('dashboard-store-a');
     const second = await newStore('dashboard-store-b', { currency: 'IRR' });
