@@ -92,6 +92,7 @@ export interface CustomerGroup {
   key: string; name: string; customers: number; share: number; again: number; medianDays: number | null;
   newCustomers: number; returningCustomers: number; sales?: number; salesPerCustomer?: number;
 }
+export interface RfmScores { recency: number; frequency: number; monetary: number; total: number }
 export interface Customers extends Money {
   /** The gateway group the report is narrowed to, and all groups side by side. */
   group: string | null; groups: CustomerGroup[];
@@ -101,16 +102,27 @@ export interface Customers extends Money {
   cohorts: { month: string; customers: number; returned: number[] }[];
   secondPurchase: { customers: number; medianDays: number | null; buckets: { upTo: number | null; customers: number; share: number }[] };
   segments: { key: string; name: string; rule: string; customers: number; share: number; sales?: number; daysSince: number }[];
+  ltv: {
+    customers: number; total?: number; average?: number; median?: number;
+    top: { key: string; name: string; store: string; storeName: string; purchases: number; recency: number; frequency: number; ltv?: number; rfm: RfmScores }[];
+  };
+  rfm: {
+    customers: number;
+    average: { recency: number; frequency: number; monetary?: number };
+    distribution: { recency: number[]; frequency: number[]; monetary?: number[] };
+    bands: { key: string; name: string; min: number; max: number; customers: number; share: number }[];
+  };
 }
 export interface Delayed {
   days: number; within: number; older: number; unused: string[];
   rows: { key: string; storeName: string; number: string; name: string; mobile: string; city: string; shipping: string; at: string; days: number; items: { name: string; quantity: number }[]; money?: { amount: number; currency: string } }[];
 }
 export interface Clearance {
-  window: number; currency: string; missing: string[]; tied?: number;
+  window: number; currency: string; missing: string[]; tied?: number; estimatedTied?: number; unknownCost: number; uncounted: number;
   rows: {
     key: string; storeName: string; product: string; variation: string; quantity: number | null; lastSale: string | null;
-    price?: number; cost?: number; tied?: number; discount?: { suggested: number | null; max: number }; partner?: { name: string; together: number };
+    price?: number; cost?: number; tied?: number; costSource?: 'stock' | 'order'; estimated?: boolean;
+    discount?: { suggested: number | null; max: number }; partner?: { name: string; together: number };
   }[];
 }
 export interface Alerts {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Form, Logo } from '../ui';
+import { Form, Logo, ThemeToggle } from '../ui';
 import { Auth } from './Auth';
 
 export function Invite({ token, signedIn, onDone, onAccepted }: {
@@ -33,6 +33,7 @@ export function Invite({ token, signedIn, onDone, onAccepted }: {
             <a href="/">انصراف</a>
           </>
         )}
+        <ThemeToggle />
       </div>
     </main>
   );

@@ -12,6 +12,10 @@ final class Ravand_Sync
 
     public static function register(): void
     {
+        Ravand_Queue::maybe_install();
+        add_filter('cron_schedules', array(self::class, 'cron_schedules'));
+        add_action('ravand_cron', array(self::class, 'cron'));
+        self::schedule_cron();
         foreach (array('woocommerce_new_order', 'woocommerce_update_order', 'woocommerce_order_status_changed',
             'woocommerce_order_refunded', 'woocommerce_trash_order', 'woocommerce_untrash_order',
             'woocommerce_before_delete_order') as $hook) {
@@ -43,6 +47,34 @@ final class Ravand_Sync
     {
         $connection = get_option('ravand_connection');
         return is_array($connection) ? $connection : null;
+    }
+
+    /** A native WP-Cron safety net for sites where Action Scheduler's own cron is not running. */
+    public static function cron_schedules(array $schedules): array
+    {
+        $schedules['ravand_minute'] = array('interval' => MINUTE_IN_SECONDS, 'display' => 'هر دقیقه (روند)');
+        return $schedules;
+    }
+
+    public static function schedule_cron(): void
+    {
+        if (!self::connection() || !function_exists('wp_next_scheduled')) {
+            return;
+        }
+        if (!wp_next_scheduled('ravand_cron')) {
+            wp_schedule_event(time() + MINUTE_IN_SECONDS, 'ravand_minute', 'ravand_cron');
+        }
+    }
+
+    public static function cron(): void
+    {
+        $state = self::state();
+        self::set_state(array(
+            'last_cron' => time(),
+            'cron_runs' => (int) ($state['cron_runs'] ?? 0) + 1,
+        ));
+        self::schedule_cron();
+        self::flush();
     }
 
     public static function pii_enabled(): bool
@@ -100,10 +132,16 @@ final class Ravand_Sync
         }
         Ravand_Queue::install();
         Ravand_Queue::clear();
+        $identity = $server . '|' . (string) $result['storeId'];
+        if (get_option('ravand_known_owner') !== $identity) {
+            Ravand_Queue::clear_known();
+            update_option('ravand_known_owner', $identity, false);
+        }
         update_option('ravand_connection', array(
             'server' => $server, 'store_id' => $result['storeId'], 'secret' => $result['secret'],
         ), false);
         delete_option('ravand_state');
+        self::schedule_cron();
         self::start_import($from);
         as_enqueue_async_action('ravand_stock', array(), self::GROUP);
     }
@@ -129,6 +167,11 @@ final class Ravand_Sync
         // All ids at once: paging by offset could skip orders when some are deleted midway.
         $ids = wc_get_orders($query);
         Ravand_Queue::add($ids, true);
+        // A complete import is also a reconciliation: an order deleted while the
+        // server was unreachable must become a tombstone rather than stay forever.
+        if (!$from) {
+            self::reconcile_orders($ids);
+        }
         self::set_state(array('importing' => false, 'import_total' => count($ids), 'notify' => true));
         self::schedule_flush();
     }
@@ -146,9 +189,30 @@ final class Ravand_Sync
             return;
         }
         try {
+            if (!empty(self::state()['reconcile'])) {
+                self::reconcile_orders();
+            }
             self::send($connection);
         } finally {
             $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    /** Queue ids that were known live but are absent from the shop now. */
+    private static function reconcile_orders(?array $current = null): void
+    {
+        if ($current === null) {
+            $current = wc_get_orders(array(
+                'type' => 'shop_order',
+                'status' => array_keys(wc_get_order_statuses()),
+                'limit' => -1,
+                'return' => 'ids',
+            ));
+        }
+        $current = array_map('intval', $current);
+        $missing = array_diff(Ravand_Queue::known(), $current);
+        if ($missing) {
+            Ravand_Queue::add($missing);
         }
     }
 
@@ -158,12 +222,16 @@ final class Ravand_Sync
         // After the server rejects a batch, send one at a time to find the bad order.
         $rows = Ravand_Queue::next(!empty($state['one_by_one']) ? 1 : self::BATCH);
         if (!$rows && empty($state['notify'])) {
+            if (!empty($state['reconcile'])) {
+                self::set_state(array('reconcile' => false));
+            }
             return;
         }
         // Taken before reading, so a later snapshot always reflects later data.
         $snapshot = (int) floor(microtime(true) * 1000);
         $orders = array();
         $deleted = array();
+        $live = array();
         $sent = array();
         $import_sent = 0;
         foreach ($rows as $row) {
@@ -174,6 +242,7 @@ final class Ravand_Sync
                     $deleted[] = $id;
                 } else {
                     $orders[] = Ravand_Serializer::order($order, self::pii_enabled());
+                    $live[] = $id;
                 }
                 $sent[] = $row;
                 $import_sent += (int) $row->is_import;
@@ -185,6 +254,10 @@ final class Ravand_Sync
 
         $counts = Ravand_Queue::counts();
         $total = (int) ($state['import_total'] ?? 0);
+        // Record what was read before the request too: if the response is lost, the
+        // server may already have it and a later deletion still must be reconciled.
+        // Re-sending is idempotent, so this is safer than waiting for confirmation.
+        Ravand_Queue::remember($live);
         try {
             Ravand_Client::post($connection['server'], '/api/plugin/sync', array(
                 'store' => self::store_info(),
@@ -199,14 +272,20 @@ final class Ravand_Sync
             self::failed($e, $sent);
             return;
         }
+        // A confirmed deletion no longer needs to be found by later scans.
+        Ravand_Queue::forget($deleted);
         foreach ($sent as $row) {
             Ravand_Queue::done((int) $row->order_id, (int) $row->version);
         }
         $more = Ravand_Queue::counts()['pending'] > 0;
-        self::set_state(array(
+        $changes = array(
             'last_success' => time(), 'last_error' => '', 'failures' => 0, 'retry_after' => 0,
             'notify' => false, 'one_by_one' => $more && !empty($state['one_by_one']),
-        ));
+        );
+        if (!empty($state['reconcile'])) {
+            $changes['reconcile'] = false;
+        }
+        self::set_state($changes);
         if ($more) {
             // Not "unique": the running action itself would count as a duplicate.
             as_enqueue_async_action('ravand_flush', array(), self::GROUP);
@@ -228,6 +307,8 @@ final class Ravand_Sync
             'failures' => $failures,
             'last_error' => $e->getMessage(),
             'retry_after' => time() + min(HOUR_IN_SECONDS, 30 * (2 ** min($failures - 1, 7))),
+            // On recovery, compare the shop with ids read for sync; re-sending is idempotent.
+            'reconcile' => true,
         ));
     }
 }
