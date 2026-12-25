@@ -269,7 +269,7 @@ export interface Restock {
 }
 export interface Delivery {
   id: string; store: string; storeName: string; key: string; productId: number; variationId: number; product: string; variation: string;
-  at: string; received: number | null; before: number | null; manual: boolean; estimated: boolean; over: boolean;
+  at: string; date: string; received: number | null; before: number | null; manual: boolean; estimated: boolean; over: boolean;
   sold: number; percent: number | null; days: number; perDay: number;
   daysToFirst: number | null; daysToHalf: number | null; daysToMost: number | null; soldOut: boolean;
   quantity: number | null; daysLeft: number | null; speed: 'fast' | 'slow' | 'usual' | null;

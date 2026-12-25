@@ -5,6 +5,8 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { connectCodes, orderItems, orders, refunds, stores } from '../src/db/schema.js';
 import { sameSignature, signature } from '../src/sync/secrets.js';
+import { SyncService } from '../src/sync/sync.service.js';
+import { syncBody } from '../src/sync/payload.js';
 import { testDb } from './helpers.js';
 
 let server: Awaited<ReturnType<typeof testDb>>;
@@ -145,6 +147,23 @@ describe('sync', () => {
     assert.equal(list[0].orderCount, 1);
     assert.equal(list[0].connected, true);
     assert.equal(list[0].secret, undefined);
+  });
+
+  it('normalizes a timezone when the service is called directly', async () => {
+    const store = await connect();
+    const body = {
+      ...syncBody.parse(batch(700, [])),
+      store: { ...info, timezone: '+0330' },
+    };
+    await new SyncService(server.db).apply(store.storeId, body);
+    const [saved] = await server.db.select().from(stores).where(eq(stores.id, store.storeId));
+    assert.equal(saved!.timezone, '+03:30');
+
+    await new SyncService(server.db).apply(store.storeId, {
+      ...syncBody.parse(batch(701, [])), store: { ...info, timezone: 'not-a-zone' },
+    });
+    const [fallback] = await server.db.select().from(stores).where(eq(stores.id, store.storeId));
+    assert.equal(fallback!.timezone, 'UTC');
   });
 
   it('erases customer details when the store turns them off', async () => {

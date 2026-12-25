@@ -7,6 +7,7 @@ import { AlertService } from '../reports/alerts.service.js';
 import { monthGoal } from '../reports/goal.js';
 import { dayNumber, isoDay, MONTHS, toJalali } from '../reports/jalali.js';
 import { ReportService } from '../reports/report.service.js';
+import { localDate, localHour } from '../reports/timezone.js';
 import { AccessService } from '../workspaces/access.js';
 import { PUSH_KINDS, type PushKind } from './kinds.js';
 
@@ -72,23 +73,31 @@ export class PushService {
     if (!ids.length) return [];
     const list = await this.db.select().from(stores).where(inArray(stores.id, ids)).orderBy(stores.createdAt);
     const [workspace] = await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-    const zone = list[0]!.timezone.includes('/') ? list[0]!.timezone : 'Asia/Tehran';
-    const hour = Number(clock.toLocaleString('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' }));
-    if (hour < WAKING[0] || hour >= WAKING[1]) return [];
-    const today = dayNumber(clock.toLocaleDateString('en-CA', { timeZone: zone }));
+    const primary = list[0]!;
+    const timezones = new Map(list.map((store) => [store.id, store.timezone]));
+    const today = dayNumber(localDate(primary.timezone, clock));
+    // Cheques and goals belong to the workspace, so they keep the primary
+    // store's calendar. Store-specific alerts wait until that store wakes.
+    const waking = (storeId = primary.id) => {
+      const hour = localHour(timezones.get(storeId) ?? primary.timezone, clock);
+      return hour >= WAKING[0] && hour < WAKING[1];
+    };
     const found: (Message & { kind: PushKind })[] = [];
     const several = list.length > 1;
 
     if (kinds.has('silent') || kinds.has('quiet') || kinds.has('gateway') || kinds.has('out') || kinds.has('delayed')) {
       const { alerts } = await this.alerts.alerts(list, kinds.has('gateway'), clock, kinds.has('delayed'));
       for (const a of alerts) {
+        const store = list.find((s) => s.id === a.store);
+        if (!store || !waking(store.id)) continue;
         const [, type] = a.key.split(':');
         const kind = type === 'today' || type === 'yesterday' ? (a.level === 'good' ? undefined : 'quiet') : type as PushKind;
         if (!kind || !(kind in PUSH_KINDS)) continue;
-        found.push({ kind, title: several ? `${a.title} · ${a.storeName}` : a.title, body: a.detail, url: a.to, tag: `${a.key}:${kind === 'out' ? a.detail : today}` });
+        const alertToday = dayNumber(localDate(store.timezone, clock));
+        found.push({ kind, title: several ? `${a.title} · ${a.storeName}` : a.title, body: a.detail, url: a.to, tag: `${a.key}:${kind === 'out' ? a.detail : alertToday}` });
       }
     }
-    if (kinds.has('cheque')) {
+    if (kinds.has('cheque') && waking()) {
       const due = await this.db.select().from(cheques)
         .where(and(eq(cheques.workspaceId, workspaceId), eq(cheques.status, 'pending'), lte(cheques.due, isoDay(today + 1))));
       // Long overdue ones are on the cash page; a phone need not be told of them again.
@@ -100,7 +109,7 @@ export class PushService {
         });
       }
     }
-    if (kinds.has('goal')) {
+    if (kinds.has('goal') && waking()) {
       const goal = await monthGoal(this.reports, list, workspace!.displayUnit, clock);
       const reached = goal?.goals.find((g) => (g.key === 'store:amount' || g.key === 'store:quantity') && g.achieved >= g.target);
       if (reached) {

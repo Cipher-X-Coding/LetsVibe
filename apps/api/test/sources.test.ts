@@ -109,4 +109,60 @@ describe('notifications', () => {
     await push.tick(new Date('2026-06-20T10:00:00Z'));
     assert.equal((await server.db.select().from(pushSubscriptions)).length, 0);
   });
+
+  it('uses the store zone for quiet hours and the due-day label', async () => {
+    sent.length = 0;
+    const delivered: string[] = [];
+    push.deliver = async (to, message) => { delivered.push(to.endpoint); sent.push(message); };
+    const waking = ['UTC', '-05:00', 'America/New_York'];
+    const quiet = ['Asia/Tehran', '+03:30'];
+    let id = 0;
+    for (const timezone of [...waking, ...quiet]) {
+      const [own] = await server.db.insert(workspaces).values({ name: `push ${timezone}`, ownerId: owner }).returning();
+      await server.db.insert(stores).values({
+        workspaceId: own!.id, name: `push ${timezone}`, url: `https://push-timezone-${id}.example`, currency: 'IRT', timezone,
+      });
+      const endpoint = `https://fcm.googleapis.com/fcm/send/timezone-${id++}`;
+      await server.db.insert(pushSubscriptions).values({
+        endpoint, workspaceId: own!.id, userId: owner, p256dh: 'k', auth: 'a', kinds: ['cheque'],
+      });
+      await server.db.insert(cheques).values({
+        workspaceId: own!.id, direction: 'out', party: 'پخش', amount: '500000', currency: 'IRT', issued: '2026-12-01', due: '2026-12-31',
+      });
+    }
+    await push.tick(new Date('2026-12-30T20:45:00Z'));
+    assert.deepEqual(delivered.sort(), waking.map((_, i) => `https://fcm.googleapis.com/fcm/send/timezone-${i}`).sort());
+    assert.deepEqual(sent.map((message) => message.title), waking.map(() => 'سررسید چک فردا'));
+  });
+
+  it('waits for each store in a mixed-timezone workspace', async () => {
+    const [own] = await server.db.insert(workspaces).values({ name: 'push mixed', ownerId: owner }).returning();
+    await server.db.insert(stores).values({
+      workspaceId: own!.id, name: 'quiet store', url: 'https://push-quiet.test', currency: 'IRT', timezone: 'Asia/Tehran',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    }).returning();
+    await server.db.insert(stores).values({
+      workspaceId: own!.id, name: 'waking store', url: 'https://push-waking.test', currency: 'IRT', timezone: 'UTC',
+      createdAt: new Date('2026-01-02T00:00:00Z'),
+    }).returning();
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/mixed-timezones';
+    await server.db.insert(pushSubscriptions).values({
+      endpoint, workspaceId: own!.id, userId: owner, p256dh: 'k', auth: 'a', kinds: ['silent'],
+    });
+    const reports = new ReportService(server.db);
+    const fakeAlerts = {
+      alerts: async (list: (typeof stores.$inferSelect)[]) => ({
+        since: '2026-12-30',
+        alerts: list.map((s) => ({
+          key: `${s.id}:silent`, store: s.id, storeName: s.name, level: 'bad' as const,
+          title: 'data missing', detail: '', to: '/stores',
+        })),
+      }),
+    } as unknown as AlertService;
+    const mixedPush = new PushService(server.db, new AccessService(server.db), fakeAlerts, reports);
+    const messages: Message[] = [];
+    mixedPush.deliver = async (to, message) => { if (to.endpoint === endpoint) messages.push(message); };
+    await mixedPush.tick(new Date('2026-12-30T20:45:00Z'));
+    assert.deepEqual(messages.map((message) => message.title), ['data missing · waking store']);
+  });
 });

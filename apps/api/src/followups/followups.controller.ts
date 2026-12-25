@@ -8,6 +8,7 @@ import { DB, type Db } from '../db/db.js';
 import { stores, workspaces } from '../db/schema.js';
 import { toXlsx } from '../reports/files.js';
 import { jalaliDate } from '../reports/export.service.js';
+import { localDate } from '../reports/timezone.js';
 import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import { FollowupService, SOURCES } from './followups.service.js';
@@ -56,12 +57,12 @@ export class FollowupController {
     const { list, unit, viewer } = await this.scope(wid, sid, user);
     if (!viewer.owner) throw new ForbiddenException('فایل شماره‌ها فقط برای مالک است');
     const data = await this.followups.list(list, parse(z.object({ days }), query).days, true, new Date(), list.length > 1 ? unit : undefined);
-    const zone = list[0]!.timezone.includes('/') ? list[0]!.timezone : 'Asia/Tehran';
-    const date = (iso: string) => jalaliDate(new Date(iso).toLocaleDateString('en-CA', { timeZone: zone }));
+    const timezones = new Map(list.map((store) => [store.id, store.timezone]));
+    const date = (iso: string, store: string) => jalaliDate(localDate(timezones.get(store) ?? list[0]!.timezone, new Date(iso)));
     const body = await toXlsx([{ name: 'در انتظار پیگیری', rows: [
       ['نام', 'موبایل', 'آخرین تلاش', 'دفعات', 'مبلغ', 'ارز', 'درگاه', 'محصولات', 'فروشگاه'],
       ...data.waiting.map((f) => [
-        f.name, f.mobile, date(f.last), f.attempts, f.money!.amount, f.money!.currency === 'IRT' ? 'تومان' : f.money!.currency === 'IRR' ? 'ریال' : f.money!.currency,
+        f.name, f.mobile, date(f.last, f.store), f.attempts, f.money!.amount, f.money!.currency === 'IRT' ? 'تومان' : f.money!.currency === 'IRR' ? 'ریال' : f.money!.currency,
         f.gateway, f.items.map((i) => `${i.name} × ${i.quantity}`).join('، '), f.storeName,
       ]),
     ] }]);

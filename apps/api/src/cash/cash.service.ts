@@ -7,6 +7,7 @@ import { dayNumber, findMonth, isoDay, monthLength, monthStart, nextMonth, previ
 import { balanceSheet, parties, reconcile } from './statements.js';
 import { ProfitService } from '../reports/profit.service.js';
 import type { ReportStore } from '../reports/report.service.js';
+import { localDate, zone } from '../reports/timezone.js';
 import { units } from '../search/search.service.js';
 import { CATEGORIES, FLOWS, FLOWS_IN, type Category, type Flow, type Statement } from './categories.js';
 
@@ -31,7 +32,7 @@ export const channelsOf = (stores: ReportStore[]) =>
   new Map(stores.flatMap((s) => s.paymentGroups ?? []).map((g) => [matching(g.name), g.name]));
 /** The group key of a store's payment method; '' is in none. */
 const channelBy = (store: ReportStore) => { const groupOf = gatewayGroups(store); return (method: string) => matching(groupOf(method) ?? ''); };
-const zoneOf = (store?: ReportStore) => (store?.timezone.includes('/') ? store.timezone : 'Asia/Tehran');
+const zoneOf = (store?: ReportStore) => zone(store?.timezone ?? 'UTC');
 
 /** The days a written-down payment falls on, from the first to `to`. */
 export function occurrences(entry: { date: string; monthly: boolean; until: string | null }, to: number): number[] {
@@ -77,7 +78,11 @@ export class CashService {
   /** Everything written down and sold, turned into money that has moved and money that is to move. */
   private async gather(workspaceId: string, stores: ReportStore[], since: string, unitOfAll: 'IRT' | 'IRR', clock: Date) {
     const currency = this.unit(stores, unitOfAll);
-    const today = dayNumber(clock.toLocaleDateString('en-CA', { timeZone: zoneOf(stores[0]) }));
+    // A workspace has one reporting day, but each store has its own calendar.
+    // Use the latest store day for workspace entries and keep each sale's
+    // settlement on that store's own day below.
+    const storeDays = stores.map((store) => dayNumber(localDate(zoneOf(store).name, clock)));
+    const today = storeDays.length ? Math.max(...storeDays) : dayNumber(localDate('UTC', clock));
     const start = dayNumber(since);
 
     const channels = channelsOf(stores);
@@ -88,14 +93,15 @@ export class CashService {
     /** By day and gateway. */
     const settled = new Map<string, Move>();
     const coming: Move[] = [];
-    for (const store of stores) {
+    for (const [index, store] of stores.entries()) {
       const { rate } = units(store, stores.length > 1 ? unitOfAll : undefined);
       const terms = new Map((store.gatewayFees ?? []).map((f) => [matching(f.gateway), f as GatewayTerms]));
       const tz = zoneOf(store);
+      const storeToday = storeDays[index]!;
       const channelFor = channelBy(store);
       const sales = sql.join(store.saleStatuses.filter((s) => s !== 'refunded').map((s) => sql`${s}`), sql`, `);
       const { rows } = await this.db.execute<{ day: string; method: string; amount: string }>(sql`
-        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz}, 'YYYY-MM-DD') as day, o.payment_method as method,
+        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz.sql}, 'YYYY-MM-DD') as day, o.payment_method as method,
           sum(greatest(0, o.total - coalesce((select sum(r.total) from refunds r where r.store_id = o.store_id and r.order_id = o.order_id), 0)) * ${rate}) as amount
         from orders o
         where o.store_id = ${store.id} and not o.deleted and o.status in (${sales})
@@ -114,7 +120,7 @@ export class CashService {
         for (const [day, part] of payouts(dayNumber(row.day), paid * (1 - share), own?.stages)) {
           if (day < start || !part) continue;
           found.kept += part * share / (1 - share || 1);
-          if (day <= today) {
+          if (day <= storeToday) {
             found.received += part;
             const at = `${day}:${channel}:${key}`;
             const move = settled.get(at) ?? { day, amount: 0, flow: 'gateway' as const, title: `واریز ${found.name}`, gateway: found.name, channel };
@@ -377,7 +383,7 @@ export class CashService {
           - coalesce((select sum(r.shipping) from refunds r where r.store_id = o.store_id and r.order_id = o.order_id), 0)) * ${rate}), 0) as amount
         from orders o
         where o.store_id = ${store.id} and not o.deleted and o.status in (${sales})
-          and (coalesce(o.paid_at, o.created_at) at time zone ${tz})::date between ${isoDay(from)}::date and ${isoDay(to)}::date
+          and (coalesce(o.paid_at, o.created_at) at time zone ${tz.sql})::date between ${isoDay(from)}::date and ${isoDay(to)}::date
         group by 1`);
       charged += total(rows.filter((r) => channel === undefined || channelFor(r.method) === channel), (r) => Number(r.amount));
     }
@@ -439,7 +445,7 @@ export class CashService {
       const sales = sql.join(store.saleStatuses.filter((s) => s !== 'refunded').map((s) => sql`${s}`), sql`, `);
       const channelFor = channelBy(store);
       const { rows } = await this.db.execute<{ day: string; method: string; base: string; tax: string }>(sql`
-        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz}, 'YYYY-MM-DD') as day, o.payment_method as method,
+        select to_char(coalesce(o.paid_at, o.created_at) at time zone ${tz.sql}, 'YYYY-MM-DD') as day, o.payment_method as method,
           sum(greatest(0, o.total - o.total_tax - coalesce(r.total - r.tax, 0)) * ${rate}) as base,
           sum(greatest(0, o.total_tax - coalesce(r.tax, 0)) * ${rate}) as tax
         from orders o

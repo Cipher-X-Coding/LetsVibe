@@ -11,6 +11,7 @@ import { parse, uuid } from '../validation.js';
 import { AccessService } from '../workspaces/access.js';
 import { matching } from '../reports/breakdown.service.js';
 import { AD_CHANNELS, type AdChannel } from '../reports/channels.js';
+import { localDate } from '../reports/timezone.js';
 import { CATEGORIES, CHEQUE_KINDS, ENTRY_KINDS, INCOMING, type Category, type ChequeKind, type EntryKind } from './categories.js';
 import { booksTables } from './books.js';
 import { CashService } from './cash.service.js';
@@ -271,8 +272,11 @@ export class CashController {
   }
 
   private today(list: (typeof stores.$inferSelect)[]) {
-    const zone = list[0]?.timezone.includes('/') ? list[0].timezone : 'Asia/Tehran';
-    return new Date().toLocaleDateString('en-CA', { timeZone: zone });
+    const clock = new Date();
+    // Workspace entries have no store zone; use the latest store calendar day,
+    // matching CashService's aggregate reporting day.
+    return list.map((store) => localDate(store.timezone ?? 'UTC', clock)).sort().at(-1)
+      ?? localDate('UTC', clock);
   }
 
   private async scope(wid: string, user: User) {
