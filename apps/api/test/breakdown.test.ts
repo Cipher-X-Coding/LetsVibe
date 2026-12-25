@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { eq } from 'drizzle-orm';
-import { cheques, deposits, expenses, stores, users, workspaces } from '../src/db/schema.js';
+import { arrivals, cheques, deposits, expenses, stock, stores, users, workspaces } from '../src/db/schema.js';
 import { booksTables } from '../src/cash/books.js';
 import { renameChannels } from '../src/cash/channels.js';
 import { statementLines } from '../src/cash/lines.js';
@@ -836,6 +836,25 @@ describe('deliveries', () => {
     await service.remove(store.id, first.id);
     assert.deepEqual((await report()).rows.filter((r) => r.productId === 1).map((r) => [r.estimated, r.sold]), [[true, 25]]);
   });
+  it('writes a manual delivery at midnight in the store timezone', async () => {
+    const service = new ArrivalService(server.db);
+    const clock = new Date('2026-12-30T20:45:00Z');
+    for (const [timezone, expected] of [
+      ['UTC', '2026-12-30T00:00:00.000Z'], ['-05:00', '2026-12-30T05:00:00.000Z'],
+      ['+03:30', '2026-12-29T20:30:00.000Z'], ['Asia/Tehran', '2026-12-29T20:30:00.000Z'],
+      ['America/New_York', '2026-12-30T05:00:00.000Z'],
+    ] as const) {
+      const store = await newStore(`arrival timezone ${timezone}`, { timezone });
+      await server.db.insert(stock).values({
+        storeId: store.id, productId: 1, variationId: 0, productName: 'کالا', name: '', quantity: '5', status: 'instock', snapshotAt: 1,
+      });
+      await service.save(store, { productId: 1, variationId: 0, date: '2026-12-30', received: 5, before: 0 }, clock);
+      const [row] = await server.db.select().from(arrivals).where(eq(arrivals.storeId, store.id));
+      assert.equal(row!.at.toISOString(), expected, timezone);
+      const found = await service.report([store], clock);
+      assert.equal(found.rows.find((r) => r.productId === 1)?.date, '2026-12-30', timezone);
+    }
+  });
 });
 
 describe('alerts', () => {
@@ -1025,6 +1044,45 @@ describe('cash on hand', () => {
     const sheets = booksTables(r);
     assert.deepEqual(sheets.map((s) => s.name), ['سود و زیان', 'گردش وجوه نقد', 'طلب و بدهی', 'ریز هزینه‌ها', 'هزینه به تفکیک دسته',
       'ترازنامه', 'مالیات ارزش افزوده', 'طرف‌حساب‌ها', 'گردش طرف‌حساب‌ها', 'ارزش انبار', 'تطبیق درگاه', 'دفتر تراکنش‌ها']);
+  });
+
+  it('uses the store timezone for the cash day and for fixed offsets', async () => {
+    const [own] = await server.db.insert(workspaces).values({
+      name: 'زمان نقدی', ownerId: (await server.db.select().from(users))[0]!.id,
+    }).returning();
+    const clock = new Date('2026-12-30T20:45:00Z');
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    let id = 0;
+    for (const [timezone, expected] of [
+      ['UTC', '2026-12-30'], ['-05:00', '2026-12-30'], ['+03:30', '2026-12-31'],
+      ['Asia/Tehran', '2026-12-31'], ['America/New_York', '2026-12-30'],
+    ] as const) {
+      const [store] = await server.db.insert(stores).values({
+        workspaceId: own!.id, name: `cash ${timezone}`, url: `https://cash-timezone-${id}.example`, currency: 'IRT', timezone,
+      }).returning();
+      await load(store, [{ id: ++id, paid: clock.toISOString(), lines: [{ product: 1, name: 'کالا', total: 1000, quantity: 1 }] }]);
+      const found = await cash.report(own!.id, [store], '2026-12-01', 'all', 'IRT', clock);
+      assert.equal(found.today, expected, timezone);
+      assert.equal(found.received, 1000, `${timezone}: the order has already been received`);
+      assert.equal(found.pending, 0, `${timezone}: no settlement is pending`);
+      const books = await cash.books(own!.id, [store], '2026-12-01', 1, 'IRT', clock);
+      assert.equal(books.today, expected, `${timezone}: the books use the same day`);
+    }
+  });
+
+  it('uses each store day when a workspace has mixed timezones', async () => {
+    const [own] = await server.db.insert(workspaces).values({
+      name: 'زمان چند فروشگاه', ownerId: (await server.db.select().from(users))[0]!.id,
+    }).returning();
+    const clock = new Date('2026-12-30T20:45:00Z');
+    const utc = await newStore('cash mixed UTC', { workspaceId: own!.id, timezone: 'UTC' });
+    const tehran = await newStore('cash mixed Tehran', { workspaceId: own!.id, timezone: 'Asia/Tehran' });
+    await load(utc, [{ id: 9001, paid: clock.toISOString(), lines: [{ product: 1, name: 'کالا', total: 1000, quantity: 1 }] }]);
+    await load(tehran, [{ id: 9002, paid: clock.toISOString(), lines: [{ product: 1, name: 'کالا', total: 2000, quantity: 1 }] }]);
+    const cash = new CashService(server.db, new ProfitService(server.db, services().report));
+    const found = await cash.report(own!.id, [utc, tehran], '2026-12-01', 'all', 'IRT', clock);
+    assert.equal(found.received, 3000, 'each order settles on its own store calendar day');
+    assert.equal(found.pending, 0, 'the later Tehran day must not make its order pending');
   });
 
   it('repeats a monthly payment on its day, or the last day of a shorter month, until it is ended', () => {

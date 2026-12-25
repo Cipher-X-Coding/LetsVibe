@@ -146,6 +146,21 @@ describe('report numbers', () => {
     }
   });
 
+  it('uses UTC and negative fixed offsets at the day boundary', async () => {
+    const paid = '2026-12-30T20:45:00Z';
+    for (const [timezone, day] of [
+      ['UTC', '2026-12-30'], ['-05:00', '2026-12-30'], ['+03:30', '2026-12-31'],
+      ['-0500', '2026-12-30'], ['+0330', '2026-12-31'],
+      ['Asia/Tehran', '2026-12-31'], ['America/New_York', '2026-12-30'],
+    ] as const) {
+      const store = await newStore(`report boundary ${timezone}`, { timezone });
+      await load(store, [{ id: 1, paid, items: [[1000, 1]] }]);
+      const today = await report(store, { preset: 'custom', from: day, to: day }, NOW);
+      assert.equal(today.totals.orders, 1, timezone);
+      assert.equal(today.series.reduce((sum, point) => sum + point.netSales, 0), 1000, timezone);
+    }
+  });
+
   it('equals an independent calculation on many random orders', async () => {
     const store = await newStore('random');
     let seed = 42;

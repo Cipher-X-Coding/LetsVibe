@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { arrivals, stock } from '../db/schema.js';
 import type { ReportStore } from './report.service.js';
+import { localDate, zone } from './timezone.js';
 
 const DAY = 86_400_000;
 /** Younger than this, a delivery has not shown its pace. */
@@ -15,7 +16,8 @@ export interface Delivery {
   /** Empty for an estimate, where no receipt is known. */
   id: string;
   store: string; storeName: string; key: string; productId: number; variationId: number; product: string; variation: string;
-  at: string; received: number | null; before: number | null; manual: boolean; estimated: boolean;
+  at: string; /** The calendar day in this store's timezone, ready for a date input. */
+  date: string; received: number | null; before: number | null; manual: boolean; estimated: boolean;
   /** A later delivery of the same thing has come. */
   over: boolean;
   sold: number; percent: number | null; days: number; perDay: number;
@@ -81,7 +83,8 @@ export class ArrivalService {
           const sold = theirs.reduce((n, s) => n + s.quantity, 0);
           const days = Math.max(1, (clock.getTime() - first) / DAY);
           rows.push({
-            ...base, id: '', at: new Date(first).toISOString(), received: null, before: null, manual: false, estimated: true, over: false,
+            ...base, id: '', at: new Date(first).toISOString(), date: localDate(store.timezone, new Date(first)),
+            received: null, before: null, manual: false, estimated: true, over: false,
             sold, percent: null, days: Math.round(days), perDay: sold / Math.max(YOUNG, days), daysToFirst: null, daysToHalf: null,
             daysToMost: null, soldOut: quantity <= 0, daysLeft: quantity > 0 ? Math.floor(quantity / (sold / Math.max(YOUNG, days))) : null,
             speed: null,
@@ -110,7 +113,8 @@ export class ArrivalService {
           const perDay = sold / selling;
           const over = end !== Infinity;
           const row: Delivery = {
-            ...base, id: a.id, at: a.at.toISOString(), received: Number(a.received), before: Number(a.before), manual: a.manual,
+            ...base, id: a.id, at: a.at.toISOString(), date: localDate(store.timezone, a.at),
+            received: Number(a.received), before: Number(a.before), manual: a.manual,
             estimated: false, over, sold, percent: available > 0 ? Math.min(100, (sold / available) * 100) : null,
             days: Math.max(0, Math.floor(age)), perDay, daysToFirst: during.length ? Math.floor((during[0]!.at - at) / DAY) : null,
             daysToHalf: half, daysToMost: most, soldOut: gone !== null,
@@ -146,10 +150,10 @@ export class ArrivalService {
 
   /** A delivery written down or corrected by a person. The day is in the shop's own time. */
   async save(store: ReportStore, input: { id?: string; productId?: number; variationId?: number; date: string; received: number; before: number }, clock = new Date()) {
-    const zone = store.timezone.includes('/') ? store.timezone : 'Asia/Tehran';
-    const dayOf = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: zone });
+    const tz = zone(store.timezone);
+    const dayOf = (at: Date) => localDate(tz.name, at);
     if (input.date > dayOf(clock)) throw new BadRequestException('تاریخ ورود نمی‌تواند در آینده باشد');
-    const { rows } = await this.db.execute<{ at: string }>(sql`select (${input.date}::timestamp at time zone ${zone}) as at`);
+    const { rows } = await this.db.execute<{ at: string }>(sql`select (${input.date}::timestamp at time zone ${tz.sql}) as at`);
     const midnight = new Date(rows[0]!.at);
     const values = { received: String(input.received), before: String(input.before), manual: true };
     if (input.id) {

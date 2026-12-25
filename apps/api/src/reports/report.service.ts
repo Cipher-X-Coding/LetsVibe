@@ -6,6 +6,9 @@ import { isoDay, dayNumber } from './jalali.js';
 import {
   autoUnit, bucketOf, buckets, compareRange, currentRange, type Compare, type Moment, type Preset, type Range, type Unit,
 } from './periods.js';
+import { zone } from './timezone.js';
+
+export { zone } from './timezone.js';
 
 export interface ReportStore {
   id: string;
@@ -61,18 +64,6 @@ export function metrics(s: Sums, factor: number): Metrics {
     tax: money(s.tax - s.refundedTax),
     shipping: money(s.shipping - s.refundedShipping),
   };
-}
-
-/** WordPress sends either a zone name or a fixed offset such as +03:30. */
-export function zone(timezone: string): { sql: SQL; name: string } {
-  // PostgreSQL reads offset *strings* with the opposite sign, so they are passed as intervals.
-  if (/^[+-]\d{2}:\d{2}$/.test(timezone)) return { sql: sql`${timezone}::interval`, name: timezone };
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone });
-    return { sql: sql`${timezone}::text`, name: timezone };
-  } catch {
-    return { sql: sql`'UTC'::text`, name: 'UTC' };
-  }
 }
 
 export const wallClock = (m: Moment) => `${isoDay(m.day)} ${new Date(m.second * 1000).toISOString().slice(11, 19)}`;

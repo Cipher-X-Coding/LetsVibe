@@ -9,8 +9,11 @@ import { Glide, Select, Status, Help } from '../ui';
 const PAGE = 30;
 const SORTS = [['new', 'تازه‌ترین'], ['fast', 'تندفروش‌ترین'], ['slow', 'کندفروش‌ترین']] as const;
 const SPEEDS = { fast: 'تند', usual: 'معمولی', slow: 'کند' } as const;
-const day = (iso: string) => new Date(iso).toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' });
-const localDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
+const day = (iso: string) => {
+  const calendarDay = /^\d{4}-\d{2}-\d{2}$/.test(iso);
+  return new Date(calendarDay ? `${iso}T00:00:00Z` : iso)
+    .toLocaleDateString('fa-IR', { timeZone: calendarDay ? 'UTC' : undefined, month: 'long', day: 'numeric' });
+};
 const after = (days: number) => (days === 0 ? 'همان روز' : `${number(days)} روز`);
 const bar = (share: number) => ({ '--share': `${share}%` }) as React.CSSProperties;
 /** Persian and Arabic digits are read too, as that is what a phone's Persian keyboard types. */
@@ -18,7 +21,7 @@ const figure = (text: string) => Number(text.replace(/[۰-۹]/g, (d) => String('
 
 /** Writing down a delivery, or correcting one that was noticed. */
 function Edit({ row, path, done, close }: { row: Delivery; path: string; done: () => Promise<void>; close: () => void }) {
-  const [date, setDate] = useState(row.estimated ? '' : localDay(row.at));
+  const [date, setDate] = useState(row.date);
   const [received, setReceived] = useState(row.received === null ? '' : String(row.received));
   const [before, setBefore] = useState(row.before === null ? '' : String(row.before));
   const [busy, setBusy] = useState(false);
@@ -110,8 +113,8 @@ export function ArrivalList({ workspace, path, all }: { workspace: Workspace; pa
                   </div>
                   {r.percent !== null && <div className="bar" style={bar(r.percent)} />}
                   <div className="meta"><span className="muted">
-                    {r.estimated ? `اولین فروش ${day(r.at)} · ${number(r.sold)} فروش در ${number(r.days)} روز · تخمینی`
-                      : `ورود ${day(r.at)}: ${number(r.received!)} عدد${r.before ? ` (+${number(r.before)} مانده)` : ''} · ${number(r.sold)} فروش در ${number(Math.max(1, r.days))} روز (روزی ${number(r.perDay, 2)})`}
+                    {r.estimated ? `اولین فروش ${day(r.date)} · ${number(r.sold)} فروش در ${number(r.days)} روز · تخمینی`
+                      : `ورود ${day(r.date)}: ${number(r.received!)} عدد${r.before ? ` (+${number(r.before)} مانده)` : ''} · ${number(r.sold)} فروش در ${number(Math.max(1, r.days))} روز (روزی ${number(r.perDay, 2)})`}
                   </span></div>
                   {!r.estimated && (
                     <div className="meta"><span className="muted">

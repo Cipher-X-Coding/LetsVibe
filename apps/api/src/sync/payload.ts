@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { zoneName } from '../reports/timezone.js';
 
 const amount = z.number().finite().min(-1e15).max(1e15);
 const id = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -10,7 +11,8 @@ export const siteUrl = z.url({ protocol: /^https?$/ }).max(300).transform((v) =>
 export const storeInfo = z.object({
   name: text().min(1),
   currency: text(10).min(1),
-  timezone: text(60).min(1),
+  // Persist the same normalized value that reports use, including their UTC fallback.
+  timezone: text(60).min(1).transform(zoneName),
   piiEnabled: z.boolean(),
 });
 

@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { DB, type Db } from '../db/db.js';
 import { carts, orderItems, orders, refunds, stock, stores } from '../db/schema.js';
+import { zoneName } from '../reports/timezone.js';
 import type { CartsBody, StockBody, SyncBody } from './payload.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -20,6 +21,7 @@ export class SyncService {
       // Locks the store row, so batches of one store are applied one at a time.
       await tx.update(stores).set({
         ...body.store,
+        timezone: zoneName(body.store.timezone),
         pending: body.pending, importTotal: body.importTotal, importDone: body.importDone,
         lastSyncAt: new Date(),
       }).where(eq(stores.id, storeId));
