@@ -3,6 +3,7 @@
   --bg: #f6f6f7; --surface: #fff; --text: #1a1c23; --muted: #646a78; --border: #e4e5e9;
   --primary: #4f46e5; --primary-text: #fff; --accent: #4338ca; --soft: #f0f0fb; --hover: #f1f2f4; --danger: #c0262d;
   --shadow: 0 1px 2px rgba(20, 22, 30, .06); --lift: 0 12px 32px rgba(20, 22, 30, .14);
+  --choice-spring: cubic-bezier(.2, .85, .25, 1.18); --choice-ring: color-mix(in srgb, var(--primary) 14%, transparent);
 }
 :root[data-theme='dark'] {
   --bg: #111216; --surface: #1a1c22; --text: #e9eaef; --muted: #9a9fad; --border: #2c2f38;
@@ -447,14 +448,8 @@ a.button:hover { background: var(--hover); }
 .savebar > :first-child { flex: 1; min-width: 8rem; margin: 0; font-size: .9rem; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
 .chips .check { border: 1px solid var(--border); border-radius: 99px; padding: .2rem .75rem; cursor: pointer; }
-.chips .check:has(input:checked) { background: var(--soft); border-color: var(--primary); color: var(--accent); }
 .group-head { display: flex; align-items: center; gap: .4rem; margin-bottom: .6rem; }
 .group-head button { margin: 0; white-space: nowrap; }
-.check.toggle { justify-content: space-between; gap: 1rem; margin: .8rem 0; cursor: pointer; }
-input[type=checkbox][role=switch] { appearance: none; flex: none; position: relative; width: 2.4rem; height: 1.4rem; margin: 0; border-radius: 99px; background: var(--border); cursor: pointer; transition: background .15s; }
-input[type=checkbox][role=switch]::before { content: ''; position: absolute; top: .15rem; inset-inline-start: .15rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: inset-inline-start .15s; }
-input[type=checkbox][role=switch]:checked { background: var(--primary); }
-input[type=checkbox][role=switch]:checked::before { inset-inline-start: 1.15rem; }
 .members { padding-block: .25rem; }
 .member { padding: .9rem 0; border-top: 1px solid var(--border); }
 .member:first-child { border-top: 0; }
@@ -537,8 +532,6 @@ button:active:not(:disabled), a.button:active, nav a:active, .chips .check:activ
 button.primary:hover:not(:disabled) { box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 35%, transparent); translate: 0 -1px; }
 button.destructive { background: var(--danger) !important; border-color: var(--danger) !important; }
 input:not([type=checkbox]):focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--soft); outline: none; }
-input[type=checkbox]:checked { animation: tick .25s var(--ease); }
-@keyframes tick { 50% { scale: 1.2; } }
 
 /* A page and what loads into it rise in one after another. */
 .page > *, .stores > * { animation: enter .35s var(--ease) backwards; }
@@ -873,8 +866,6 @@ button.share i.loss { background: var(--danger); }
 .loader path { fill: none; stroke: var(--primary); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .loader .track { stroke: var(--soft); }
 .loader .ink { stroke-dasharray: 1; animation: ink 1.1s ease-in-out infinite alternate; }
-.done-mark { flex: none; margin-inline-end: -.4rem; }
-.done-mark path { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: ink .5s .2s var(--ease) backwards; }
 
 /* Lines draw themselves the way time runs, from the right, and the latest day lands as a dot. */
 @keyframes draw { from { clip-path: inset(-6px -6px -6px 100%); } to { clip-path: inset(-6px -6px -6px -6px); } }
@@ -945,5 +936,202 @@ dl.ad dt { font-size: .75rem; color: var(--muted); }
 dl.ad dd { margin: 0; font-weight: 700; }
 fieldset.checks { border: 0; margin: 0 0 1rem; padding: 0; }
 fieldset.checks legend { font-weight: 700; margin-bottom: .4rem; }
-fieldset.checks label { display: flex; align-items: center; gap: .6rem; padding: .35rem 0; }
-fieldset.checks input { width: 1.15rem; height: 1.15rem; margin: 0; flex: none; }
+
+/* One selection language throughout the dashboard. The native checkbox remains
+   the form control; its appearance, focus ring and motion are enhanced here. */
+label.check,
+fieldset.checks label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-width: 0;
+  padding: .52rem .68rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .2s, border-color .2s, color .2s, box-shadow .28s var(--choice-spring), translate .2s var(--choice-spring), scale .16s var(--choice-spring);
+}
+label.check.toggle {
+  justify-content: space-between;
+  gap: 1rem;
+  margin: .55rem 0;
+  padding: .65rem .75rem;
+}
+.chips label.check { border-radius: 999px; padding: .35rem .8rem; }
+fieldset.checks { display: grid; gap: .45rem; }
+fieldset.checks label { width: 100%; }
+
+@media (hover: hover) {
+  label.check:hover,
+  fieldset.checks label:hover {
+    border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+    background: var(--hover);
+    translate: 0 -1px;
+  }
+  input[type=checkbox]:not([role=switch]):hover { border-color: var(--primary); }
+  input[type=checkbox][role=switch]:hover { border-color: var(--primary); }
+}
+label.check:has(input[type=checkbox]:checked),
+fieldset.checks label:has(input[type=checkbox]:checked) {
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--border));
+  background: linear-gradient(135deg, var(--soft), var(--surface) 82%);
+  color: var(--accent);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--primary) 11%, transparent);
+  animation: choice-select .32s var(--choice-spring);
+}
+label.check:has(input[type=checkbox]:focus-visible),
+fieldset.checks label:has(input[type=checkbox]:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+label.check:active,
+fieldset.checks label:active,
+.chips label.check:active { scale: .97; }
+label.check:has(input:disabled),
+fieldset.checks label:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+
+/* A round, softly glowing dot replaces the old tick. */
+input[type=checkbox]:not([role=switch]) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1.25rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color .2s, background-color .2s, box-shadow .28s var(--choice-spring), transform .22s var(--choice-spring);
+}
+input[type=checkbox]:not([role=switch])::before {
+  content: '';
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+  transform: scale(0);
+  transition: opacity .16s, transform .32s var(--choice-spring);
+}
+input[type=checkbox]:not([role=switch]):checked {
+  border-color: var(--primary);
+  background: var(--soft);
+  box-shadow: 0 0 0 3px var(--choice-ring);
+}
+input[type=checkbox]:not([role=switch]):checked::before {
+  opacity: 1;
+  transform: scale(1);
+  animation: choice-dot .32s var(--choice-spring);
+}
+input[type=checkbox]:not([role=switch]):active { transform: scale(.88); }
+input[type=checkbox]:not([role=switch]):disabled { cursor: not-allowed; opacity: .5; }
+input[type=checkbox]:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+label.check input[type=checkbox]:focus-visible,
+fieldset.checks label input[type=checkbox]:focus-visible { outline: none; }
+
+/* Switches use the same spring, colour and halo as the selectable cards. */
+input[type=checkbox][role=switch] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 1.6rem;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--border);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .25s, border-color .25s, box-shadow .28s var(--choice-spring);
+}
+input[type=checkbox][role=switch]::before {
+  content: '';
+  position: absolute;
+  top: .2rem;
+  inset-inline-start: .2rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(20, 22, 30, .25);
+  transition: inset-inline-start .34s var(--choice-spring), transform .2s var(--choice-spring);
+}
+input[type=checkbox][role=switch]:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+  box-shadow: 0 0 0 4px var(--choice-ring);
+}
+input[type=checkbox][role=switch]:checked::before { inset-inline-start: 1.35rem; }
+input[type=checkbox][role=switch]:active::before { transform: scale(.88); }
+input[type=checkbox][role=switch]:disabled { cursor: not-allowed; opacity: .5; }
+
+/* Dropdown rows use the same dot instead of a check icon. */
+.options .option {
+  transition: background-color .2s, color .2s, box-shadow .25s var(--choice-spring), scale .16s var(--choice-spring);
+}
+.options .option[aria-pressed]::after {
+  content: '';
+  flex: none;
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+  transform: scale(0);
+  transition: opacity .18s, transform .32s var(--choice-spring), box-shadow .25s;
+}
+.options .option[aria-pressed=true] {
+  background: linear-gradient(135deg, var(--soft), var(--surface) 82%);
+  color: var(--accent);
+  animation: choice-select .3s var(--choice-spring);
+}
+.options .option[aria-pressed=true]::after {
+  opacity: 1;
+  transform: scale(1);
+  box-shadow: 0 0 0 4px var(--choice-ring);
+  animation: choice-dot .32s var(--choice-spring);
+}
+.options .option:active:not(:disabled) { scale: .97; }
+
+/* Small status messages use the same dot, without a tick-shaped icon. */
+.status-dot {
+  display: inline-block;
+  flex: none;
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 4px var(--choice-ring);
+  animation: choice-dot .32s var(--choice-spring) backwards;
+}
+.complete, .copy-status { display: inline-flex; align-items: center; gap: .45rem; }
+.snack .status-dot { background: #c7d2fe; box-shadow: 0 0 0 4px rgba(99, 102, 241, .22); }
+
+@keyframes choice-select {
+  0% { scale: .965; }
+  55% { scale: 1.018; }
+  100% { scale: 1; }
+}
+@keyframes choice-dot {
+  from { opacity: 0; transform: scale(.2); }
+  70% { opacity: 1; transform: scale(1.25); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  label.check, fieldset.checks label, input[type=checkbox], .options .option, .options .option[aria-pressed]::after, .status-dot {
+    animation: none !important;
+    transition: none !important;
+  }
+}

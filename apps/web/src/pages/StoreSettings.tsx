@@ -291,7 +291,7 @@ export function StoreSettings({ path, connected, connection }: { path: string; c
           <summary><b>{amountText(gaps.length)} مورد هنوز کامل نیست</b><Icon name="chevron" size={16} /></summary>
           <ul>{gaps.map(([key, text, action]) => <li key={key}><span>{text}</span>{action}</li>)}</ul>
         </details>
-      ) : <p className="complete">✓ تنظیمات کامل است</p>}
+      ) : <p className="complete"><span className="status-dot" aria-hidden="true" /> تنظیمات کامل است</p>}
       <Glide className="tabs three">
         {TABS.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </Glide>

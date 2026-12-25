@@ -58,7 +58,7 @@ export function NotificationsPage({ workspace }: { workspace: Workspace }) {
               <fieldset className="checks">
                 <legend>از چه چیزهایی خبر بدهیم؟</legend>
                 {state.allowed.map((k) => (
-                  <label key={k}><input type="checkbox" checked={chosen.includes(k)}
+                  <label className="check" key={k}><input type="checkbox" checked={chosen.includes(k)}
                     onChange={(e) => setChosen(e.target.checked ? [...chosen, k] : chosen.filter((x) => x !== k))} /> {PUSH_KINDS[k]}</label>
                 ))}
               </fieldset>
