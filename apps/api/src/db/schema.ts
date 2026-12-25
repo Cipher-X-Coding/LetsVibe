@@ -77,8 +77,11 @@ export const stores = pgTable('stores', {
   /** Order statuses that count as a sale, and the Iranian unit to show; null follows the store. */
   saleStatuses: text('sale_statuses').array().notNull().default(['processing', 'completed']),
   displayUnit: text('display_unit', { enum: ['IRT', 'IRR'] }),
-  /** The owner's names for sets of payment gateways, such as online and in person. */
-  paymentGroups: jsonb('payment_groups').$type<{ name: string; gateways: string[] }[]>().notNull().default([]),
+  /** The owner's names for sets of payment gateways, such as online and in person. A group can also carry its own monthly goal. */
+  paymentGroups: jsonb('payment_groups').$type<{
+    name: string; gateways: string[];
+    target?: { amount?: number; currency?: string; quantity?: number } | null;
+  }[]>().notNull().default([]),
   /** Whether the dashboard shows the sales of each gateway group. */
   groupsOnDashboard: boolean('groups_on_dashboard').notNull().default(true),
   /** What each payment gateway keeps of the money paid through it, in percent. */
@@ -87,6 +90,8 @@ export const stores = pgTable('stores', {
   alerts: jsonb('alerts').$type<{ off: string[]; delayedDays: number }>().notNull().default({ off: [], delayedDays: 3 }),
   /** The net sales hoped for each Persian month. */
   monthlyTarget: jsonb('monthly_target').$type<{ amount: number; currency: string }>(),
+  /** Pieces of goods hoped for each Persian month; unlike orders, a quantity of three counts as three. */
+  monthlyQuantityTarget: numeric('monthly_quantity_target', { precision: 14, scale: 4 }),
   /** Orders still waiting in the plugin's queue, and the size of the history import. */
   pending: integer('pending').notNull().default(0),
   importTotal: integer('import_total').notNull().default(0),

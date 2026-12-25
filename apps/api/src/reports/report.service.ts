@@ -13,7 +13,13 @@ export interface ReportStore {
   timezone: string;
   saleStatuses: string[];
   displayUnit: 'IRT' | 'IRR' | null;
-  paymentGroups?: { name: string; gateways: string[] }[];
+  paymentGroups?: {
+    name: string; gateways: string[];
+    target?: { amount?: number; currency?: string; quantity?: number } | null;
+  }[];
+  /** The owner's monthly goals; optional because reports also use lightweight store objects. */
+  monthlyTarget?: { amount: number; currency: string } | null;
+  monthlyQuantityTarget?: number | string | null;
   /** Set to report on part of the store only: orders paid through these gateways, as the orders name them. */
   only?: string[];
   gatewayFees?: { gateway: string; percent: number; tax?: number; earlier?: { before: string; percent: number; tax?: number }[] }[];
@@ -176,6 +182,13 @@ export class ReportService {
     const { rows } = await this.db.execute<{ currency: string }>(sql`
       select distinct currency from orders where store_id = ${storeId} and not deleted`);
     return rows.map((r) => r.currency).sort();
+  }
+
+  /** The gateway names as the orders actually recorded them, including differently typed Persian text. */
+  async paymentMethods(storeId: string): Promise<string[]> {
+    const { rows } = await this.db.execute<{ method: string }>(sql`
+      select distinct payment_method as method from orders where store_id = ${storeId}`);
+    return rows.map((r) => r.method);
   }
 
   /** Hourly sums of one range: sales by the sale date of the order, refunds by their own date. */

@@ -241,21 +241,37 @@ export function Indicators({ data, hide, controls, gain }: { data: Report; hide:
   );
 }
 
-interface Target { month: null | { name: string; passed: number; length: number; percent: number; currency: string; target?: number; achieved?: number } }
+interface Goal {
+  key: string; name: string; metric: 'amount' | 'quantity'; percent: number;
+  currency?: string; target?: number; achieved?: number; stores?: string[];
+}
+interface Target {
+  month: null | {
+    name: string; passed: number; length: number; percent?: number; currency?: string;
+    target?: number; achieved?: number; goals?: Goal[];
+  };
+}
 
-/** This month's sales against the owner's hope, with whether today's pace would get there. */
+/** This month's money and piece goals, with whether today's pace would get there. */
 function Hope({ path }: { path: string }) {
   const meter = useRef<HTMLDivElement>(null);
   const load = useCallback(() => api<Target>(`${path}/target`), [path]);
   const { data } = useLive(load);
   const m = data?.month;
+  // The first response from older servers had only one money goal.
+  const goals: Goal[] = m?.goals?.length ? m.goals : m ? [{
+    key: 'store:amount', name: 'فروش خالص کالا', metric: 'amount', percent: m.percent ?? 0,
+    currency: m.currency, target: m.target, achieved: m.achieved,
+  }] : [];
+  const primary = goals.find((g) => g.key === 'store:amount') ?? goals[0];
   // Half way and arrival are each celebrated once a month on a device.
-  const reached = !m ? 0 : m.percent >= 100 ? 100 : m.percent >= 50 ? 50 : 0;
+  const reached = !primary ? 0 : primary.percent >= 100 ? 100 : primary.percent >= 50 ? 50 : 0;
   const month = m?.name;
+  const goalKey = primary?.key ?? '';
   const [shine, setShine] = useState(false);
   useEffect(() => {
     if (!reached) return;
-    const key = `goal:${path}:${toJalali(dayNumber(new Date().toLocaleDateString('en-CA'))).year}:${month}`;
+    const key = `goal:${path}:${toJalali(dayNumber(new Date().toLocaleDateString('en-CA'))).year}:${month}${goalKey === 'store:amount' ? '' : `:${goalKey}`}`;
     // After the bar has filled.
     const timer = setTimeout(() => {
       try {
@@ -266,24 +282,41 @@ function Hope({ path }: { path: string }) {
       else setShine(true);
     }, 900);
     return () => clearTimeout(timer);
-  }, [path, month, reached]);
-  if (!m) return null;
+  }, [path, month, reached, goalKey]);
+  if (!m || !goals.length) return null;
   const due = (m.passed / m.length) * 100;
   const left = m.length - m.passed;
-  const money = currencyName(m.currency);
   return (
     <section className="card hope no-print">
-      <div className="row"><h2>هدف فروش {m.name}</h2><b>{number(m.percent, 1)}٪</b></div>
-      <div ref={meter} className={shine ? 'meter shine' : 'meter'} role="progressbar" aria-valuenow={Math.min(100, m.percent)} aria-valuemin={0} aria-valuemax={100}>
-        <i style={{ width: `${Math.min(100, m.percent)}%` }} />
-        {/* Where an even pace would be today. */}
-        <span style={{ insetInlineStart: `${due}%` }} />
-      </div>
-      <p className="muted">
-        {m.target !== undefined && `${brief(m.achieved!, m.currency)} از ${brief(m.target, m.currency)} ${money} · `}
-        {m.percent >= 100 ? 'به هدف رسیدید 🎉' : m.percent >= due ? 'جلوتر از برنامه' : 'عقب‌تر از برنامه'}
-        {m.percent < 100 && m.target !== undefined && left > 0 && ` · برای رسیدن، روزی ${brief((m.target - m.achieved!) / left, m.currency)} ${money} لازم است`}
-      </p>
+      <div className="row"><h2>هدف‌های ماه {m.name}</h2></div>
+      {goals.map((g) => {
+        const money = g.currency ? currencyName(g.currency) : '';
+        const hasFigures = g.target !== undefined && g.achieved !== undefined;
+        const remaining = hasFigures && left > 0 ? (g.target! - g.achieved!) / left : 0;
+        return (
+          <div className="goal" key={g.key}>
+            <div className="row">
+              <h3>{g.name}{g.stores && g.stores.length > 1 && <span className="muted"> · {g.stores.join('، ')}</span>}</h3>
+              <b>{number(g.percent, 1)}٪</b>
+            </div>
+            <div ref={g.key === primary?.key ? meter : undefined} className={g.key === primary?.key && shine ? 'meter shine' : 'meter'}
+              role="progressbar" aria-label={g.name} aria-valuenow={Math.min(100, g.percent)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${Math.min(100, g.percent)}%` }} />
+              {/* Where an even pace would be today. */}
+              <span style={{ insetInlineStart: `${due}%` }} />
+            </div>
+            <p className="muted">
+              {hasFigures && (g.metric === 'amount'
+                ? `${brief(g.achieved!, g.currency)} از ${brief(g.target!, g.currency)} ${money} · `
+                : `${number(g.achieved!, 4)} از ${number(g.target!, 4)} عدد کالا · `)}
+              {g.percent >= 100 ? 'به هدف رسیدید 🎉' : g.percent >= due ? 'جلوتر از برنامه' : 'عقب‌تر از برنامه'}
+              {g.percent < 100 && hasFigures && remaining > 0 && (g.metric === 'amount'
+                ? ` · برای رسیدن، روزی ${brief(remaining, g.currency)} ${money} لازم است`
+                : ` · برای رسیدن، روزی ${number(remaining, 4)} عدد لازم است`)}
+            </p>
+          </div>
+        );
+      })}
     </section>
   );
 }

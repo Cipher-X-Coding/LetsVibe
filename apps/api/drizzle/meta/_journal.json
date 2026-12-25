@@ -169,6 +169,13 @@
       "when": 1798145889389,
       "tag": "0023_sources_push",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798183879794,
+      "tag": "0024_thankful_the_captain",
+      "breakpoints": true
     }
   ]
 }

@@ -416,6 +416,15 @@ a.button:hover { background: var(--hover); }
 .hope .row { justify-content: space-between; }
 .hope b { color: var(--accent); font-size: 1.2rem; }
 .hope p { margin: 0; font-size: .85rem; }
+.hope .goal + .goal { border-top: 1px solid var(--border); margin-top: .75rem; padding-top: .75rem; }
+.hope .goal h3 { margin: 0; font-size: .95rem; }
+.hope .goal .row { align-items: baseline; gap: .5rem; }
+.hope .goal .row > :first-child { min-width: 0; }
+.group-goals { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .6rem; }
+.group-goals > span { display: block; margin-bottom: .4rem; font-size: .8rem; }
+.goal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.goal-fields label { font-size: .8rem; }
+.goal-fields input { width: 100%; }
 .meter { position: relative; height: .6rem; margin: .5rem 0; border-radius: 9px; background: var(--soft); }
 .meter i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .6s var(--ease); }
 .meter span { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .5; }
@@ -454,6 +463,7 @@ input[type=checkbox][role=switch]:checked::before { inset-inline-start: 1.15rem;
 .auth .ghost { border: 0; margin: .5rem auto 0; display: flex; gap: .5rem; align-items: center; color: var(--muted); }
 @media (max-width: 860px) {
   .section { grid-template-columns: minmax(0, 1fr); }
+  .goal-fields { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
   .savebar { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 }

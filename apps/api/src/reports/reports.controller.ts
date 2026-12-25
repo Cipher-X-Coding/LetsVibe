@@ -51,12 +51,21 @@ const reportQuery = z.object({
   'نمای ساعتی فقط برای یک روز است',
 );
 
+/** A monthly goal can be money, pieces of goods, or both. Empty goals are omitted by the settings screen. */
+const goalTarget = z.object({
+  amount: z.number().positive('هدف فروش باید بیشتر از صفر باشد').max(1e15, 'هدف فروش خیلی بزرگ است').optional(),
+  currency: z.string().min(1).max(10).optional(),
+  quantity: z.number().positive('هدف تعداد کالا باید بیشتر از صفر باشد').max(1e9, 'هدف تعداد کالا خیلی بزرگ است').optional(),
+}).refine((t) => t.amount !== undefined || t.quantity !== undefined, 'یکی از هدف‌ها را بنویسید')
+  .refine((t) => t.amount === undefined || !!t.currency, 'واحد پول هدف فروش را مشخص کنید');
+
 const settings = z.object({
   saleStatuses: z.array(z.string().regex(/^[a-z0-9_-]{1,60}$/)).min(1, 'حداقل یک وضعیت را انتخاب کنید').max(30),
   displayUnit: z.enum(['IRT', 'IRR']).nullable(),
   paymentGroups: z.array(z.object({
     name: z.string().trim().min(1, 'برای هر دسته نام بنویسید').max(40, 'نام دسته حداکثر ۴۰ حرف است'),
     gateways: z.array(z.string().min(1).max(200)).min(1, 'برای هر دسته حداقل یک درگاه انتخاب کنید').max(50),
+    target: goalTarget.nullable().optional(),
   })).max(20)
     .refine((g) => new Set(g.map((x) => matching(normalize(x.name)))).size === g.length, 'نام دو دسته یکی است')
     .refine((g) => {
@@ -73,6 +82,7 @@ const settings = z.object({
     amount: z.number().positive('هدف فروش باید بیشتر از صفر باشد').max(1e15, 'هدف فروش خیلی بزرگ است'),
     currency: z.string().min(1).max(10),
   }).nullable().optional(),
+  monthlyQuantityTarget: z.number().positive('هدف تعداد کالا باید بیشتر از صفر باشد').max(1e9, 'هدف تعداد کالا خیلی بزرگ است').nullable().optional(),
   gatewayFees: z.array(z.object({
     gateway: z.string().min(1).max(200),
     percent: z.number().min(0, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد').max(100, 'کارمزد باید بین ۰ تا ۱۰۰ درصد باشد'),
@@ -159,19 +169,29 @@ export class ReportsController {
     return this.idle.clearance(list, parse(z.object({ window: days }), query).window, show, new Date(), list.length > 1 ? unit ?? undefined : undefined);
   }
 
-  /** This Persian month's net sales against what the owner hoped for; of several stores, those that have a hope. */
+  /** This Persian month's money and piece goals, including each configured gateway group. */
   @Get('stores/:sid/target')
   async target(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
     const goal = await monthGoal(this.reports, list, unit);
     if (!goal) return { month: null };
-    const { data, target, achieved } = goal;
+    const { data, goals } = goal;
     const from = dayNumber(data.period.from);
+    const primary = goals.find((g) => g.key === 'store:amount') ?? goals[0]!;
+    const visible = (g: typeof primary) => ({
+      key: g.key, name: g.name, metric: g.metric, percent: g.percent,
+      ...(g.metric === 'amount' ? { currency: g.currency } : {}),
+      ...(viewer.hideAmounts && g.metric === 'amount' ? {} : { target: g.target, achieved: g.achieved }),
+      ...(g.stores.length > 1 ? { stores: g.stores } : {}),
+    });
     return {
       month: {
         name: MONTHS[toJalali(from).month - 1]!, passed: dayNumber(data.period.to) - from + 1, length: monthLength(from),
-        percent: Math.max(0, Math.round((achieved / target) * 1000) / 10), currency: data.shownCurrency,
-        ...(viewer.hideAmounts ? {} : { target, achieved }),
+        // Keep the original whole-store money fields for older clients.
+        percent: primary.percent,
+        ...(primary.metric === 'amount' ? { currency: primary.currency } : {}),
+        ...(viewer.hideAmounts && primary.metric === 'amount' ? {} : { target: primary.target, achieved: primary.achieved }),
+        goals: goals.map(visible),
       },
     };
   }
@@ -479,6 +499,7 @@ export class ReportsController {
       gatewayFees: store.gatewayFees,
       alerts: store.alerts,
       monthlyTarget: store.monthlyTarget,
+      monthlyQuantityTarget: store.monthlyQuantityTarget === null ? null : Number(store.monthlyQuantityTarget),
       missing: await this.missing(wid, store),
       seenGateways: [...new Map(gateways.rows.map((r) => {
         const name = normalize(r.name) || 'نامشخص';
@@ -490,8 +511,13 @@ export class ReportsController {
   @Patch('stores/:sid/settings')
   async update(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Body() body: unknown) {
     const store = await this.owned(wid, sid, user);
-    const next = parse(settings, body);
-    await this.db.update(stores).set(next).where(eq(stores.id, store.id));
+    const { monthlyQuantityTarget, ...next } = parse(settings, body);
+    await this.db.update(stores).set({
+      ...next,
+      ...(monthlyQuantityTarget !== undefined ? {
+        monthlyQuantityTarget: monthlyQuantityTarget === null ? null : String(monthlyQuantityTarget),
+      } : {}),
+    }).where(eq(stores.id, store.id));
     if (next.paymentGroups) await renameChannels(this.db, store, next.paymentGroups);
     return { ok: true };
   }
