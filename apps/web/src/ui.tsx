@@ -215,11 +215,11 @@ export function Help({ children }: { children: ReactNode }) {
   );
 }
 
-/** A row of a dropdown; the chosen one is ticked. */
+/** A row of a dropdown; the shared CSS draws the selected dot. */
 export function Option({ chosen, onClick, children }: { chosen: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" className="option" aria-pressed={chosen} onClick={onClick}>
-      <span>{children}</span>{chosen && <Icon name="check" size={16} />}
+      <span>{children}</span>
     </button>
   );
 }

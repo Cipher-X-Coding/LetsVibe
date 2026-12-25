@@ -2,7 +2,7 @@
 @font-face { font-family: 'Ravand Vazirmatn'; font-weight: 100 900; font-display: swap; src: url(fonts/vazirmatn-arabic-wght-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FEFC; }
 @font-face { font-family: 'Ravand Vazirmatn'; font-weight: 100 900; font-display: swap; src: url(fonts/vazirmatn-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122; }
 
-.ravand { --surface: #fff; --bg: #f6f6f7; --text: #1a1c23; --muted: #646a78; --border: #e4e5e9; --primary: #4f46e5; --accent: #4338ca; --soft: #f0f0fb; --hover: #f1f2f4; --danger: #c0262d; --ok: #137a3a; --ease: cubic-bezier(.2, .8, .2, 1); --lift: 0 12px 32px rgba(20, 22, 30, .14);
+.ravand { --surface: #fff; --bg: #f6f6f7; --text: #1a1c23; --muted: #646a78; --border: #e4e5e9; --primary: #4f46e5; --accent: #4338ca; --soft: #f0f0fb; --hover: #f1f2f4; --danger: #c0262d; --ok: #137a3a; --ease: cubic-bezier(.2, .8, .2, 1); --choice-spring: cubic-bezier(.2, .85, .25, 1.18); --choice-ring: color-mix(in srgb, var(--primary) 14%, transparent); --lift: 0 12px 32px rgba(20, 22, 30, .14);
   max-width: 46rem; color: var(--text); font: 14px/1.8 'Ravand Vazirmatn', sans-serif; }
 .ravand *, .ravand *::before, .ravand *::after { box-sizing: border-box; }
 .ravand h1, .ravand h2, .ravand button, .ravand input, .ravand select { font-family: inherit; }
@@ -45,14 +45,76 @@
 .ravand .rv-button.rv-destructive { background: var(--danger); border-color: var(--danger); color: #fff; }
 .ravand .rv-button.rv-busy { opacity: .6; pointer-events: none; }
 
-/* Switch */
-.rv-toggle { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .25rem; cursor: pointer; }
-.ravand .rv-toggle input[type=checkbox] { appearance: none; flex: none; position: relative; width: 2.4rem; min-width: 2.4rem; height: 1.4rem; margin: 0; border: 0; border-radius: 99px; background: var(--border); box-shadow: none; transition: background .2s; }
-.ravand .rv-toggle input[type=checkbox]::before { content: ''; position: absolute; top: .15rem; right: .15rem; width: 1.1rem; height: 1.1rem; margin: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: right .2s var(--ease); }
-.ravand .rv-toggle input[type=checkbox]:checked { background: var(--primary); }
-.ravand .rv-toggle input[type=checkbox]:checked::before { right: 1.15rem; }
+/* The same soft selectable card and springy switch as the dashboard. */
+.rv-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: .25rem 0;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .2s, border-color .2s, color .2s, box-shadow .28s var(--choice-spring), translate .2s var(--choice-spring), scale .16s var(--choice-spring);
+}
+@media (hover: hover) {
+  .rv-toggle:hover { border-color: color-mix(in srgb, var(--primary) 30%, var(--border)); background: var(--hover); translate: 0 -1px; }
+}
+.rv-toggle:has(input[type=checkbox]:checked) {
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--border));
+  background: linear-gradient(135deg, var(--soft), var(--surface) 82%);
+  color: var(--accent);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--primary) 11%, transparent);
+  animation: rv-choice-select .32s var(--choice-spring);
+}
+.rv-toggle:has(input[type=checkbox]:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rv-toggle:active { scale: .97; }
+.rv-toggle:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.ravand .rv-toggle input[type=checkbox] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 1.6rem;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--border);
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .25s, border-color .25s, box-shadow .28s var(--choice-spring);
+}
+.ravand .rv-toggle input[type=checkbox]::before {
+  content: '';
+  position: absolute;
+  top: .2rem;
+  inset-inline-start: .2rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(20, 22, 30, .25);
+  transition: inset-inline-start .34s var(--choice-spring), transform .2s var(--choice-spring);
+}
+.ravand .rv-toggle input[type=checkbox]:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+  box-shadow: 0 0 0 4px var(--choice-ring);
+}
+.ravand .rv-toggle input[type=checkbox]:checked::before { inset-inline-start: 1.35rem; }
+.ravand .rv-toggle input[type=checkbox]:active::before { transform: scale(.88); }
+.ravand .rv-toggle input[type=checkbox]:disabled { cursor: not-allowed; opacity: .5; }
+.ravand .rv-toggle input[type=checkbox]:focus-visible { outline: none; }
 
-/* Dropdown: the same panel, rows and tick as the dashboard. */
+/* Dropdown: the same panel, rows and animated dot as the dashboard. */
 .rv-select { position: relative; display: inline-block; }
 .ravand .rv-select select { display: none; }
 .ravand .rv-select > .rv-trigger { min-width: 13rem; }
@@ -61,11 +123,32 @@
 .ravand .rv-trigger[aria-expanded=true] { border-color: var(--primary); box-shadow: 0 0 0 3px var(--soft); }
 .rv-panel { position: absolute; z-index: 100; top: calc(100% + 6px); right: 0; min-width: 100%; padding: .4rem; display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--lift); transform-origin: top right; animation: rv-drop .18s var(--ease) backwards; }
 .rv-panel[hidden] { display: none; }
-.ravand .rv-option { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.25rem; padding: .35rem .65rem; border: 0; border-radius: 9px; background: none; color: var(--text); font-size: .875rem; text-align: right; white-space: nowrap; cursor: pointer; transition: background-color .18s, scale .12s var(--ease); }
+.ravand .rv-option { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.25rem; padding: .35rem .65rem; border: 0; border-radius: 9px; background: none; color: var(--text); font-size: .875rem; text-align: right; white-space: nowrap; cursor: pointer; transition: background-color .2s, color .2s, box-shadow .25s var(--choice-spring), scale .16s var(--choice-spring); }
 .ravand .rv-option:hover, .ravand .rv-option:focus-visible { background: var(--hover); outline: none; }
-.ravand .rv-option:active { scale: .98; }
-.ravand .rv-option[aria-selected=true] { background: var(--soft); color: var(--accent); font-weight: 700; }
-.rv-option[aria-selected=true]::after { content: '✓'; }
+.ravand .rv-option:active { scale: .97; }
+.ravand .rv-option::after {
+  content: '';
+  flex: none;
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+  transform: scale(0);
+  transition: opacity .18s, transform .32s var(--choice-spring), box-shadow .25s;
+}
+.ravand .rv-option[aria-selected=true] { background: linear-gradient(135deg, var(--soft), var(--surface) 82%); color: var(--accent); font-weight: 700; animation: rv-choice-select .3s var(--choice-spring); }
+.ravand .rv-option[aria-selected=true]::after { opacity: 1; transform: scale(1); box-shadow: 0 0 0 4px var(--choice-ring); animation: rv-choice-dot .32s var(--choice-spring); }
+@keyframes rv-choice-select {
+  0% { scale: .965; }
+  55% { scale: 1.018; }
+  100% { scale: 1; }
+}
+@keyframes rv-choice-dot {
+  from { opacity: 0; transform: scale(.2); }
+  70% { opacity: 1; transform: scale(1.25); }
+  to { opacity: 1; transform: scale(1); }
+}
 
 .rv-dialog { width: min(100% - 2rem, 24rem); padding: 1.25rem; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--lift); color: var(--text); }
 .rv-dialog[open] { animation: rv-enter .22s var(--ease) backwards; }

@@ -158,7 +158,7 @@ export function Members({ workspace, authDisabled, isAdmin }: { workspace: Works
                 <input readOnly value={link} dir="ltr" aria-label="لینک دعوت" onFocus={(e) => e.target.select()} />
                 <button type="button" className="ghost" onClick={async () => {
                   try { await navigator.clipboard.writeText(link); setCopied(true); } catch { setCopied(false); }
-                }}>{copied ? 'کپی شد ✓' : 'کپی لینک'}</button>
+                }}><span className="copy-status">{copied && <span className="status-dot" aria-hidden="true" />}{copied ? 'کپی شد' : 'کپی لینک'}</span></button>
               </div>
             )}
           </div>}
