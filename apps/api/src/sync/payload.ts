@@ -80,6 +80,8 @@ export const syncBody = z.object({
   store: storeInfo,
   snapshotAt: id,
   orders: z.array(order).max(100),
+  /** Live changes, not the one-time history import; the server still checks the sale status. */
+  notify: z.array(id).max(100).default([]),
   deleted: z.array(id).max(500),
   pending: id.max(10_000_000),
   importTotal: id.max(10_000_000),

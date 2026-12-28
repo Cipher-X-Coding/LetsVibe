@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
-import { api, currencyName, type Breakdown, type BreakdownRow, type Returns } from '../api';
+import { api, currencyName, type Breakdown, type BreakdownRow, type Returns, type SearchRef, type Workspace } from '../api';
+import { BuyersDialog, buyerRef, canSeeBuyers } from '../buyers';
 import { amountIn, Change, number, range, useLive } from '../Filters';
 import { Status, Help } from '../ui';
 
-interface Props { path: string; ready: boolean; query: string; hide: boolean }
+interface Props { workspace: Workspace; path: string; ready: boolean; query: string; hide: boolean }
 
 const bar = (share: number) => ({ '--share': `${Math.max(0, Math.min(100, share))}%` }) as React.CSSProperties;
 const PAGE = 30;
@@ -34,11 +35,19 @@ export function ProductReport(props: Props) {
 }
 
 /** Both views read the product breakdown, so their figures agree with it. */
-function SalesView({ path, ready, query, hide, view }: Props & { view: 'share' | 'falling' }) {
+function SalesView({ workspace, path, ready, query, hide, view }: Props & { view: 'share' | 'falling' }) {
   const load = useCallback(async () => (ready ? api<Breakdown>(`${path}/breakdown?by=product&${query}`) : undefined), [path, ready, query]);
   const { data, error } = useLive(load);
   const [chosen, setChosen] = useState(0);
   const [limit, setLimit] = useState(PAGE);
+  const [buyer, setBuyer] = useState<SearchRef>();
+  const maySeeBuyers = canSeeBuyers(workspace);
+  const buyerLabel = (row: BreakdownRow) => {
+    const ref = maySeeBuyers ? (row.ref ?? buyerRef(row.key, path)) : undefined;
+    return ref
+      ? <button type="button" className="sort buyer-open" onClick={() => setBuyer(ref)}>{row.name}<small> · خریداران</small></button>
+      : row.name;
+  };
   if (!ready || !data) return <Status error={error} loading={ready} />;
 
   const amount = amountIn(data.currency);
@@ -91,7 +100,7 @@ function SalesView({ path, ready, query, hide, view }: Props & { view: 'share' |
           <ul className="rows">
             {listed.slice(0, limit).map((r) => (
               <li key={r.key}>
-                <div className="top"><span>{r.name}</span><b>{number(r.quantity)} عدد</b></div>
+                <div className="top"><span>{buyerLabel(r)}</span><b>{number(r.quantity)} عدد</b></div>
                 <div className="meta">
                   <span className="muted">
                     {view === 'falling' && `قبلاً ${number(r.previousQuantity)} عدد`}
@@ -106,6 +115,7 @@ function SalesView({ path, ready, query, hide, view }: Props & { view: 'share' |
         )}
         {listed.length > limit && <button type="button" className="link no-print" onClick={() => setLimit(limit + PAGE)}>بیشتر</button>}
       </div>
+      {buyer && <BuyersDialog key={`${buyer.kind}:${buyer.store}:${buyer.id}`} workspace={workspace} item={buyer} onClose={() => setBuyer(undefined)} />}
     </>
   );
 }

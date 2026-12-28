@@ -16,6 +16,8 @@ export interface Ref { kind: Kind; store: string; id: string }
 export interface Hit extends Ref {
   title: string;
   subtitle: string;
+  /** A buyer's phone is separate from the display name, and only sent with people access. */
+  phone?: string;
   /** For orders, the status and date are worded by the page. */
   status?: string;
   date?: string;
@@ -23,7 +25,7 @@ export interface Hit extends Ref {
   count?: number;
 }
 export type Fact = { label: string } & ({ text: string } | { count: number } | { money: Money } | { date: string } | { status: string });
-export interface Row { title: string; subtitle?: string; status?: string; date?: string; money?: Money; count?: number; ref?: Ref }
+export interface Row { title: string; subtitle?: string; phone?: string; status?: string; date?: string; money?: Money; count?: number; ref?: Ref }
 export interface Detail { kind: Kind; title: string; store: string; facts: Fact[]; lists: { title: string; rows: Row[] }[] }
 
 const PEOPLE: Kind[] = ['order', 'customer'];
@@ -94,12 +96,12 @@ export class SearchService {
         if (sight.amounts && /^\d{4,15}$/.test(exact)) any.push(sql`o.total * ${rate} = ${exact}::numeric`);
         const hits = await this.rows<Record<string, string>>(sql`
           select o.order_id as id, o.number, o.status, o.total * ${rate} as total, ${soldAt} as at,
-            o.customer->>'name' as name, o.city, count(*) over() as all
+            o.customer->>'name' as name, o.customer->>'mobile' as mobile, o.city, count(*) over() as all
           from orders o where o.store_id = ${store.id} and not o.deleted and (${sql.join(any, sql` or `)})
           order by (${folded(sql`o.number`)} = ${query.text}) desc, ${soldAt} desc limit ${limit}`);
         add('order', hits.map((h) => ({
           ...ref('order', String(h.id)), title: `سفارش ${h.number}`, subtitle: where([h.name, h.city].filter(Boolean).join('، ')),
-          status: h.status, date: date(h.at), money: money(h.total), score: fold(h.number!) === query.text ? 100 : 40,
+          phone: h.mobile || undefined, status: h.status, date: date(h.at), money: money(h.total), score: fold(h.number!) === query.text ? 100 : 40,
         })), Number(hits[0]?.all ?? 0));
       }
 
@@ -237,9 +239,11 @@ export class SearchService {
 
     /** The latest orders answering a condition, for those who may see orders. */
     const orders = async (filter: SQL) => (!sight.people ? [] : (await this.rows<Record<string, string>>(sql`
-      select o.order_id as id, o.number, o.status, o.total * ${rate} as total, ${soldAt} as at, o.customer->>'name' as name
+      select o.order_id as id, o.number, o.status, o.total * ${rate} as total, ${soldAt} as at,
+        o.customer->>'name' as name, o.customer->>'mobile' as mobile
       from orders o where ${mine(filter)} order by ${soldAt} desc limit 30`)).map((o): Row => ({
-      title: `سفارش ${o.number}`, subtitle: o.name ?? '', status: o.status, date: date(o.at), money: amount(o.total), ref: ref('order', String(o.id)),
+      title: `سفارش ${o.number}`, subtitle: o.name ?? '', phone: o.mobile || undefined,
+      status: o.status, date: date(o.at), money: amount(o.total), ref: ref('order', String(o.id)),
     })));
     const goods = (items: ItemRow[]) => [...items].sort((a, b) => Number(b.quantity) - Number(a.quantity)).slice(0, 20).map((i): Row => ({
       title: i.name, count: Number(i.quantity), money: amount(i.amount),

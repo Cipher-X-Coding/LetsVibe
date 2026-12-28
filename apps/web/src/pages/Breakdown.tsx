@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { fly } from '../celebrate';
+import { BuyersDialog, buyerRef, canSeeBuyers } from '../buyers';
+import type { SearchRef } from '../api';
 import { useImages } from '../Thumb';
 import { api, currencyName, type Breakdown, type BreakdownRow, type Dimension, type Workspace } from '../api';
 import { ExportBar } from '../Export';
@@ -160,6 +162,17 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
     }
   }, [focus]);
   const [split, setSplit] = useState<{ row: BreakdownRow; index: number }>();
+  const [buyer, setBuyer] = useState<SearchRef>();
+  const maySeeBuyers = canSeeBuyers(workspace);
+  const buyerButton = (r: BreakdownRow) => {
+    if (by !== 'product' || !maySeeBuyers) return null;
+    const ref = r.ref ?? buyerRef(r.key, path);
+    if (!ref) return null;
+    return <button type="button" className="link buyer-link" onClick={(e) => {
+      e.stopPropagation();
+      setBuyer(ref);
+    }}>خریداران</button>;
+  };
   /** A group's figure, which opens its gateways; the row behind it must not react to the same tap. */
   const groupFigure = (r: BreakdownRow, index: number, className: string, content: React.ReactNode) => (r.gateways?.[index]?.length
     ? <button type="button" className={`${className} opens`} aria-haspopup="dialog" onClick={(e) => { e.stopPropagation(); setSplit({ row: r, index }); }}>{content}</button>
@@ -177,8 +190,8 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
   /** Only products and their variations have pictures. */
   const picture = (r: BreakdownRow) => (by === 'product' ? image(r.key) : null);
   const label = (r: BreakdownRow) => {
-    if (openable(r)) return <button type="button" className="sort">{picture(r)}{r.name} <span className="muted count">{number(r.children!.length)} متغیر ‹</span></button>;
-    if (!r.children || by === 'product') return <span>{picture(r)}{r.name}</span>;
+    if (openable(r)) return <span className="product-label"><button type="button" className="sort">{picture(r)}{r.name} <span className="muted count">{number(r.children!.length)} متغیر ‹</span></button>{buyerButton(r)}</span>;
+    if (!r.children || by === 'product') return <span>{picture(r)}{r.name}{buyerButton(r)}</span>;
     return <button type="button" className="sort expand" aria-expanded={open.includes(r.key)} onClick={() => toggle(r.key)}><Icon name="chevron" size={14} /> {r.name}</button>;
   };
   const item = (r: BreakdownRow) => (
@@ -238,7 +251,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
         {tabs.map(([d, label]) => <button type="button" key={d} aria-pressed={tab === d} onClick={() => choose(d)}>{label}</button>)}
       </Glide>
       {tab === 'source' && <SourceReportView path={path} ready={ready} query={query} hide={hide} />}
-      {tab === 'insight' && <ProductReport path={path} ready={ready} query={query} hide={hide} />}
+      {tab === 'insight' && <ProductReport workspace={workspace} path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'success' && <GatewayReport path={path} ready={ready} query={query} hide={hide} />}
       {tab === 'together' && <TogetherReport path={path} ready={ready} query={query} hide={hide} />}
       <Status error={extra ? '' : error} loading={ready && !extra && !shown} />
@@ -331,6 +344,7 @@ function View({ workspace, path }: { workspace: Workspace; path: string }) {
             <Split product={split.row.name} group={groups[split.index]!} gateways={split.row.gateways![split.index]!}
               amount={hide ? undefined : amount} money={money} done={() => setSplit(undefined)} />
           )}
+          {buyer && <BuyersDialog key={`${buyer.kind}:${buyer.store}:${buyer.id}`} workspace={workspace} item={buyer} onClose={() => setBuyer(undefined)} />}
           {!hide && shown.unallocatedRefunds > 0 && (
             <p className="muted">{amount(shown.unallocatedRefunds)} {money} مرجوعی بدون مشخص‌کردن کالا ثبت شده و از هیچ ردیفی کم نشده است.</p>
           )}

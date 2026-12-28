@@ -4,6 +4,7 @@ import { MONTHS, dayNumber, toJalali } from '../../../api/src/reports/jalali';
 import { api, type Alerts, currencyName, type NextAction, type Report, type Metrics, type Store, type Workspace } from '../api';
 import { chime, confetti, saleSound, setSaleSound } from '../celebrate';
 import { Chart, Spark, whole } from '../Chart';
+import { ChartDetails } from '../ChartDetails';
 import { CategoryShares } from '../CategoryShares';
 import { ExportBar } from '../Export';
 import { ChannelPick, channelQuery } from '../channels';
@@ -20,6 +21,9 @@ type Key = keyof Metrics;
 const MAIN: [Key, string][] = [['netSales', 'فروش خالص کالا'], ['total', 'کل مبلغ دریافتی'], ['orders', 'تعداد سفارش'], ['averageOrder', 'میانگین سبد']];
 const MORE: [Key, string][] = [['items', 'تعداد اقلام'], ['discount', 'تخفیف'], ['refunds', 'مرجوعی'], ['tax', 'مالیات'], ['shipping', 'هزینهٔ ارسال']];
 const COUNTS: Key[] = ['orders', 'items'];
+// Bucket items are purchased lines, not a breakdown of every metric (for
+// example, a refund or shipping chart has different underlying entries).
+const DETAIL_METRICS: Key[] = ['netSales', 'orders', 'items'];
 const METRIC_KEYS: Key[] = [...MAIN, ...MORE].map(([key]) => key);
 const ALL_METRICS: [Key, string][] = [...MAIN, ...MORE];
 const REPORT_WIDGETS: DashboardWidget[] = [...METRIC_KEYS, 'chart', 'paymentGroups', 'memberShares', 'changes', 'stores'];
@@ -165,9 +169,9 @@ function useSeen() {
 }
 
 /** The indicator cards and the trend of the chosen one. */
-export function Indicators({ data, hide, controls, gain, metric: selected, onMetricChange, widgets = DEFAULT_DASHBOARD_WIDGETS }: {
+export function Indicators({ data, hide, controls, gain, metric: selected, onMetricChange, widgets = DEFAULT_DASHBOARD_WIDGETS, details }: {
   data: Report; hide: boolean; controls?: ReactNode; gain?: Gain; metric?: Key; onMetricChange?: (key: Key) => void;
-  widgets?: readonly DashboardWidget[];
+  widgets?: readonly DashboardWidget[]; details?: (index: number) => ReactNode;
 }) {
   const [local, setLocal] = useState<Key>('netSales');
   const chosen = selected ?? local;
@@ -247,7 +251,7 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
             <h2>روند {ALL_METRICS.find(([k]) => k === metric)?.[1] ?? 'شاخص'}</h2>
             {controls}
           </div>
-          <Chart money={!COUNTS.includes(metric)} format={(v) => show(metric, v)} points={data.series.map((p, i) => {
+          <Chart money={!COUNTS.includes(metric)} format={(v) => show(metric, v)} details={details} points={data.series.map((p, i) => {
             const before = data.previousSeries[i];
             return {
               label: label(p, data.unit), short: short(p, data.unit), value: p[metric],
@@ -487,7 +491,10 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
       {ready && data && widgets && (
         <>
           {show('nextAction') && <NextActionCard data={data} workspace={workspace} changesEnabled={show('changes')} />}
-          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={activeMetric} onMetricChange={metricLink.set} widgets={widgets} controls={unitControl} />
+          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={activeMetric} onMetricChange={metricLink.set} widgets={widgets} controls={unitControl}
+            details={DETAIL_METRICS.includes(activeMetric) ? (index) => <ChartDetails key={`${index}:${data.unit}`} index={index}
+              path={`${path}/report/items?${query}${channelQuery(channel)}&unit=${data.unit}`}
+              currency={data.currency} shownCurrency={data.shownCurrency} /> : undefined} />
           {show('memberShares') && <CategoryShares rows={data.memberShares ?? []} />}
           {show('changes') && <DashboardChanges key={`${activeMetric}:${query}:${channel}:${changesOpen}`} path={path} query={query} channel={channel} metric={activeMetric} />}
           {all && show('stores') && <Stores data={data} hide={workspace.hideAmounts} />}

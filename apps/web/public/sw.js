@@ -12,11 +12,22 @@ self.addEventListener('fetch', (e) => {
 });
 
 self.addEventListener('push', (e) => {
-  const message = e.data?.json() ?? {};
-  e.waitUntil(self.registration.showNotification(message.title || 'روند', {
-    body: message.body || '', tag: message.tag, data: { url: message.url || '/' },
+  let message = {};
+  try { message = e.data?.json() ?? {}; } catch { /* a malformed push is still a notification */ }
+  const sound = message.sound === 'purchase' ? 'purchase' : 'system';
+  const shown = self.registration.showNotification(message.title || 'روند', {
+    body: message.body || '', tag: message.tag, data: { url: message.url || '/', sound },
     icon: '/icon-192.png', dir: 'rtl', lang: 'fa',
-  }));
+  });
+  // Web Audio can play only in an open document. When the app is closed the
+  // browser/OS controls the notification sound; showNotification remains the
+  // portable path and we never claim a custom closed-app chime.
+  const opened = self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clients) => {
+      const client = clients.find((item) => item.visibilityState === 'visible') ?? clients[0];
+      client?.postMessage({ type: 'ravand-notification', message: { ...message, sound } });
+    }).catch(() => {});
+  e.waitUntil(Promise.all([shown, opened]));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

@@ -143,6 +143,8 @@ describe('breakdowns', () => {
     const products = await run('product');
     assert.deepEqual(products.rows.map((r) => [r.name, r.amount, r.quantity]), [['تیشرت', 400, 4], ['ماگ', 50, 1]]);
     assert.deepEqual(products.rows[0]!.children!.map((r) => [r.name, r.amount, r.quantity]), [['تیشرت - آبی', 300, 3], ['تیشرت - قرمز', 100, 1]]);
+    assert.deepEqual(products.rows[0]!.ref, { kind: 'product', store: store.id, id: '1' });
+    assert.deepEqual(products.rows[0]!.children![0]!.ref, { kind: 'variation', store: store.id, id: '1:12' });
     assert.equal(products.rows[1]!.children, undefined);
     assert.equal(products.rows[1]!.previousAmount, 20);
     assert.equal(products.unallocatedRefunds, 10, 'a bare amount refund is reported apart');
@@ -631,6 +633,9 @@ describe('search', () => {
       }
     }
     assert.equal(await search.detail(store, 'order', '999', owner), null);
+    const productCard = await search.detail(store, 'product', '7', owner);
+    const recentOrders = productCard?.lists.find((list) => list.title === 'آخرین سفارش‌ها');
+    assert.ok(recentOrders?.rows.some((row) => row.phone?.startsWith('0912-')), 'buyer phone is on the order row');
 
     // Without amounts there is no money anywhere, and no finding by it; without lookup, no people.
     const counts: Sight = { catalog: true, people: true, amounts: false };

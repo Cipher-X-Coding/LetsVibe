@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, lt, lte, sql } from 'drizzle-orm';
 import webpush from 'web-push';
 import { DB, type Db } from '../db/db.js';
-import { cheques, pushKeys, pushSent, pushSubscriptions, stores, workspaces } from '../db/schema.js';
+import { cheques, orders as orderRows, pushKeys, pushSent, pushSubscriptions, stores, workspaces } from '../db/schema.js';
 import { AlertService } from '../reports/alerts.service.js';
 import { monthGoal } from '../reports/goal.js';
 import { dayNumber, isoDay, MONTHS, toJalali } from '../reports/jalali.js';
@@ -16,7 +16,7 @@ const SUBJECT = 'https://github.com/Cipher-X-Coding/LetsVibe';
 /** Phones are left alone at night. */
 const WAKING: [number, number] = [9, 22];
 
-export interface Message { title: string; body: string; url: string; tag: string }
+export interface Message { title: string; body: string; url: string; tag: string; sound?: 'purchase' | 'system' }
 type Subscription = typeof pushSubscriptions.$inferSelect;
 
 @Injectable()
@@ -49,6 +49,70 @@ export class PushService {
     });
   };
 
+  /**
+   * Tell devices about live orders which the plugin marked as changes rather
+   * than history. No customer fields are read or put on the lock screen.
+   */
+  async purchase(storeId: string, orderIds: number[]) {
+    if (!orderIds.length) return;
+    const [store] = await this.db.select().from(stores).where(eq(stores.id, storeId));
+    if (!store) return;
+    const subscriptions = await this.db.select().from(pushSubscriptions)
+      .where(eq(pushSubscriptions.workspaceId, store.workspaceId));
+    if (!subscriptions.length) return;
+    const found = await this.db.select({
+      orderId: orderRows.orderId, number: orderRows.number, status: orderRows.status,
+      total: orderRows.total, currency: orderRows.currency,
+    }).from(orderRows).where(and(
+      eq(orderRows.storeId, storeId), inArray(orderRows.orderId, [...new Set(orderIds)]), eq(orderRows.deleted, false),
+    ));
+    const sale = new Set(store.saleStatuses);
+    const clock = new Date();
+    await this.db.delete(pushSent).where(lt(pushSent.at, new Date(clock.getTime() - 45 * 86_400_000)));
+
+    for (const sub of subscriptions) {
+      if (!sub.kinds.includes('purchase')) continue;
+      try {
+        const [allowed, rights, visible] = await Promise.all([
+          this.allowed(store.workspaceId, sub.userId), this.access.rights(store.workspaceId, sub.userId),
+          this.access.visibleStores(store.workspaceId, sub.userId),
+        ]);
+        if (!allowed.includes('purchase') || !visible.some((s) => s.id === storeId)) continue;
+        for (const order of found) {
+          if (!sale.has(order.status)) continue;
+          const key = `${store.workspaceId}:purchase:${store.id}:${order.orderId}`;
+          // Claim first, so two simultaneous sync requests cannot both send.
+          const claimed = await this.db.insert(pushSent).values({ endpoint: sub.endpoint, key, at: clock })
+            .onConflictDoNothing().returning({ key: pushSent.key });
+          if (!claimed.length) continue;
+          const canLookup = rights.sections.includes('lookup');
+          const amount = rights.hideAmounts ? '' : ` · ${Number(order.total).toLocaleString('fa-IR')} ${order.currency === 'IRR' ? 'ریال' : order.currency === 'IRT' ? 'تومان' : order.currency}`;
+          const message: Message = {
+            title: `سفارش تازه · ${store.name}`,
+            body: canLookup ? `سفارش ${order.number} ثبت شد${amount}` : 'سفارش تازه ثبت شد',
+            url: canLookup ? `/search/order/${store.id}/${order.orderId}` : '/',
+            // The deduplication key stays per order, but an overview-only
+            // recipient must not learn the order id through the notification tag.
+            tag: canLookup ? `purchase:${store.id}:${order.orderId}` : `purchase:${store.id}`, sound: 'purchase',
+          };
+          try {
+            await this.deliver(sub, message);
+          } catch (error) {
+            // A failed attempt may be retried; a dead browser subscription may not.
+            await this.db.delete(pushSent).where(and(eq(pushSent.endpoint, sub.endpoint), eq(pushSent.key, key)));
+            const status = (error as { statusCode?: number }).statusCode;
+            if (status === 404 || status === 410) await this.drop(sub.endpoint, sub.workspaceId);
+            else this.log.warn(`Could not notify purchase (${status ?? (error as Error).message})`);
+          }
+        }
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410 || error instanceof NotFoundException) await this.drop(sub.endpoint, sub.workspaceId);
+        else this.log.warn(`Could not notify purchase (${status ?? (error as Error).message})`);
+      }
+    }
+  }
+
   /** What the user may be told of in a workspace; as narrow as what they may see there. */
   async allowed(workspaceId: string, userId: string): Promise<PushKind[]> {
     const rights = await this.access.rights(workspaceId, userId);
@@ -62,6 +126,7 @@ export class PushService {
       gateway: has('overview') && has('breakdown'), out: has('overview') && has('breakdown'),
       delayed: has('overview') && has('lookup'),
       cheque: has('profit') && !rights.hideAmounts && visible.length === every.length,
+      purchase: has('overview'),
     };
     return (Object.keys(PUSH_KINDS) as PushKind[]).filter((k) => may[k]);
   }

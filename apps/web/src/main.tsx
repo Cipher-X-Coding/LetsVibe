@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, type Me, type Section } from './api';
 import { holdToCopy } from './copy';
+import { chime, notice } from './celebrate';
 import { Account } from './pages/Account';
 import { Auth } from './pages/Auth';
 import { BreakdownPage } from './pages/Breakdown';
@@ -38,6 +39,12 @@ try { saved = localStorage.getItem('theme'); } catch { /* storage may be blocked
 applyTheme(saved ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 // Absent over plain HTTP; a browser may also refuse it, and the site works without it.
 void navigator.serviceWorker?.register('/sw.js').catch(() => {});
+navigator.serviceWorker?.addEventListener('message', (event) => {
+  if (event.data?.type !== 'ravand-notification') return;
+  const message = event.data.message as { sound?: 'purchase' | 'system' } | undefined;
+  if (message?.sound === 'purchase') chime();
+  else notice();
+});
 holdToCopy();
 
 // The side the page comes in from, following the order of the menu: further along comes from the left.

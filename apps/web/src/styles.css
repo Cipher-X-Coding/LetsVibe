@@ -281,6 +281,17 @@ button.party { display: flex; justify-content: space-between; gap: .75rem; width
 @media (prefers-reduced-motion: reduce) { .bar { animation: none; } .slot { transition: none; } }
 .tooltip { position: absolute; top: 0; display: flex; flex-direction: column; margin-inline-start: 10px; padding: .4rem .7rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--lift); font-size: .78rem; white-space: nowrap; pointer-events: none; }
 .tooltip.flip { translate: 100% 0; margin-inline: -10px 0; }
+.tooltip.has-details { white-space: normal; width: max-content; max-width: min(22rem, calc(100vw - 2rem)); }
+.tooltip-details { border-top: 1px solid var(--border); margin-top: .35rem; padding-top: .35rem; }
+.bucket-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
+.bucket-items li { display: flex; flex-direction: column; line-height: 1.55; overflow-wrap: anywhere; }
+.bucket-items li > span { font-weight: 600; }
+.bucket-items li > small { color: var(--muted); font-size: .72rem; }
+.buyer-link { display: inline-block; margin: 0 0 0 .5rem; font-size: .75rem; vertical-align: middle; }
+.product-label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .15rem; }
+button.buyer-open { border: 0; background: none; padding: 0; color: inherit; text-align: start; font-weight: inherit; }
+button.buyer-open small { color: var(--muted); font-size: .75rem; font-weight: 400; }
+.search-buyers { width: min(42rem, calc(100vw - 2rem)); max-height: 85vh; overflow-y: auto; }
 .x-axis { grid-column: 2; display: flex; height: 1.5rem; margin-top: .35rem; font-size: .7rem; color: var(--muted); }
 .x-axis span { position: relative; flex: 1; min-width: 0; }
 .x-axis b { position: absolute; left: 50%; translate: -50% 0; font-weight: 400; white-space: nowrap; }

@@ -16,8 +16,8 @@ export class SyncService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /** Idempotent: repeating or reordering requests leads to the same data. */
-  async apply(storeId: string, body: SyncBody): Promise<void> {
-    await this.db.transaction(async (tx) => {
+  async apply(storeId: string, body: SyncBody): Promise<number[]> {
+    return this.db.transaction(async (tx) => {
       // Locks the store row, so batches of one store are applied one at a time.
       await tx.update(stores).set({
         ...body.store,
@@ -26,7 +26,13 @@ export class SyncService {
         lastSyncAt: new Date(),
       }).where(eq(stores.id, storeId));
 
-      for (const order of body.orders) await this.upsert(tx, storeId, body.snapshotAt, order, body.store.piiEnabled);
+      const purchases = new Set<number>();
+      for (const order of body.orders) {
+        const written = await this.upsert(tx, storeId, body.snapshotAt, order, body.store.piiEnabled);
+        // Only the plugin's live changes ask for a notification. A history
+        // import, and a stale batch that did not win the snapshot, stay quiet.
+        if (written !== undefined && body.notify.includes(order.id)) purchases.add(written);
+      }
       if (body.deleted.length) await this.remove(tx, storeId, body.snapshotAt, body.deleted);
       // Turning customer details off in the plugin also erases what was stored before.
       if (!body.store.piiEnabled) {
@@ -34,6 +40,7 @@ export class SyncService {
           .where(and(eq(orders.storeId, storeId), sql`${orders.customer} is not null`));
         await tx.delete(carts).where(eq(carts.storeId, storeId));
       }
+      return [...purchases];
     });
   }
 
@@ -67,7 +74,7 @@ export class SyncService {
 
   private async upsert(
     tx: Tx, storeId: string, snapshotAt: number, order: SyncBody['orders'][number], pii: boolean,
-  ): Promise<void> {
+  ): Promise<number | undefined> {
     const { id: orderId, items, refunds: orderRefunds, ...o } = order;
     const row = {
       ...o, storeId, orderId, snapshotAt, deleted: false,
@@ -106,6 +113,7 @@ export class SyncService {
         total: amount(refund.total), tax: amount(refund.tax), shipping: amount(refund.shipping),
       })));
     }
+    return orderId;
   }
 
   private async remove(tx: Tx, storeId: string, snapshotAt: number, ids: number[]): Promise<void> {
