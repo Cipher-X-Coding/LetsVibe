@@ -75,39 +75,82 @@ export function fly(src: string, from: DOMRect, to: HTMLElement) {
 }
 
 let audio: AudioContext | undefined;
-let wanted = false;
-try { wanted = localStorage.getItem('sale-sound') === 'on'; } catch { /* storage may be blocked in an iframe */ }
+const preference = (key: string) => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+let wanted = preference('sale-sound') === 'on';
+// System notices have their own switch; only an explicit off silences them.
+let notices = preference('notice-sound') !== 'off';
+
+const context = () => {
+  if (audio) return audio;
+  try {
+    if (typeof AudioContext === 'undefined') return undefined;
+    audio = new AudioContext();
+    return audio;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Browsers stay silent until the page has been touched. */
 const wake = () => {
-  if (!wanted) return;
-  audio ??= new AudioContext();
-  void audio.resume();
+  if (!wanted && !notices) return;
+  const ctx = context();
+  if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
 };
 addEventListener('pointerdown', wake);
+addEventListener('keydown', wake);
 
 export const saleSound = () => wanted;
+export const noticeSound = () => notices;
 export function setSaleSound(on: boolean) {
   wanted = on;
   try { localStorage.setItem('sale-sound', on ? 'on' : 'off'); } catch { /* as above */ }
   wake();
   if (on) chime();
 }
+export function setNoticeSound(on: boolean) {
+  notices = on;
+  try { localStorage.setItem('notice-sound', on ? 'on' : 'off'); } catch { /* as above */ }
+  wake();
+  if (on) notice();
+}
 
-/** Two small bright notes, like a coin. */
+type Note = [pitch: number, after: number];
+async function play(notes: Note[], enabled: boolean, purchase: boolean) {
+  if (!enabled) return;
+  try {
+    const ctx = context();
+    if (!ctx) return;
+    await ctx.resume();
+    if (ctx.state !== 'running') return;
+    for (const [pitch, after] of notes) {
+      const note = ctx.createOscillator();
+      const volume = ctx.createGain();
+      const at = ctx.currentTime + after;
+      const length = purchase ? 0.46 : 0.34;
+      note.type = purchase ? 'triangle' : 'sine';
+      note.frequency.setValueAtTime(pitch, at);
+      // A gentle attack and release sound less like two bare beeps.
+      volume.gain.setValueAtTime(0.0001, at);
+      volume.gain.exponentialRampToValueAtTime(purchase ? 0.14 : 0.085, at + 0.018);
+      volume.gain.exponentialRampToValueAtTime(0.0001, at + length);
+      note.connect(volume).connect(ctx.destination);
+      note.start(at);
+      note.stop(at + length + 0.03);
+    }
+  } catch {
+    // Autoplay policy and a closed/suspended context must not break the UI.
+  }
+}
+
+/** A rising three-note purchase cue, distinct from ordinary system notices. */
 export function chime() {
-  if (!wanted || !audio) return;
-  [[988, 0], [1319, 0.09]].forEach(([pitch, after]) => {
-    const note = audio!.createOscillator();
-    const volume = audio!.createGain();
-    const at = audio!.currentTime + after!;
-    note.type = 'triangle';
-    note.frequency.value = pitch!;
-    volume.gain.setValueAtTime(0.0001, at);
-    volume.gain.exponentialRampToValueAtTime(0.18, at + 0.01);
-    volume.gain.exponentialRampToValueAtTime(0.0001, at + 0.4);
-    note.connect(volume).connect(audio!.destination);
-    note.start(at);
-    note.stop(at + 0.45);
-  });
+  void play([[659.25, 0], [830.61, 0.11], [987.77, 0.22]], wanted, true);
+}
+
+/** A softer two-note cue for alerts and other in-system notifications. */
+export function notice() {
+  void play([[740, 0], [988, 0.12]], notices, false);
 }

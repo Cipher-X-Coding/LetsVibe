@@ -55,12 +55,13 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('fa-IR', { dateSty
 
 /** The two sides of a result or of a row of a card. */
 function Sides({ row, query, unit = 'عدد' }: {
-  row: { title: string; subtitle?: string; status?: string; date?: string; money?: Amount; count?: number }; query: string; unit?: string;
+  row: { title: string; subtitle?: string; phone?: string; status?: string; date?: string; money?: Amount; count?: number }; query: string; unit?: string;
 }) {
   const under = [row.subtitle, row.status && (ORDER_STATUSES[row.status] ?? row.status), row.date && day(row.date)].filter(Boolean).join(' · ');
   return (
     <>
-      <span><span><Marked text={row.title} query={query} /></span>{under && <small><Marked text={under} query={query} /></small>}</span>
+      <span><span><Marked text={row.title} query={query} /></span>{under && <small><Marked text={under} query={query} /></small>}
+        {row.phone && <small dir="ltr">{row.phone}</small>}</span>
       {(row.money || row.count !== undefined) && (
         <span>
           {row.money && <span>{money(row.money)}</span>}

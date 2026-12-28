@@ -29,6 +29,7 @@ async function newStore(url: string, changes: Partial<typeof stores.$inferInsert
 
 interface Fake {
   id: number; status?: string; currency?: string; paid: string; items: [price: number, quantity: number][];
+  productId?: number; variationId?: number; productName?: string; itemName?: string;
   shipping?: number; tax?: number; discount?: number;
   refunds?: { at: string; net: number; shipping?: number; tax?: number; quantity?: number }[];
 }
@@ -40,7 +41,10 @@ function payload(o: Fake) {
     total: sales + (o.shipping ?? 0) + (o.tax ?? 0), totalTax: o.tax ?? 0, shippingTotal: o.shipping ?? 0, shippingTax: 0,
     discountTotal: o.discount ?? 0, feeTotal: 0, paymentMethod: '', shippingMethod: '', province: '', city: '',
     customerKey: '', customer: null, coupons: [], createdAt: o.paid, paidAt: o.paid,
-    items: o.items.map(([total, quantity], i) => ({ id: i + 1, productId: 1, variationId: 0, name: 'کالا', quantity, total, tax: 0, categories: [] })),
+    items: o.items.map(([total, quantity], i) => ({
+      id: i + 1, productId: o.productId ?? 1, variationId: o.variationId ?? 0,
+      name: o.itemName ?? 'کالا', productName: o.productName ?? '', quantity, total, tax: 0, categories: [],
+    })),
     refunds: (o.refunds ?? []).map((r, i) => ({
       id: o.id * 100 + i, createdAt: r.at, total: r.net + (r.shipping ?? 0) + (r.tax ?? 0), tax: r.tax ?? 0, shipping: r.shipping ?? 0,
       items: r.quantity ? [{ productId: 1, variationId: 0, quantity: r.quantity, total: r.net, tax: 0 }] : [],
@@ -206,6 +210,56 @@ describe('report numbers', () => {
   });
 });
 
+describe('chart bucket items', () => {
+  it('returns the product and variation in the same local-time bucket as the report', async () => {
+    const store = await newStore('bucket items');
+    await load(store, [
+      { id: 90, paid: '2026-12-31T10:15:00+03:30', productId: 42, variationId: 7, productName: 'تیشرت', itemName: 'تیشرت - مشکی', items: [[1000, 2]] },
+      { id: 91, paid: '2026-12-31T11:15:00+03:30', productId: 42, variationId: 8, productName: 'تیشرت', itemName: 'تیشرت - سفید', items: [[2000, 1]] },
+      { id: 92, paid: '2026-12-31T09:15:00+03:30', productId: 43, variationId: 9, itemName: 'کیف - قرمز', items: [[500, 1]] },
+    ]);
+    const service = new ReportService(server.db);
+    const query = { preset: 'today', compare: 'previous', unit: 'hour' } as const;
+    const ten = await service.bucketItems(store, query, new Date(NOW), undefined, 10);
+    assert.equal(ten.length, 1);
+    assert.deepEqual({
+      product: ten[0]!.product, variation: ten[0]!.variation, quantity: ten[0]!.quantity,
+      amount: ten[0]!.amount, productId: ten[0]!.productId, variationId: ten[0]!.variationId,
+    }, { product: 'تیشرت', variation: 'تیشرت - مشکی', quantity: 2, amount: 1000, productId: '42', variationId: '7' });
+    const eleven = await service.bucketItems(store, query, new Date(NOW), undefined, 11);
+    assert.deepEqual(eleven.map((item) => item.variation), ['تیشرت - سفید']);
+    const legacy = await service.bucketItems(store, query, new Date(NOW), undefined, 9);
+    assert.deepEqual(legacy.map((item) => [item.product, item.variation]), [['کیف', 'کیف - قرمز']]);
+    assert.deepEqual(await service.bucketItems(store, query, new Date(NOW), undefined, 8), []);
+  });
+
+  it('keeps bucket indexes, ranges and currency conversion aligned across stores', async () => {
+    const tehran = await newStore('bucket tehran', { timezone: 'Asia/Tehran' });
+    const utc = await newStore('bucket utc', { timezone: 'UTC', currency: 'IRR' });
+    await load(tehran, [
+      { id: 1, paid: '2026-12-30T20:45:00Z', items: [[1000, 2]] },
+      // This is already the next Tehran day, outside the custom range.
+      { id: 2, paid: '2026-12-31T20:45:00Z', items: [[999, 9]] },
+    ]);
+    await load(utc, [
+      { id: 1, paid: '2026-12-30T20:45:00Z', currency: 'IRR', items: [[1_000_000, 1]] },
+      { id: 2, paid: '2026-12-31T20:45:00Z', currency: 'IRR', items: [[2_000_000, 3]] },
+      { id: 3, paid: '2026-12-29T20:45:00Z', currency: 'IRR', items: [[500_000, 4]] },
+    ]);
+    const query = { preset: 'custom', from: '2026-12-30', to: '2026-12-31', compare: 'previous', unit: 'day' } as const;
+    const clock = new Date('2026-12-31T12:00:00Z');
+    const service = new ReportService(server.db);
+    const data = await service.report([tehran, utc], query, clock, 'IRT');
+    assert.equal(data.series.length, 2);
+    for (let index = 0; index < data.series.length; index++) {
+      const items = await service.bucketItems([tehran, utc], query, clock, 'IRT', index);
+      const point = data.series[index]!;
+      assert.equal(items.reduce((sum, item) => sum + item.quantity, 0), point.items, `pieces in bucket ${index}`);
+      assert.equal(Math.round(items.reduce((sum, item) => sum + item.amount, 0) * 100) / 100, point.netSales, `money in bucket ${index}`);
+    }
+  });
+});
+
 describe('report access', () => {
   it('requires the overview section and a visible store, and only the owner changes settings', async () => {
     const app = await createApp(loadConfig({}), server.db, { rateLimit: false, log: false });
@@ -241,6 +295,11 @@ describe('report access', () => {
 
       assert.equal((await owner('GET', path(a!.id))).status, 200);
       assert.equal((await viewer('GET', path(a!.id))).status, 200);
+      const bucketPath = `${path(a!.id, 'report/items')}?preset=today&bucket=0`;
+      assert.equal((await viewer('GET', bucketPath)).status, 200);
+      assert.deepEqual((await viewer('GET', bucketPath)).body, { catalog: false, items: [] });
+      assert.equal((await owner('GET', bucketPath)).status, 200);
+      assert.equal((await owner('GET', path(a!.id, 'report/items'))).status, 400);
       assert.equal((await viewer('GET', path(b!.id))).status, 404);
       assert.equal((await other('GET', path(a!.id))).status, 403);
       assert.equal((await client()('GET', path(a!.id))).status, 401);

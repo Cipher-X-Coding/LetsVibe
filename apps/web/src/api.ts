@@ -88,6 +88,13 @@ export interface CategoryShareRow {
   basis: CategoryShareBasis; percent: number; baseAmount: number; amount: number;
 }
 
+export interface BucketItem {
+  store: string; storeName: string; product: string; variation: string;
+  productId: string; variationId: string; attributes: { name: string; value: string }[];
+  quantity: number; orders: number; amount?: number;
+}
+export interface ReportItems { catalog: boolean; items: BucketItem[] }
+
 export interface Report {
   unit: 'hour' | 'day' | 'week' | 'month' | 'year';
   currency: string; shownCurrency: string; currencies: string[];
@@ -107,7 +114,7 @@ interface Period { from: string; to: string }
 
 export type Dimension = 'product' | 'attribute' | 'category' | 'province' | 'city' | 'payment' | 'shipping' | 'coupon';
 export interface BreakdownRow {
-  key: string; name: string; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number; groups?: number[]; gateways?: { name: string; quantity: number; amount?: number }[][];
+  key: string; name: string; ref?: SearchRef; amount: number; quantity: number; previousAmount: number; previousQuantity: number; share: number; sales?: number; items?: number; groups?: number[]; gateways?: { name: string; quantity: number; amount?: number }[][];
   children?: BreakdownRow[];
 }
 export interface Breakdown extends Money {
@@ -235,12 +242,12 @@ export interface Together {
 export type SearchKind = 'order' | 'customer' | 'product' | 'variation' | 'category' | 'coupon' | 'city' | 'province' | 'gateway' | 'shipping';
 export interface Amount { amount: number; currency: string }
 export interface SearchRef { kind: SearchKind; store: string; id: string }
-export interface SearchHit extends SearchRef { title: string; subtitle: string; status?: string; date?: string; money?: Amount; count?: number }
+export interface SearchHit extends SearchRef { title: string; subtitle: string; phone?: string; status?: string; date?: string; money?: Amount; count?: number }
 export interface SearchResults { groups: { kind: SearchKind; total: number; guessed: boolean; hits: SearchHit[] }[] }
 export interface SearchCard {
   kind: SearchKind; title: string; store: string;
   facts: ({ label: string } & { text?: string; count?: number; money?: Amount; date?: string; status?: string })[];
-  lists: { title: string; rows: { title: string; subtitle?: string; status?: string; date?: string; money?: Amount; count?: number; ref?: SearchRef }[] }[];
+  lists: { title: string; rows: { title: string; subtitle?: string; phone?: string; status?: string; date?: string; money?: Amount; count?: number; ref?: SearchRef }[] }[];
 }
 
 export const ORDER_STATUSES: Record<string, string> = {

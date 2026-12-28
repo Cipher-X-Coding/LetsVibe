@@ -50,6 +50,20 @@ export interface Metrics {
   discount: number; refunds: number; tax: number; shipping: number;
 }
 
+/** One product line in a chart bucket. Refund-only buckets have no purchased lines. */
+export interface BucketItem {
+  store: string;
+  storeName: string;
+  product: string;
+  variation: string;
+  productId: string;
+  variationId: string;
+  attributes: { name: string; value: string }[];
+  quantity: number;
+  orders: number;
+  amount: number;
+}
+
 export function metrics(s: Sums, factor: number): Metrics {
   const money = (v: number) => Math.round((v / factor) * 100) / 100;
   return {
@@ -166,6 +180,57 @@ export class ReportService {
       previousSeries: series(before, first.earlier),
       stores: parts.map((p) => ({ id: p.store.id, name: p.store.name ?? '', totals: sum(p.current), previousTotals: sum(p.before) })),
     };
+  }
+
+  /**
+   * The purchased lines behind one chart point. The bucket number is the same
+   * zero-based position as in `report().series`; each store keeps its own zone.
+   */
+  async bucketItems(
+    input: ReportStore | ReportStore[], query: ReportQuery, clock: Date, unitOfAll: 'IRT' | 'IRR' | undefined,
+    index: number,
+  ): Promise<BucketItem[]> {
+    const scope = await this.scope(Array.isArray(input) ? input : [input], query, clock, unitOfAll);
+    const first = scope.stores[0]!;
+    const unit = query.unit ?? autoUnit(first.range);
+    const target = buckets(unit, first.range)[index];
+    if (!target) return [];
+    const key = bucketOf(unit, target.day, target.hour);
+    const found: BucketItem[] = [];
+
+    for (const s of scope.stores) {
+      const { rial, saleTime, sold } = this.counted(s.store, s.tz, s.range, scope.currency);
+      const { rows } = await this.db.execute<Record<string, unknown>>(sql`
+        select to_char(${saleTime} at time zone ${s.tz}, 'YYYY-MM-DD') as day,
+          extract(hour from ${saleTime} at time zone ${s.tz})::int as hour,
+          i.product_id as product, i.variation_id as variation,
+          (array_agg(i.name order by ${saleTime} desc))[1] as name,
+          (array_agg(i.product_name order by ${saleTime} desc) filter (where i.product_name <> ''))[1] as product_name,
+          (array_agg(i.attributes order by ${saleTime} desc))[1] as attributes,
+          sum(i.quantity) as quantity, sum(i.total * ${rial}) as amount,
+          count(distinct o.order_id) as orders
+        from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+        where ${sold}
+        group by 1, 2, i.product_id, i.variation_id, case when i.product_id = 0 then i.name end`);
+      for (const row of rows) {
+        const day = dayNumber(row.day as string);
+        if (bucketOf(unit, day, Number(row.hour)) !== key) continue;
+        const productId = String(row.product ?? 0);
+        const variationId = String(row.variation ?? 0);
+        const name = String(row.name ?? '');
+        const storedParent = String(row.product_name ?? '');
+        const parent = storedParent || (Number(variationId) ? name.replace(/ - [^-]*$/, '') : name) || 'محصول نامشخص';
+        found.push({
+          store: s.store.id, storeName: s.store.name ?? '', product: parent,
+          variation: Number(variationId) ? name : '',
+          productId, variationId,
+          attributes: (row.attributes as { name: string; value: string }[] | null) ?? [],
+          quantity: Number(row.quantity), orders: Number(row.orders),
+          amount: Math.round((Number(row.amount) / scope.factor) * 100) / 100,
+        });
+      }
+    }
+    return found.sort((a, b) => b.quantity - a.quantity || a.product.localeCompare(b.product, 'fa'));
   }
 
   async localTime(tz: SQL, clock: Date): Promise<Moment> {

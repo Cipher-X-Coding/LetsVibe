@@ -13,6 +13,7 @@ import { parse } from '../validation.js';
 import { siteUrl, stockBody, storeInfo, syncBody, cartsBody } from './payload.js';
 import { open, sameSignature, seal, signature } from './secrets.js';
 import { SyncService } from './sync.service.js';
+import { PushService } from '../push/push.service.js';
 
 const MAX_CLOCK_SKEW_S = 300;
 
@@ -22,6 +23,7 @@ export class PluginController {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SyncService) private readonly sync: SyncService,
+    @Inject(PushService) private readonly push: PushService,
   ) {}
 
   /** Exchanges a one-time code from the dashboard for the store's signing key. */
@@ -47,7 +49,11 @@ export class PluginController {
   @Throttle({ default: { limit: 600, ttl: 60_000 } }) @Post('sync') @HttpCode(200)
   async receive(@Req() req: RawBodyRequest<Request>, @Body() body: unknown) {
     const storeId = await this.authenticate(req);
-    await this.sync.apply(storeId, parse(syncBody, body));
+    const purchases = await this.sync.apply(storeId, parse(syncBody, body));
+    if (purchases.length) {
+      try { await this.push.purchase(storeId, purchases); }
+      catch (error) { console.error(`Purchase notifications: ${(error as Error).message}`); }
+    }
     return { ok: true };
   }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { PUSH_KINDS, type PushKind } from '../../../api/src/push/kinds';
 import { api, type Workspace } from '../api';
 import { currentSubscription, forgetDevice, pushSupported, subscribeDevice } from '../push';
+import { noticeSound, saleSound, setNoticeSound, setSaleSound } from '../celebrate';
 import { toast } from '../toast';
 import { Status } from '../ui';
 
@@ -13,6 +14,8 @@ export function NotificationsPage({ workspace }: { workspace: Workspace }) {
   const [chosen, setChosen] = useState<PushKind[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sale, setSale] = useState(() => saleSound());
+  const [system, setSystem] = useState(() => noticeSound());
 
   const load = useCallback(async () => {
     const endpoint = (await currentSubscription())?.endpoint;
@@ -44,6 +47,12 @@ export function NotificationsPage({ workspace }: { workspace: Workspace }) {
   return (
     <>
       <div className="row head"><h1>اعلان‌ها</h1></div>
+      <div className="card sound-settings">
+        <h2>صدای اعلان‌ها</h2>
+        <label className="check"><input type="checkbox" checked={sale} onChange={(e) => { setSale(e.target.checked); setSaleSound(e.target.checked); }} /> صدای خرید و فروش</label>
+        <label className="check"><input type="checkbox" checked={system} onChange={(e) => { setSystem(e.target.checked); setNoticeSound(e.target.checked); }} /> صدای اعلان‌های سیستم</label>
+        <p className="muted">هنگام باز بودن برنامه، صدای اختصاصی پخش می‌شود. هنگام بسته‌بودن برنامه، صدا و نمایش اعلان به تنظیمات مرورگر و سیستم‌عامل بستگی دارد و صدای سفارشی تضمین نمی‌شود.</p>
+      </div>
       {!pushSupported() ? (
         <div className="card">
           <p>این مرورگر اعلان را پشتیبانی نمی‌کند.</p>
@@ -68,7 +77,7 @@ export function NotificationsPage({ workspace }: { workspace: Workspace }) {
                 {on && <button type="button" disabled={busy} onClick={() => void run(() => api(`${path}/test`, 'POST', { endpoint: state.endpoint }).then(() => {}), 'فرستاده شد؛ باید تا چند ثانیهٔ دیگر برسد')}>ارسال آزمایشی</button>}
                 {on && <button type="button" className="ghost danger" disabled={busy} onClick={() => void run(() => forgetDevice(state.endpoint), 'اعلان‌ها خاموش شد')}>خاموش‌کردن</button>}
               </div>
-              <p className="muted">سرور هر ۱۰ دقیقه بررسی می‌کند و فقط بین ۹ صبح تا ۱۰ شب خبر می‌دهد. هر دستگاه را جدا روشن کنید.</p>
+              <p className="muted">خبرهای دوره‌ای هر ۱۰ دقیقه بررسی می‌شوند و بین ۹ صبح تا ۱۰ شب ارسال می‌شوند؛ اعلان خرید بلافاصله پس از sync فرستاده می‌شود. هر دستگاه را جدا روشن کنید.</p>
               <p className="muted">اعلان از سرویس گوگل یا اپل می‌گذرد و ممکن است از ایران نرسد؛ اول «ارسال آزمایشی» را بزنید.</p>
             </div>
           )}

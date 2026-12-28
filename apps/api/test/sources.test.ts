@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { eq } from 'drizzle-orm';
 import { expenses, pushSubscriptions, stores, users, workspaces, cheques } from '../src/db/schema.js';
 import { PushService, type Message } from '../src/push/push.service.js';
 import { AlertService } from '../src/reports/alerts.service.js';
@@ -93,6 +94,36 @@ describe('notifications', () => {
 
   it('makes one key pair and keeps it', async () => {
     assert.equal((await push.keys()).publicKey, (await push.keys()).publicKey);
+  });
+
+  it('tells once about a live purchase without putting customer data on the phone', async () => {
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/purchase';
+    await server.db.insert(pushSubscriptions).values({
+      endpoint, workspaceId: workspace, userId: owner, p256dh: 'k', auth: 'a', kinds: ['purchase'],
+    });
+    const order = {
+      id: 9001, number: '9001', status: 'completed', currency: 'IRT', total: 125000,
+      totalTax: 0, shippingTotal: 0, shippingTax: 0, discountTotal: 0, feeTotal: 0,
+      paymentMethod: 'درگاه', shippingMethod: 'پست', province: 'تهران', city: 'تهران',
+      customerKey: 'buyer', customer: { name: 'نام محرمانه', mobile: '09120000000', email: '', address: '' },
+      coupons: [], createdAt: new Date().toISOString(), paidAt: new Date().toISOString(), items: [], refunds: [],
+    };
+    const sync = new SyncService(server.db);
+    const body = syncBody.parse({
+      store: { name: store.name, currency: store.currency, timezone: store.timezone, piiEnabled: true },
+      snapshotAt: Date.now(), notify: [order.id], deleted: [], pending: 0, importTotal: 0, importDone: 0, orders: [order],
+    });
+    const ids = await sync.apply(store.id, body);
+    assert.deepEqual(ids, [order.id]);
+    sent.length = 0;
+    await push.purchase(store.id, ids);
+    await push.purchase(store.id, ids);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]!.sound, 'purchase');
+    assert.ok(!JSON.stringify(sent[0]).includes('نام محرمانه'));
+    assert.ok(!JSON.stringify(sent[0]).includes('09120000000'));
+    sent.length = 0;
+    await server.db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
   });
 
   it('tells of a cheque once, and not at night', async () => {

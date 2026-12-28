@@ -287,6 +287,25 @@ export class ReportsController {
     });
   }
 
+  /** The purchased products and variations behind one dashboard chart point. */
+  @Get('stores/:sid/report/items')
+  async reportItems(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
+    const asked = parse(reportQuery, query);
+    const { bucket } = parse(z.object({ bucket: z.coerce.number().int().min(0).max(100_000) }), query);
+    // Product names are catalog information, not something an overview-only
+    // member should be able to enumerate through the chart.
+    if (!viewer.sections.includes('breakdown')) return { catalog: false, items: [] };
+    const channels = this.channels(list, viewer.sections);
+    const { channel } = parse(narrowed, query);
+    const part = await this.narrow(list, channels.length ? channel : undefined);
+    const items = await this.reports.bucketItems(part, asked, new Date(), unit, bucket);
+    return {
+      catalog: true,
+      items: items.map(({ amount, ...item }) => ({ ...item, ...(!viewer.hideAmounts ? { amount } : {}) })),
+    };
+  }
+
   @Get('stores/:sid/report')
   async report(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { secret } from './privacy';
 import { useNarrow } from './ui';
 
@@ -22,7 +22,9 @@ function ticks(min: number, max: number): number[] {
 }
 
 /** A column for every step of time, the compared one behind it. Time runs from right to left, like the rest of the page. */
-export function Chart({ points, format, money }: { points: Point[]; format: (v: number) => string; money?: boolean }) {
+export function Chart({ points, format, money, details }: {
+  points: Point[]; format: (v: number) => string; money?: boolean; details?: (index: number) => ReactNode;
+}) {
   // A chart of money keeps its shape when amounts are hidden, and loses its numbers.
   const figure = (v: number) => (money ? secret(compact(v)) : compact(v));
   const [active, setActive] = useState<number>();
@@ -68,7 +70,7 @@ export function Chart({ points, format, money }: { points: Point[]; format: (v: 
         </div>
         {values.every((v) => v === 0) && <p className="nothing muted">در این بازه فروشی ثبت نشده است.</p>}
         {point && (
-          <div className={`tooltip ${across > 0.5 ? 'flip' : ''}`} style={{ right: `${across * 100}%` }} aria-live="polite">
+          <div className={`tooltip ${across > 0.5 ? 'flip' : ''} ${details ? 'has-details' : ''}`} style={{ right: `${across * 100}%` }} aria-live="polite">
             <span><i className="key" />{point.label}</span>
             <b>{format(point.value)}</b>
             {point.previous !== undefined && (
@@ -77,6 +79,7 @@ export function Chart({ points, format, money }: { points: Point[]; format: (v: 
                 <b className="muted">{format(point.previous)}</b>
               </>
             )}
+            {details && <div className="tooltip-details">{details(active!)}</div>}
           </div>
         )}
       </div>

@@ -231,6 +231,7 @@ final class Ravand_Sync
         $snapshot = (int) floor(microtime(true) * 1000);
         $orders = array();
         $deleted = array();
+        $notify = array();
         $live = array();
         $sent = array();
         $import_sent = 0;
@@ -243,6 +244,9 @@ final class Ravand_Sync
                 } else {
                     $orders[] = Ravand_Serializer::order($order, self::pii_enabled());
                     $live[] = $id;
+                    // History imports must not wake every phone at once. Live
+                    // checkout/status changes are the ones eligible for push.
+                    if (empty($row->is_import)) $notify[] = $id;
                 }
                 $sent[] = $row;
                 $import_sent += (int) $row->is_import;
@@ -263,6 +267,7 @@ final class Ravand_Sync
                 'store' => self::store_info(),
                 'snapshotAt' => $snapshot,
                 'orders' => $orders,
+                'notify' => array_values(array_unique($notify)),
                 'deleted' => $deleted,
                 'pending' => max(0, $counts['pending'] - count($sent)),
                 'importTotal' => $total,

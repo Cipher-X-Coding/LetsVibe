@@ -7,5 +7,6 @@ export const PUSH_KINDS = {
   delayed: 'سفارش پرداخت‌شده معطل مانده است',
   cheque: 'سررسید چک فردا یا امروز است',
   goal: 'به هدف ماهانهٔ فروش یا تعداد کالا رسیدید',
+  purchase: 'سفارش تازهٔ پرداخت‌شده ثبت شد',
 } as const;
 export type PushKind = keyof typeof PUSH_KINDS;

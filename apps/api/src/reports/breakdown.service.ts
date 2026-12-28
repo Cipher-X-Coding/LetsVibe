@@ -18,8 +18,11 @@ interface Figures {
   /** Coupons only: product sales of the orders that used the coupon. */
   sales: number;
 }
+export interface CatalogRef { kind: 'product' | 'variation'; store: string; id: string }
+
 interface Row extends Figures {
   key: string; parent?: { key: string; name: string }; name: string; seen: number;
+  ref?: CatalogRef; parentRef?: CatalogRef;
   /** Products only: pieces per gateway group; the empty key holds gateways in no group. */
   groups?: Record<string, number>;
   /** Products only: the same pieces and their sales, by group and then by gateway. */
@@ -134,7 +137,7 @@ export class BreakdownService {
           found.via = addVia(found.via, row.via);
           found.sales += row.sales;
           // The latest sale carries the current name.
-          if (row.seen > found.seen) Object.assign(found, { name: row.name, parent: row.parent, seen: row.seen });
+          if (row.seen > found.seen) Object.assign(found, { name: row.name, parent: row.parent, seen: row.seen, ref: row.ref, parentRef: row.parentRef });
         }
       }
       return map;
@@ -156,7 +159,7 @@ export class BreakdownService {
         .filter((g) => g.quantity || g.amount)
         .sort((a, b) => b.quantity - a.quantity || b.amount - a.amount)
         .map((g) => ({ name: g.name, quantity: g.quantity, amount: money(g.amount) }))) : undefined,
-      key: row.key, name: row.name, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
+      key: row.key, name: row.name, ref: row.ref, amount: money(row.amount), quantity: row.quantity, previousAmount: money(row.previous), previousQuantity: row.previousQuantity,
       share: whole > 0 ? Math.round((row.amount / whole) * 1000) / 10 : 0,
       items: by === 'payment' ? row.items : undefined,
       sales: by === 'coupon' ? money(row.sales) : undefined,
@@ -180,7 +183,10 @@ export class BreakdownService {
           ...t, amount: t.amount + c.amount, quantity: t.quantity + c.quantity, previous: t.previous + c.previous,
           previousQuantity: t.previousQuantity + c.previousQuantity, items: t.items + c.items,
           groups: add(t.groups, c.groups), via: addVia(t.via, c.via),
-        }), { ...latest, key, name: latest.parent?.name ?? latest.name, amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0, groups: {}, via: {} });
+        }), {
+          ...latest, key, name: latest.parent?.name ?? latest.name, ref: latest.parentRef ?? latest.ref,
+          amount: 0, quantity: 0, items: 0, previous: 0, previousQuantity: 0, groups: {}, via: {},
+        });
         const nested = children.length > 1 || children[0]!.key !== key;
         const sorted = nested ? children.sort(byAmount).map((child) => (by !== 'attribute' ? output(child)
           // A value's share is of its own attribute: an item with a colour and a size is counted under both.
@@ -259,10 +265,17 @@ export class BreakdownService {
         const parentName = String(i.parent || (variationId ? variationParent(name) : name));
         // Deleted products lose their id, so their name is all that identifies them.
         const parentKey = prefix + (productId || `name:${name}`);
+        const productRef: CatalogRef = {
+          kind: 'product', store: store.id, id: productId ? String(productId) : `n:${parentName}`,
+        };
+        const ref: CatalogRef = variationId
+          ? { kind: 'variation', store: store.id, id: `${productId}:${variationId}` }
+          : productRef;
         return {
           key: variationId ? `${parentKey}/${variationId}` : parentKey,
           name: name + suffix,
           parent: { key: parentKey, name: parentName + suffix },
+          ref, parentRef: productRef,
         };
       };
       const groupOf = gatewayGroups(store);
