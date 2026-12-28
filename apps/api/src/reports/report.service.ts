@@ -15,6 +15,8 @@ export interface ReportStore {
   name?: string;
   currency: string;
   timezone: string;
+  /** Customer details are returned only when this store has PII enabled. */
+  piiEnabled?: boolean;
   saleStatuses: string[];
   displayUnit: 'IRT' | 'IRR' | null;
   paymentGroups?: StorePaymentGroup[];
@@ -62,6 +64,16 @@ export interface BucketItem {
   quantity: number;
   orders: number;
   amount: number;
+}
+
+/** One purchased line behind a chart point, without the aggregate report fields. */
+export interface BucketOrder {
+  store: string;
+  product: string;
+  customerName: string | null;
+  /** The sale instant in UTC; format it in `timeZone` for the shopper's store. */
+  at: string;
+  timeZone: string;
 }
 
 export function metrics(s: Sums, factor: number): Metrics {
@@ -231,6 +243,52 @@ export class ReportService {
       }
     }
     return found.sort((a, b) => b.quantity - a.quantity || a.product.localeCompare(b.product, 'fa'));
+  }
+
+  /**
+   * Individual purchased lines behind one chart point. Unlike `bucketItems`,
+   * rows are never combined across orders, so each row keeps its own customer and time.
+   */
+  async bucketOrders(
+    input: ReportStore | ReportStore[], query: ReportQuery, clock: Date, unitOfAll: 'IRT' | 'IRR' | undefined,
+    index: number, includeCustomer = false,
+  ): Promise<BucketOrder[]> {
+    const scope = await this.scope(Array.isArray(input) ? input : [input], query, clock, unitOfAll);
+    const first = scope.stores[0]!;
+    const unit = query.unit ?? autoUnit(first.range);
+    const target = buckets(unit, first.range)[index];
+    if (!target) return [];
+    const key = bucketOf(unit, target.day, target.hour);
+    const found: BucketOrder[] = [];
+
+    for (const s of scope.stores) {
+      const { saleTime, sold } = this.counted(s.store, s.tz, s.range, scope.currency);
+      // Do not even read customer names when this viewer may not look them up.
+      const customer = includeCustomer && s.store.piiEnabled === true ? sql`o.customer->>'name'` : sql`null`;
+      const { rows } = await this.db.execute<Record<string, unknown>>(sql`
+        select ${saleTime} as at, i.name, i.product_name,
+          to_char(${saleTime} at time zone ${s.tz}, 'YYYY-MM-DD') as day,
+          extract(hour from ${saleTime} at time zone ${s.tz})::int as hour,
+          ${customer} as customer_name
+        from orders o join order_items i on i.store_id = o.store_id and i.order_id = o.order_id
+        where ${sold}
+        order by ${saleTime} desc, i.item_id`);
+      for (const row of rows) {
+        const day = dayNumber(row.day as string);
+        if (bucketOf(unit, day, Number(row.hour)) !== key) continue;
+        // Keep the name recorded on the order line, not a possibly renamed
+        // catalog title. For a variation this already includes its options.
+        const product = String(row.name ?? '') || String(row.product_name ?? '') || 'محصول نامشخص';
+        found.push({
+          store: s.store.id,
+          product,
+          customerName: row.customer_name == null ? null : String(row.customer_name),
+          at: new Date(row.at as string).toISOString(),
+          timeZone: zone(s.store.timezone).name,
+        });
+      }
+    }
+    return found.sort((a, b) => b.at.localeCompare(a.at) || a.product.localeCompare(b.product, 'fa') || a.store.localeCompare(b.store));
   }
 
   async localTime(tz: SQL, clock: Date): Promise<Moment> {

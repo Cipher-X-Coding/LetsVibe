@@ -94,6 +94,10 @@ export interface BucketItem {
   quantity: number; orders: number; amount?: number;
 }
 export interface ReportItems { catalog: boolean; items: BucketItem[] }
+export interface BucketOrder {
+  store: string; product: string; customerName: string | null; at: string; timeZone: string;
+}
+export interface ReportOrders { catalog: boolean; orders: BucketOrder[]; }
 
 export interface Report {
   unit: 'hour' | 'day' | 'week' | 'month' | 'year';

@@ -306,6 +306,23 @@ export class ReportsController {
     };
   }
 
+  /** Individual purchases behind one dashboard chart point. */
+  @Get('stores/:sid/report/orders')
+  async reportOrders(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
+    const asked = parse(reportQuery, query);
+    const { bucket } = parse(z.object({ bucket: z.coerce.number().int().min(0).max(100_000) }), query);
+    // Product names remain catalog information; customer names additionally need lookup.
+    if (!viewer.sections.includes('breakdown')) return { catalog: false, orders: [] };
+    const channels = this.channels(list, viewer.sections);
+    const { channel } = parse(narrowed, query);
+    const part = await this.narrow(list, channels.length ? channel : undefined);
+    const orders = await this.reports.bucketOrders(
+      part, asked, new Date(), unit, bucket, viewer.sections.includes('lookup'),
+    );
+    return { catalog: true, orders };
+  }
+
   @Get('stores/:sid/report')
   async report(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
     const { list, unit, viewer } = await this.scope(wid, sid, user, 'overview');
