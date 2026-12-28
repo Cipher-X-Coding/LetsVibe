@@ -160,10 +160,18 @@ final class Ravand_Serializer
             if (!is_scalar($value) || '' === (string) $value) {
                 continue;
             }
-            $term = taxonomy_exists((string) $key) ? get_term_by('slug', (string) $value, (string) $key) : false;
+            // WooCommerce can store a variation option as a URL-encoded slug.
+            // Keep the original lookup for existing terms, then use the readable value as fallback.
+            $raw_value = (string) $value;
+            $value = rawurldecode($raw_value);
+            $taxonomy = taxonomy_exists((string) $key);
+            $term = $taxonomy ? get_term_by('slug', $raw_value, (string) $key) : false;
+            if (!$term && $taxonomy && $value !== $raw_value) {
+                $term = get_term_by('slug', $value, (string) $key);
+            }
             $attributes[] = array(
                 'name' => self::text(html_entity_decode(wc_attribute_label($name, $product ?: null))),
-                'value' => self::text(html_entity_decode($term ? $term->name : (string) $value)),
+                'value' => self::text(html_entity_decode($term ? $term->name : $value)),
             );
         }
         return $attributes;

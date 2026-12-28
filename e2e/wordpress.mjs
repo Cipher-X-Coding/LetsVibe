@@ -144,6 +144,17 @@ try {
   assert.deepEqual((await one('select attributes from order_items where order_id = $1', varied)).attributes, [{ name: 'رنگ', value: 'قرمز' }]);
   step('a variation arrives with its options');
 
+  const encoded = Number(php(`
+    $a = new WC_Product_Attribute(); $a->set_name("رنگ"); $a->set_options(["قهوه-ای"]); $a->set_variation(true);
+    $p = new WC_Product_Variable(); $p->set_name("کیف قهوه‌ای"); $p->set_attributes([$a]); $p->save();
+    $v = new WC_Product_Variation(); $v->set_parent_id($p->get_id()); $v->set_attributes([sanitize_title("رنگ") => sanitize_title("قهوه-ای")]);
+    $v->set_regular_price("90000"); $v->save();
+    $o = wc_create_order(); $o->add_product($v, 1); $o->calculate_totals(false); $o->update_status("processing");
+    echo $o->get_id();`));
+  flush();
+  assert.deepEqual((await one('select attributes from order_items where order_id = $1', encoded)).attributes, [{ name: 'رنگ', value: 'قهوه-ای' }]);
+  step('URL-encoded Persian variation values are decoded');
+
   // Cost is read from the variation's own meta, in the order of the keys; no cost is not a cost of zero.
   const costed = Number(php(`
     $make = function (array $meta) { $p = new WC_Product_Simple(); $p->set_name("قیمت خرید"); $p->set_regular_price("100000"); $p->save();
