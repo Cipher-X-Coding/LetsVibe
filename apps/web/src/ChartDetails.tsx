@@ -1,45 +1,47 @@
 import { useEffect, useState } from 'react';
-import { api, currencyName, type ReportItems } from './api';
-import { amountIn, number } from './Filters';
+import { api, type BucketOrder, type Report, type ReportOrders } from './api';
 
 /** Lazy-loaded only for the pointer's current bucket, not for the whole report. */
-export function ChartDetails({ path, index, currency, shownCurrency }: {
-  path: string; index: number; currency: string; shownCurrency: string;
+export function ChartDetails({ path, index, unit }: {
+  path: string; index: number; unit: Report['unit'];
 }) {
-  const [data, setData] = useState<ReportItems>();
+  const [data, setData] = useState<ReportOrders>();
   const [error, setError] = useState('');
   useEffect(() => {
     let stale = false;
     setData(undefined);
     setError('');
-    api<ReportItems>(`${path}&bucket=${index}`)
+    api<ReportOrders>(`${path}&bucket=${index}`)
       .then((found) => { if (!stale) setData(found); })
       .catch((e: Error) => { if (!stale) setError(e.message); });
     return () => { stale = true; };
-  }, [path, index]);
+  }, [path, index, unit]);
 
   if (error) return <span className="error">{error}</span>;
-  if (!data) return <span className="muted">در حال بارگذاری کالاها…</span>;
+  if (!data) return <span className="muted">در حال بارگذاری سفارش‌ها…</span>;
   if (!data.catalog) return <span className="muted">برای دیدن نام کالاها دسترسی تفکیک فروش لازم است.</span>;
-  if (!data.items.length) return <span className="muted">کالایی در این بازه ثبت نشده است.</span>;
-  const money = currencyName(shownCurrency);
+  if (!data.orders.length) return <span className="muted">سفارشی در این بازه ثبت نشده است.</span>;
+
+  const when = (order: BucketOrder) => {
+    // The chart label already names the day for hour/day views. Longer buckets
+    // need the exact date beside the time to keep individual orders distinct.
+    const longer = unit === 'week' || unit === 'month' || unit === 'year';
+    const options: Intl.DateTimeFormatOptions = {
+      timeZone: order.timeZone, hour: '2-digit', minute: '2-digit',
+      ...(longer ? { day: 'numeric', month: 'short' } : {}),
+    };
+    return new Date(order.at).toLocaleString('fa-IR', options);
+  };
+
   return (
-    <>
-      <ul className="bucket-items" aria-label="کالاهای این بازه">
-        {data.items.slice(0, 6).map((item) => (
-          <li key={`${item.store}:${item.productId}:${item.variationId}`}>
-            <span>{item.product}{item.variation && <small> — {item.variation}</small>}</span>
-            <small>
-              {number(item.quantity)} عدد · {number(item.orders)} سفارش
-              {item.amount !== undefined && ` · ${amountIn(currency)(item.amount)} ${money}`}
-              {item.storeName && ` · ${item.storeName}`}
-            </small>
-            {item.attributes.length > 0 && <small>{item.attributes.map((a) => `${a.name}: ${a.value}`).join('، ')}</small>}
-          </li>
-        ))}
-        {data.items.length > 6 && <li className="muted">و {number(data.items.length - 6)} کالای دیگر</li>}
-      </ul>
-      <small className="muted">اقلام سفارش‌های ثبت‌شده، قبل از مرجوعی.</small>
-    </>
+    <ul className="bucket-items" aria-label="سفارش‌های این بازه">
+      {data.orders.slice(0, 6).map((order, index) => (
+        <li key={`${order.store}:${order.at}:${index}`}>
+          <span>{order.product}</span>
+          <small>{order.customerName ? `${order.customerName} - ` : ''}{when(order)}</small>
+        </li>
+      ))}
+      {data.orders.length > 6 && <li className="muted" aria-label="سفارش‌های بیشتر">…</li>}
+    </ul>
   );
 }

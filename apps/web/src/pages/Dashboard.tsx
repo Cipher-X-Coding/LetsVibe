@@ -493,8 +493,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
           {show('nextAction') && <NextActionCard data={data} workspace={workspace} changesEnabled={show('changes')} />}
           <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={activeMetric} onMetricChange={metricLink.set} widgets={widgets} controls={unitControl}
             details={DETAIL_METRICS.includes(activeMetric) ? (index) => <ChartDetails key={`${index}:${data.unit}`} index={index}
-              path={`${path}/report/items?${query}${channelQuery(channel)}&unit=${data.unit}`}
-              currency={data.currency} shownCurrency={data.shownCurrency} /> : undefined} />
+              path={`${path}/report/orders?${query}${channelQuery(channel)}&unit=${data.unit}`} unit={data.unit} /> : undefined} />
           {show('memberShares') && <CategoryShares rows={data.memberShares ?? []} />}
           {show('changes') && <DashboardChanges key={`${activeMetric}:${query}:${channel}:${changesOpen}`} path={path} query={query} channel={channel} metric={activeMetric} />}
           {all && show('stores') && <Stores data={data} hide={workspace.hideAmounts} />}

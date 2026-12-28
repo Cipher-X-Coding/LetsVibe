@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { eq } from 'drizzle-orm';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { stores, users, workspaces } from '../src/db/schema.js';
@@ -29,7 +30,7 @@ async function newStore(url: string, changes: Partial<typeof stores.$inferInsert
 
 interface Fake {
   id: number; status?: string; currency?: string; paid: string; items: [price: number, quantity: number][];
-  productId?: number; variationId?: number; productName?: string; itemName?: string;
+  productId?: number; variationId?: number; productName?: string; itemName?: string; customerName?: string;
   shipping?: number; tax?: number; discount?: number;
   refunds?: { at: string; net: number; shipping?: number; tax?: number; quantity?: number }[];
 }
@@ -40,7 +41,9 @@ function payload(o: Fake) {
     id: o.id, number: String(o.id), status: o.status ?? 'completed', currency: o.currency ?? 'IRT',
     total: sales + (o.shipping ?? 0) + (o.tax ?? 0), totalTax: o.tax ?? 0, shippingTotal: o.shipping ?? 0, shippingTax: 0,
     discountTotal: o.discount ?? 0, feeTotal: 0, paymentMethod: '', shippingMethod: '', province: '', city: '',
-    customerKey: '', customer: null, coupons: [], createdAt: o.paid, paidAt: o.paid,
+    customerKey: o.customerName ? `customer-${o.id}` : '',
+    customer: o.customerName ? { name: o.customerName, mobile: '', email: '', address: '' } : null,
+    coupons: [], createdAt: o.paid, paidAt: o.paid,
     items: o.items.map(([total, quantity], i) => ({
       id: i + 1, productId: o.productId ?? 1, variationId: o.variationId ?? 0,
       name: o.itemName ?? 'کالا', productName: o.productName ?? '', quantity, total, tax: 0, categories: [],
@@ -56,7 +59,7 @@ async function load(store: typeof stores.$inferSelect, orders: Fake[]) {
   const sync = new SyncService(server.db);
   for (let i = 0; i < orders.length; i += 100) {
     await sync.apply(store.id, syncBody.parse({
-      store: { name: store.name, currency: store.currency, timezone: store.timezone, piiEnabled: false },
+      store: { name: store.name, currency: store.currency, timezone: store.timezone, piiEnabled: store.piiEnabled },
       snapshotAt: 1, orders: orders.slice(i, i + 100).map(payload), deleted: [], pending: 0, importTotal: 0, importDone: 0,
     }));
   }
@@ -233,6 +236,31 @@ describe('chart bucket items', () => {
     assert.deepEqual(await service.bucketItems(store, query, new Date(NOW), undefined, 8), []);
   });
 
+  it('keeps each order separate and only returns a permitted customer name', async () => {
+    const store = await newStore('bucket orders', { piiEnabled: true });
+    await load(store, [
+      { id: 100, paid: '2026-12-31T10:15:00+03:30', productId: 42, variationId: 7, productName: 'تیشرت', itemName: 'تیشرت - مشکی', customerName: 'سارا', items: [[1000, 1]] },
+      { id: 101, paid: '2026-12-31T10:45:00+03:30', productId: 42, variationId: 7, productName: 'تیشرت', itemName: 'تیشرت - مشکی', customerName: 'علی', items: [[2000, 1]] },
+    ]);
+    const service = new ReportService(server.db);
+    const query = { preset: 'today', compare: 'previous', unit: 'hour' } as const;
+    const orders = await service.bucketOrders(store, query, new Date(NOW), undefined, 10, true);
+    assert.deepEqual(orders.map((order) => [order.product, order.customerName, order.at, order.timeZone]), [
+      ['تیشرت - مشکی', 'علی', '2026-12-31T07:15:00.000Z', 'Asia/Tehran'],
+      ['تیشرت - مشکی', 'سارا', '2026-12-31T06:45:00.000Z', 'Asia/Tehran'],
+    ]);
+    const withoutLookup = await service.bucketOrders(store, query, new Date(NOW), undefined, 10, false);
+    assert.ok(withoutLookup.every((order) => order.customerName === null));
+
+    const privateStore = await newStore('private bucket orders', { piiEnabled: true });
+    await load(privateStore, [{ id: 102, paid: '2026-12-31T10:20:00+03:30', customerName: 'مخفی', items: [[1000, 1]] }]);
+    // Simulate PII being switched off without relying on sync's erasure.
+    await server.db.update(stores).set({ piiEnabled: false }).where(eq(stores.id, privateStore.id));
+    const privateOrders = await service.bucketOrders({ ...privateStore, piiEnabled: false }, query, new Date(NOW), undefined, 10, true);
+    assert.equal(privateOrders.length, 1);
+    assert.equal(privateOrders[0]!.customerName, null);
+  });
+
   it('keeps bucket indexes, ranges and currency conversion aligned across stores', async () => {
     const tehran = await newStore('bucket tehran', { timezone: 'Asia/Tehran' });
     const utc = await newStore('bucket utc', { timezone: 'UTC', currency: 'IRR' });
@@ -281,6 +309,13 @@ describe('report access', () => {
       await owner('POST', 'auth/register', { name: 'مالک', email: 'boss@example.com', password: 'password123' });
       const wid = (await owner('GET', 'auth/me')).body.workspaces[0].id;
       const [a, b] = await server.db.insert(stores).values(['a', 'b'].map((url) => ({ workspaceId: wid, name: url, url }))).returning();
+      const [orderStore] = await server.db.insert(stores).values({
+        workspaceId: wid, name: 'orders', url: 'orders', timezone: 'Asia/Tehran', piiEnabled: true,
+      }).returning();
+      await load(orderStore!, [{
+        id: 500, paid: '2026-12-31T10:15:00+03:30', productId: 42, variationId: 7,
+        productName: 'تیشرت', itemName: 'تیشرت - مشکی', customerName: 'سارا', items: [[1000, 1]],
+      }]);
       const path = (id: string, what = 'report') => `workspaces/${wid}/stores/${id}/${what}`;
 
       const join = async (email: string, sections: string[]) => {
@@ -299,6 +334,16 @@ describe('report access', () => {
       assert.equal((await viewer('GET', bucketPath)).status, 200);
       assert.deepEqual((await viewer('GET', bucketPath)).body, { catalog: false, items: [] });
       assert.equal((await owner('GET', bucketPath)).status, 200);
+      const orderPath = `${path(a!.id, 'report/orders')}?preset=today&bucket=0`;
+      assert.deepEqual((await viewer('GET', orderPath)).body, { catalog: false, orders: [] });
+      assert.equal((await owner('GET', orderPath)).status, 200);
+      const detailedPath = `${path(orderStore!.id, 'report/orders')}?preset=custom&from=2026-12-31&to=2026-12-31&unit=hour&bucket=10`;
+      const detailed = await owner('GET', detailedPath);
+      assert.equal(detailed.status, 200);
+      assert.deepEqual(detailed.body.orders.map((order: any) => [order.product, order.customerName, order.at, order.timeZone]), [
+        ['تیشرت - مشکی', 'سارا', '2026-12-31T06:45:00.000Z', 'Asia/Tehran'],
+      ]);
+      assert.equal((await owner('GET', path(a!.id, 'report/orders'))).status, 400);
       assert.equal((await owner('GET', path(a!.id, 'report/items'))).status, 400);
       assert.equal((await viewer('GET', path(b!.id))).status, 404);
       assert.equal((await other('GET', path(a!.id))).status, 403);
