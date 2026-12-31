@@ -4,6 +4,7 @@ import {
   api, currencyName, type DisplayOrder, type DisplayOrders, type Metrics, type Report, type Store, type Workspace,
 } from '../api';
 import { Chart } from '../Chart';
+import { StoreGlobe } from '../Globe';
 import { chime, saleSound, setSaleSound } from '../celebrate';
 import { amountIn, number, useLive } from '../Filters';
 import { Icon } from '../icons';
@@ -76,6 +77,7 @@ function DisplayBoard({
   const { data: report, error: reportError } = useLive(loadReport, 5_000);
   const { data: orderData, error: ordersError } = useLive(loadOrders, 5_000);
   const orders = orderData?.orders ?? [];
+  const globeCount = !orderData || !orderData.lookup ? '—' : number(orders.length);
   const latest = orders[0];
   const seen = useRef(new Set<string>());
   const initialized = useRef(false);
@@ -183,7 +185,16 @@ function DisplayBoard({
         <section className="tv-orders" aria-label="سفارش‌های زنده">
           <div className="tv-section-head">
             <div><span className="tv-eyebrow">از سایت شما</span><h2>سفارش‌های تازه</h2></div>
-            <span className="tv-count">{number(orders.length)} سفارش اخیر</span>
+            <span className="tv-count">{!orderData ? 'در حال دریافت…' : orderData.lookup ? `${number(orders.length)} سفارش اخیر` : '—'}</span>
+          </div>
+          <div className="tv-globe-stage">
+            <StoreGlobe orders={orders} freshKeys={freshKeys} />
+            <div className="tv-globe-caption">
+              <span className="tv-globe-live"><i /> {orderData?.lookup === false ? 'نمایش زندهٔ فروشگاه' : 'در حال دریافت سفارش'}</span>
+              <strong>{globeCount}</strong>
+              <span>{orderData?.lookup === false ? 'جزئیات سفارش‌ها محدود است' : 'سفارش‌های اخیر'}</span>
+            </div>
+            <span className="tv-globe-note">نقاط کره نمادین‌اند، نه موقعیت مکانی</span>
           </div>
           {ordersError && <p className="error">{ordersError}</p>}
           {orderData && !orderData.lookup ? (
