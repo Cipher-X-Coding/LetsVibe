@@ -48,15 +48,15 @@ export function Change({ now, before, lowerIsBetter }: { now: number; before: nu
 export const range = (r: { from: string; to: string }) =>
   (r.from === r.to ? jalaliText(r.from) : `${jalaliText(r.from)} تا ${jalaliText(r.to)}`);
 
-/** Reloads every 30 seconds, so new orders show up within a minute. */
-export function useLive<T>(load: () => Promise<T>) {
+/** Reloads every 30 seconds by default; the TV display asks for a faster refresh. */
+export function useLive<T>(load: () => Promise<T>, interval = 30_000) {
   const result = useLoad(load);
   const { reload } = result;
   useEffect(() => {
-    const timer = setInterval(() => void reload(), 30_000);
+    const timer = setInterval(() => void reload(), interval);
     refreshers.add(reload);
     return () => { clearInterval(timer); refreshers.delete(reload); };
-  }, [reload]);
+  }, [reload, interval]);
   return result;
 }
 

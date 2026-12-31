@@ -288,6 +288,40 @@ describe('chart bucket items', () => {
   });
 });
 
+describe('live store display', () => {
+  it('returns recent sales newest first with independently gated details', async () => {
+    const store = await newStore('live display', { piiEnabled: true });
+    await load(store, [
+      { id: 200, paid: '2026-12-31T09:15:00+03:30', itemName: 'کیف', customerName: 'سارا', items: [[500, 1]] },
+      { id: 201, paid: '2026-12-31T10:15:00+03:30', itemName: 'تیشرت - مشکی', customerName: 'علی', items: [[1000, 2]] },
+      { id: 202, paid: '2026-12-31T11:15:00+03:30', status: 'cancelled', itemName: 'نامرئی', items: [[999, 1]] },
+      { id: 203, paid: '2026-12-29T10:15:00+03:30', itemName: 'قدیمی', items: [[100, 1]] },
+    ]);
+    const service = new ReportService(server.db);
+    const clock = new Date(NOW);
+    const orders = await service.recentOrders(store, clock, { catalog: true, people: true, amounts: true, limit: 10 });
+    assert.deepEqual(orders.map((order) => [order.number, order.products, order.customerName, order.amount]), [
+      ['201', ['تیشرت - مشکی'], 'علی', 1000],
+      ['200', ['کیف'], 'سارا', 500],
+    ]);
+    assert.equal(orders[0]!.timeZone, 'Asia/Tehran');
+    assert.ok(orders.every((order) => order.at <= clock.toISOString()));
+
+    const countsOnly = await service.recentOrders(store, clock, { catalog: false, people: true, amounts: false, limit: 10 });
+    assert.equal(countsOnly.length, 2);
+    assert.ok(countsOnly.every((order) => !('amount' in order) && order.products.length === 0));
+    assert.deepEqual(await service.recentOrders(store, clock, { catalog: true, people: false, amounts: true }), []);
+    assert.equal((await service.recentOrders(store, clock, { catalog: true, people: true, amounts: true, limit: 1 })).length, 1);
+
+    const privateStore = await newStore('private live display', { piiEnabled: true });
+    await load(privateStore, [{ id: 204, paid: '2026-12-31T10:15:00+03:30', customerName: 'مخفی', items: [[1000, 1]] }]);
+    await server.db.update(stores).set({ piiEnabled: false }).where(eq(stores.id, privateStore.id));
+    const privateOrders = await service.recentOrders({ ...privateStore, piiEnabled: false }, clock,
+      { catalog: true, people: true, amounts: true });
+    assert.equal(privateOrders[0]!.customerName, null);
+  });
+});
+
 describe('report access', () => {
   it('requires the overview section and a visible store, and only the owner changes settings', async () => {
     const app = await createApp(loadConfig({}), server.db, { rateLimit: false, log: false });
@@ -316,10 +350,18 @@ describe('report access', () => {
         id: 500, paid: '2026-12-31T10:15:00+03:30', productId: 42, variationId: 7,
         productName: 'تیشرت', itemName: 'تیشرت - مشکی', customerName: 'سارا', items: [[1000, 1]],
       }]);
+      const [liveStore] = await server.db.insert(stores).values({
+        workspaceId: wid, name: 'live', url: 'live', timezone: 'Asia/Tehran', piiEnabled: true,
+      }).returning();
+      await load(liveStore!, [{
+        id: 501, paid: new Date().toISOString(), productId: 42, variationId: 7,
+        productName: 'تیشرت', itemName: 'تیشرت - مشکی', customerName: 'سارا', items: [[1000, 1]],
+      }]);
       const path = (id: string, what = 'report') => `workspaces/${wid}/stores/${id}/${what}`;
 
-      const join = async (email: string, sections: string[]) => {
-        const { token } = (await owner('POST', `workspaces/${wid}/invites`, { label: email, sections, allStores: false, storeIds: [a!.id] })).body;
+      const join = async (email: string, sections: string[], storeIds = [a!.id], hideAmounts = false) => {
+        const { token } = (await owner('POST', `workspaces/${wid}/invites`,
+          { label: email, sections, allStores: false, storeIds, hideAmounts })).body;
         const member = client();
         await member('POST', 'auth/register', { name: 'همکار', email, password: 'password123' });
         assert.ok((await member('POST', 'invites/accept', { token })).status < 300);
@@ -343,6 +385,26 @@ describe('report access', () => {
       assert.deepEqual(detailed.body.orders.map((order: any) => [order.product, order.customerName, order.at, order.timeZone]), [
         ['تیشرت - مشکی', 'سارا', '2026-12-31T06:45:00.000Z', 'Asia/Tehran'],
       ]);
+      const displayPath = path(liveStore!.id, 'display/orders');
+      const display = await owner('GET', `${displayPath}?limit=1`);
+      assert.equal(display.status, 200);
+      assert.equal(display.body.lookup, true);
+      assert.equal(display.body.catalog, true);
+      assert.equal(display.body.orders.length, 1);
+      assert.equal(display.body.orders[0].number, '501');
+      assert.deepEqual(display.body.orders[0].products, ['تیشرت - مشکی']);
+      assert.deepEqual((await viewer('GET', path(a!.id, 'display/orders'))).body,
+        { orders: [], lookup: false, catalog: false, amounts: false });
+      const lookupViewer = await join('display@example.com', ['overview', 'lookup', 'breakdown'], [liveStore!.id]);
+      const permitted = await lookupViewer('GET', displayPath);
+      assert.equal(permitted.status, 200);
+      assert.equal(permitted.body.orders[0].customerName, 'سارا');
+      const countsViewer = await join('counts@example.com', ['overview', 'lookup', 'breakdown'], [liveStore!.id], true);
+      const counts = await countsViewer('GET', displayPath);
+      assert.equal(counts.status, 200);
+      assert.equal(counts.body.amounts, false);
+      assert.ok(!('amount' in counts.body.orders[0]));
+      assert.equal((await other('GET', path(a!.id, 'display/orders'))).status, 403);
       assert.equal((await owner('GET', path(a!.id, 'report/orders'))).status, 400);
       assert.equal((await owner('GET', path(a!.id, 'report/items'))).status, 400);
       assert.equal((await viewer('GET', path(b!.id))).status, 404);
