@@ -76,29 +76,6 @@ export interface BucketOrder {
   timeZone: string;
 }
 
-/** A recent order for the full-screen store display. Identifying fields are
- * only built for callers who already have the lookup section. */
-export interface DisplayOrder {
-  key: string;
-  store: string;
-  storeName: string;
-  number: string;
-  status: string;
-  at: string;
-  timeZone: string;
-  customerName: string | null;
-  products: string[];
-  currency: string;
-  amount?: number;
-}
-
-export interface DisplayOptions {
-  catalog: boolean;
-  people: boolean;
-  amounts: boolean;
-  limit?: number;
-}
-
 export function metrics(s: Sums, factor: number): Metrics {
   const money = (v: number) => Math.round((v / factor) * 100) / 100;
   return {
@@ -147,25 +124,18 @@ export class ReportService {
     return { stores, currency, currencies, shown, factor: shown === 'IRT' ? 10 : 1 };
   }
 
-  /** The sale predicate shared by reports and the live display. */
-  private saleParts(store: ReportStore) {
-    // A fully refunded order stays a sale; its refund is subtracted on the refund's date.
-    const statuses = sql.join([...new Set([...store.saleStatuses, 'refunded'])].map((s) => sql`${s}`), sql`, `);
-    const through = !store.only ? sql`true` : store.only.length
-      ? sql`o.payment_method in (${sql.join(store.only.map((m) => sql`${m}`), sql`, `)})` : sql`false`;
-    return {
-      orders: sql`o.store_id = ${store.id} and not o.deleted and o.status in (${statuses}) and ${through}`,
-      saleTime: sql`coalesce(o.paid_at, o.created_at)`,
-    };
-  }
-
   /** SQL pieces shared by every query over the sales of one store. */
   counted(store: ReportStore, tz: SQL, range: Range, currency: string) {
     const from = sql`(${wallClock(range.from)}::timestamp at time zone ${tz})`;
     const to = sql`(${wallClock(range.to)}::timestamp at time zone ${tz})`;
-    const { orders: base, saleTime } = this.saleParts(store);
-    const orders = sql`${base} and ${currency === 'IR' ? sql`o.currency in ('IRT', 'IRR')` : sql`o.currency = ${currency}`}`;
+    // A fully refunded order stays a sale; its refund is subtracted on the refund's date.
+    const statuses = sql.join([...new Set([...store.saleStatuses, 'refunded'])].map((s) => sql`${s}`), sql`, `);
+    const through = !store.only ? sql`true` : store.only.length
+      ? sql`o.payment_method in (${sql.join(store.only.map((m) => sql`${m}`), sql`, `)})` : sql`false`;
+    const orders = sql`o.store_id = ${store.id} and not o.deleted and o.status in (${statuses}) and ${through}
+      and ${currency === 'IR' ? sql`o.currency in ('IRT', 'IRR')` : sql`o.currency = ${currency}`}`;
     const rial = currency === 'IR' ? sql`(case o.currency when 'IRT' then 10 else 1 end)` : sql`1`;
+    const saleTime = sql`coalesce(o.paid_at, o.created_at)`;
     return {
       orders, rial, saleTime,
       sold: sql`${orders} and ${saleTime} >= ${from} and ${saleTime} < ${to}`,
@@ -319,74 +289,6 @@ export class ReportService {
       }
     }
     return found.sort((a, b) => b.at.localeCompare(a.at) || a.product.localeCompare(b.product, 'fa') || a.store.localeCompare(b.store));
-  }
-
-  /** Recent sales for the TV display, newest first. The caller has already
-   * checked lookup; product and amount fields have their own narrower gates. */
-  async recentOrders(
-    input: ReportStore | ReportStore[], clock: Date, options: DisplayOptions,
-  ): Promise<DisplayOrder[]> {
-    // Order numbers and ids are lookup data too, not merely customer PII.
-    if (!options.people) return [];
-    const stores = Array.isArray(input) ? input : [input];
-    const limit = Math.max(1, Math.min(50, options.limit ?? 12));
-    const since = new Date(clock.getTime() - 24 * 60 * 60 * 1000);
-    const found: DisplayOrder[] = [];
-
-    for (const store of stores) {
-      const { orders, saleTime } = this.saleParts(store);
-      // Do not read or return fields that this viewer is not allowed to see.
-      const customer = options.people && store.piiEnabled === true ? sql`o.customer->>'name'` : sql`null`;
-      const total = options.amounts ? sql`o.total` : sql`null`;
-      const item = options.catalog ? sql`i.name` : sql`null`;
-      const parent = options.catalog ? sql`i.product_name` : sql`null`;
-      const itemJoin = options.catalog
-        ? sql`left join order_items i on i.store_id = ${store.id} and i.order_id = r.order_id`
-        : sql``;
-      const itemOrder = options.catalog ? sql`, i.item_id` : sql``;
-      const { rows } = await this.db.execute<Record<string, unknown>>(sql`
-        with recent as (
-          select o.order_id, o.number, o.status, o.currency, ${total} as total,
-            ${saleTime} as at, ${customer} as customer_name
-          from orders o
-          where ${orders} and ${saleTime} >= ${since.toISOString()} and ${saleTime} <= ${clock.toISOString()}
-          order by ${saleTime} desc, o.order_id desc
-          limit ${limit}
-        )
-        select r.order_id, r.number, r.status, r.currency, r.total, r.at, r.customer_name,
-          ${item} as item_name, ${parent} as parent_name
-        from recent r
-        ${itemJoin}
-        order by r.at desc, r.order_id desc ${itemOrder}`);
-
-      const byId = new Map<number, DisplayOrder>();
-      for (const row of rows) {
-        const id = Number(row.order_id);
-        let order = byId.get(id);
-        if (!order) {
-          order = {
-            key: `${store.id}:${id}`,
-            store: store.id,
-            storeName: store.name ?? '',
-            number: String(row.number),
-            status: String(row.status),
-            at: new Date(row.at as string).toISOString(),
-            timeZone: zone(store.timezone).name,
-            customerName: row.customer_name == null ? null : String(row.customer_name),
-            products: [],
-            currency: String(row.currency),
-            ...(options.amounts ? { amount: Number(row.total) } : {}),
-          };
-          byId.set(id, order);
-          found.push(order);
-        }
-        if (options.catalog) {
-          const name = String(row.item_name ?? '') || String(row.parent_name ?? '');
-          if (name && !order.products.includes(name)) order.products.push(name);
-        }
-      }
-    }
-    return found.sort((a, b) => b.at.localeCompare(a.at) || a.store.localeCompare(b.store) || a.key.localeCompare(b.key)).slice(0, limit);
   }
 
   async localTime(tz: SQL, clock: Date): Promise<Moment> {

@@ -27,7 +27,7 @@ export class AccessService {
   async visibleStores(workspaceId: string, userId: string) {
     const access = await this.access(workspaceId, userId);
     const columns = {
-      id: stores.id, name: stores.name, url: stores.url, currency: stores.currency, timezone: stores.timezone,
+      id: stores.id, name: stores.name, url: stores.url, currency: stores.currency,
       connected: sql<boolean>`${stores.secret} is not null`, piiEnabled: stores.piiEnabled,
       pending: stores.pending, importTotal: stores.importTotal, importDone: stores.importDone,
       lastSyncAt: stores.lastSyncAt, stockAt: stores.stockAt,

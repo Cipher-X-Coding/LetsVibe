@@ -17,7 +17,6 @@ import { AccountingPage } from './pages/Accounting';
 import { CashPage } from './pages/Cash';
 import { ProfitPage } from './pages/Profit';
 import { Dashboard } from './pages/Dashboard';
-import { OrderDisplay } from './pages/Display';
 import { Invite } from './pages/Invite';
 import { Members } from './pages/Members';
 import { NotificationsPage } from './pages/Notifications';
@@ -90,11 +89,6 @@ function App() {
   const workspace = me.workspaces.find((w) => w.id === selected) ?? me.workspaces[0]!;
   const can = (section: Section) => workspace.role === 'owner' || workspace.sections.includes(section);
   const dashboard = can('overview');
-  // The TV display is intentionally outside the normal sidebar and top bar.
-  if ((location.pathname === '/display' || location.pathname === '/display/') && dashboard) {
-    const displayWorkspaces = me.workspaces.filter((item) => item.role === 'owner' || item.sections.includes('overview'));
-    return <OrderDisplay key={workspace.id} workspace={workspace} workspaces={displayWorkspaces} onWorkspaceChange={setSelected} />;
-  }
   // Profit is money throughout, so hidden amounts hide the page.
   const profit = can('profit') && !workspace.hideAmounts;
   const home = dashboard ? '/' : can('breakdown') ? '/breakdown' : can('time') ? '/time' : profit ? '/profit' : '/stores';
@@ -103,7 +97,6 @@ function App() {
   const items = (list: (false | Item)[]) => list.filter(Boolean) as Item[];
   const sales = items([
     dashboard && ['/', 'داشبورد', 'dashboard'],
-    dashboard && ['/display', 'نمایش تی‌وی', 'tv'],
     can('breakdown') && ['/breakdown', 'تفکیک فروش', 'breakdown'],
     can('breakdown') && ['/customers', 'مشتریان', 'customers'],
     can('time') && ['/time', 'تحلیل زمانی', 'time'],
@@ -129,7 +122,7 @@ function App() {
   const menu = groups.flatMap(([, list]) => list);
   // Pages are found by the search too, also by the words for what is on them.
   const words: Record<string, string> = {
-    '/': 'فروش سفارش درآمد نمودار خلاصه', '/display': 'تی‌وی مانیتور تمام‌صفحه سفارش زنده انیمیشن', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل اینستاگرام گوگل تبلیغ منبع از کجا',
+    '/': 'فروش سفارش درآمد نمودار خلاصه', '/breakdown': 'محصول رنگ سایز دسته استان شهر درگاه ارسال کوپن مرجوعی تخفیف اکسل اینستاگرام گوگل تبلیغ منبع از کجا',
     '/profit': 'قیمت خرید حاشیه کارمزد', '/accounting': 'گزارش سود و زیان ترازنامه گردش نقد طلب بدهی تأمین‌کننده طرف حساب مالیات ارزش افزوده انبار تطبیق درگاه دفتر تراکنش اکسل حسابدار', '/cash': 'کارت حساب پول تسویه درگاه هزینه خرید سود خالص چک سررسید', '/customers': 'مشتری بازگشت وفاداری مرجوعی پردردسر وقت خرید', '/discount': 'تخفیف کمپین قیمت سود حراج', '/stock': 'انبار تمام ناموجود اتمام سرعت فروش محموله ورود راکد پیشنهاد خرید سفارش', '/followups': 'سفارش ناموفق لغو پرداخت تماس رهاشده سبد معطل ارسال نتیجه پیگیری', '/time': 'ساعت روز هفته مناسبت',
     '/notifications': 'اعلان نوتیفیکیشن خبر هشدار گوشی',
     '/stores': 'تنظیمات اتصال افزونه کارمزد دسته‌بندی درگاه وضعیت واحد پول', '/members': 'کارمند دسترسی دعوت',
