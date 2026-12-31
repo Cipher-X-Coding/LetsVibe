@@ -28,6 +28,12 @@ const PATHS = {
   eyeOff: 'M4 4l16 16M9.900 5.200A11 11 0 0 1 12 5c6.500 0 10 7 10 7a17 17 0 0 1-3 3.800M6.500 6.700C3.600 8.600 2 12 2 12s3.500 7 10 7a10 10 0 0 0 4.200-.900M9.900 9.900a3 3 0 0 0 4.200 4.200',
   refresh: 'M20 11a8 8 0 0 0-14-4.500L4 9m0-5v5h5M4 13a8 8 0 0 0 14 4.500L20 15m0 5v-5h-5',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM20 20l-4-4',
+  tv: 'M3 5h18v12H3V5Zm5 15h8m-4-3v3M8 9l4 2-4 2V9Z',
+  expand: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
+  minimize: 'M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5',
+  volume: 'M4 10v4h4l5 4V6l-5 4H4Zm12-2a6 6 0 0 1 0 8m2-11a10 10 0 0 1 0 14',
+  volumeOff: 'M4 10v4h4l5 4V6l-5 4H4Zm12 0 5 5m0-5-5 5',
+  check: 'm5 12 4 4L19 6',
 };
 
 export type IconName = keyof typeof PATHS;

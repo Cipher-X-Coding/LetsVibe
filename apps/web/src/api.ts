@@ -44,7 +44,7 @@ export interface Me {
   workspaces: Workspace[];
 }
 export interface Store {
-  id: string; name: string; url: string; currency: string; connected: boolean; piiEnabled: boolean;
+  id: string; name: string; url: string; currency: string; timezone: string; connected: boolean; piiEnabled: boolean;
   pending: number; importTotal: number; importDone: number; lastSyncAt: string | null; stockAt: string | null; orderCount: number;
 }
 
@@ -98,6 +98,14 @@ export interface BucketOrder {
   store: string; product: string; customerName: string | null; at: string; timeZone: string;
 }
 export interface ReportOrders { catalog: boolean; orders: BucketOrder[]; }
+export interface DisplayOrder {
+  key: string; store: string; storeName: string; number: string; status: string;
+  at: string; timeZone: string; customerName: string | null; products: string[];
+  currency: string; amount?: number;
+}
+export interface DisplayOrders {
+  orders: DisplayOrder[]; lookup: boolean; catalog: boolean; amounts: boolean;
+}
 
 export interface Report {
   unit: 'hour' | 'day' | 'week' | 'month' | 'year';

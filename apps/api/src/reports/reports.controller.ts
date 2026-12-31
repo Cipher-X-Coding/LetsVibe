@@ -287,6 +287,25 @@ export class ReportsController {
     });
   }
 
+  /** Recent orders for the full-screen store display. */
+  @Get('stores/:sid/display/orders')
+  async displayOrders(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
+    const { list, viewer } = await this.scope(wid, sid, user, 'overview');
+    const { limit } = parse(z.object({ limit: z.coerce.number().int().min(1).max(50).default(12) }), query);
+    const { channel } = parse(narrowed, query);
+    const lookup = viewer.sections.includes('lookup');
+    if (!lookup) return { orders: [], lookup: false, catalog: false, amounts: false };
+    const channels = this.channels(list, viewer.sections);
+    const part = await this.narrow(list, channels.length ? channel : undefined);
+    const orders = await this.reports.recentOrders(part, new Date(), {
+      catalog: viewer.sections.includes('breakdown'),
+      people: true,
+      amounts: !viewer.hideAmounts,
+      limit,
+    });
+    return { orders, lookup: true, catalog: viewer.sections.includes('breakdown'), amounts: !viewer.hideAmounts };
+  }
+
   /** The purchased products and variations behind one dashboard chart point. */
   @Get('stores/:sid/report/items')
   async reportItems(@Param('wid') wid: string, @Param('sid') sid: string, @CurrentUser() user: User, @Query() query: unknown) {
