@@ -46,8 +46,9 @@ export function Chart({ points, format, money, details }: {
 
   function move(e: React.PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
-    const fromRight = (box.right - e.clientX) / box.width;
-    setActive(Math.min(points.length - 1, Math.max(0, Math.floor(fromRight * points.length))));
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    const across = rtl ? (box.right - e.clientX) / box.width : (e.clientX - box.left) / box.width;
+    setActive(Math.min(points.length - 1, Math.max(0, Math.floor(across * points.length))));
   }
 
   return (

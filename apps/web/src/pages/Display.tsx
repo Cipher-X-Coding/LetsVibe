@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
-  api, currencyName, type DisplayOrder, type DisplayOrders, type Metrics, type Report, type Store, type Workspace,
+  api, type DisplayOrder, type DisplayOrders, type Metrics, type Report, type Store, type Workspace,
 } from '../api';
 import { Chart } from '../Chart';
 import { StoreGlobe } from '../Globe';
 import { chime, saleSound, setSaleSound } from '../celebrate';
-import { amountIn, Change, number, useLive } from '../Filters';
+import { useLive } from '../Filters';
 import { Icon } from '../icons';
-import { chartLabel, chartShort } from '../report-label';
 import { Loader, Logo, useLoad } from '../ui';
 import { secret, usePrivacy } from '../privacy';
 
@@ -16,24 +15,71 @@ type Metric = keyof Metrics;
 const METRICS: Metric[] = ['netSales', 'total', 'orders', 'averageOrder', 'items', 'discount', 'refunds', 'tax', 'shipping'];
 const COUNTS = new Set<Metric>(['orders', 'items']);
 const LABELS: Record<Metric, string> = {
-  netSales: 'فروش خالص کالا', total: 'کل مبلغ دریافتی', orders: 'تعداد سفارش', averageOrder: 'میانگین سبد',
-  items: 'تعداد اقلام', discount: 'تخفیف', refunds: 'مرجوعی', tax: 'مالیات', shipping: 'هزینهٔ ارسال',
+  netSales: 'Total sales', total: 'Gross sales', orders: 'Orders', averageOrder: 'Avg. order value', items: 'Items',
+  discount: 'Discounts', refunds: 'Refunds', tax: 'Tax', shipping: 'Shipping',
 };
 const STATUS: Record<string, string> = {
-  completed: 'پرداخت‌شده', processing: 'در حال پردازش', refunded: 'مرجوعی', cancelled: 'لغوشده', failed: 'ناموفق',
+  completed: 'Paid', processing: 'Processing', refunded: 'Refunded', cancelled: 'Cancelled', failed: 'Failed',
 };
 
-const money = (value: number, currency: string) =>
-  `${number(value, currency === 'IRT' || currency === 'IRR' ? 0 : 2)} ${currencyName(currency)}`;
+const enNumber = (value: number, decimals = 2) => value.toLocaleString('en-US', { maximumFractionDigits: decimals });
+
+function tvMoney(value: number, currency: string, hidden = false, exact = false) {
+  const code = currency === 'IR' ? 'IRT' : currency;
+  const noDecimals = code === 'IRT' || code === 'IRR';
+  let formatted: string;
+  try {
+    formatted = new Intl.NumberFormat('en-US', {
+      style: 'currency', currency: code,
+      minimumFractionDigits: exact && !noDecimals ? 2 : 0,
+      maximumFractionDigits: noDecimals ? 0 : 2,
+    }).format(value);
+  } catch {
+    formatted = `${enNumber(value, noDecimals ? 0 : 2)} ${code}`;
+  }
+  return hidden ? secret(formatted) : formatted;
+}
+
+function periodMonth(date: string) {
+  const value = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(value.getTime()) ? '' : value.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+}
+
+function pointLabel(point: { day: string; hour?: number }, unit: Report['unit']) {
+  if (unit === 'hour') return `${String(point.hour ?? 0).padStart(2, '0')}:00`;
+  const date = new Date(`${point.day}T00:00:00Z`);
+  if (unit === 'month') return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  if (unit === 'year') return String(date.getUTCFullYear());
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function pointShort(point: { day: string; hour?: number }, unit: Report['unit'], index: number, length: number) {
+  if (unit === 'hour') return index % 4 === 0 || index === length - 1 ? `${String(point.hour ?? 0).padStart(2, '0')}:00` : '';
+  const date = new Date(`${point.day}T00:00:00Z`);
+  if (unit === 'month') return index === 0 || index === length - 1
+    ? date.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }) : '';
+  if (unit === 'year') return String(date.getUTCFullYear());
+  if (index % 7 !== 0 && index !== length - 1) return '';
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function TvChange({ now, before }: { now: number; before: number }) {
+  if (!before) return <span className="muted change">—</span>;
+  const change = ((now - before) / Math.abs(before)) * 100;
+  const good = change > 0;
+  return <span className={`change ${Math.abs(change) < 0.05 ? 'muted' : good ? 'up' : 'down'}`}>
+    {change > 0 ? '↑' : change < 0 ? '↓' : ''} {enNumber(Math.abs(change), 1)}%
+  </span>;
+}
 
 function orderTime(order: DisplayOrder) {
-  return new Date(order.at).toLocaleString('fa-IR', {
+  return new Date(order.at).toLocaleString('en-US', {
     timeZone: order.timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   });
 }
 
 function orderClock(order: DisplayOrder) {
-  return new Date(order.at).toLocaleTimeString('fa-IR', {
+  return new Date(order.at).toLocaleTimeString('en-US', {
     timeZone: order.timeZone, hour: '2-digit', minute: '2-digit',
   });
 }
@@ -44,10 +90,28 @@ function TvClock({ timeZone, compact = false }: { timeZone?: string; compact?: b
     const timer = setInterval(() => setNow(new Date()), 1_000);
     return () => clearInterval(timer);
   }, []);
-  const clock = now.toLocaleTimeString('fa-IR', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const today = now.toLocaleDateString('fa-IR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' });
-  const shortDate = now.toLocaleDateString('fa-IR', { timeZone, day: 'numeric', month: 'short' });
-  return <span className="tv-clock">{compact ? shortDate : `${today} · ${clock}`}</span>;
+  const clock = now.toLocaleTimeString('en-US', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  const today = now.toLocaleDateString('en-US', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
+  const shortDate = now.toLocaleDateString('en-US', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
+  return <span className="tv-clock" dir="ltr">{compact ? shortDate : `${today} · ${clock}`}</span>;
+}
+
+// Fixed-seed stars keep the TV composition stable between polls and renders.
+let starSeed = 0x51a7c3;
+const nextStar = () => {
+  starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
+  return starSeed / 2 ** 32;
+};
+const STARS = Array.from({ length: 170 }, (_, index) => ({
+  x: nextStar() * 1600, y: nextStar() * 1000, r: .55 + nextStar() * 1.25,
+  opacity: .22 + nextStar() * .65, warm: index % 9 === 0,
+}));
+
+function StarField() {
+  return <svg className="tv-stars" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    {STARS.map((star, index) => <circle key={index} cx={star.x} cy={star.y} r={star.r}
+      fill={star.warm ? '#f7d9a0' : '#dbeafe'} opacity={star.opacity} />)}
+  </svg>;
 }
 
 interface BoardProps {
@@ -70,7 +134,7 @@ function DisplayBoard({
   const all = storeId === 'all';
   const metric = workspace.hideAmounts && !COUNTS.has(askedMetric) ? 'orders' : askedMetric;
   const channelSuffix = channel === '*' ? '' : `&channel=${encodeURIComponent(channel)}`;
-  const reportQuery = query || 'preset=today&unit=hour';
+  const reportQuery = query || 'preset=month&unit=day';
   const loadReport = useCallback(
     () => api<Report>(`${path}/report?${reportQuery}${channelSuffix}`),
     [path, reportQuery, channelSuffix],
@@ -83,8 +147,7 @@ function DisplayBoard({
   // half-minute dashboard refresh.
   const { data: report, error: reportError } = useLive(loadReport, 5_000);
   const { data: orderData, error: ordersError } = useLive(loadOrders, 5_000);
-  const orders = orderData?.orders ?? [];
-  const globeCount = !orderData || !orderData.lookup ? '—' : number(orders.length);
+  const orders = orderData?.lookup ? orderData.orders ?? [] : [];
   const latest = orders[0];
   const seen = useRef(new Set<string>());
   const initialized = useRef(false);
@@ -101,7 +164,7 @@ function DisplayBoard({
   }, []);
   useEffect(() => {
     if (!orderData) return;
-    const incoming = orderData.orders;
+    const incoming = orderData.lookup ? orderData.orders : [];
     const fresh = initialized.current ? incoming.filter((order) => !seen.current.has(order.key)) : [];
     for (const order of incoming) seen.current.add(order.key);
     initialized.current = true;
@@ -132,121 +195,109 @@ function DisplayBoard({
 
   const selectedStore = all ? stores[0] : stores.find((store) => store.id === storeId);
   const zone = orders[0]?.timeZone ?? selectedStore?.timezone;
-  const formatMoney = (value: number) => report
-    ? `${amountIn(report.currency)(value)} ${currencyName(report.shownCurrency)}` : '';
+  const month = report ? periodMonth(report.period.to) : '';
+  const comparedMonth = report ? periodMonth(report.comparedPeriod.to) : '';
+  const formatMoney = (value: number, exact = false) => report
+    ? tvMoney(value, report.shownCurrency, hidden, exact) : '';
   const formatMetric = (value: number) => COUNTS.has(metric) && report
-    ? number(value)
+    ? enNumber(value, 0)
     : formatMoney(value);
-  const points = report?.series.map((point, index) => {
-    const before = report.previousSeries[index];
-    return {
-      label: chartLabel(point, report.unit), short: chartShort(point, report.unit), value: point[metric],
-      previous: before?.[metric], previousLabel: before && chartLabel(before, report.unit),
-    };
-  }) ?? [];
+  const points = report?.series.map((point, index) => ({
+    label: pointLabel(point, report.unit),
+    short: pointShort(point, report.unit, index, report.series.length),
+    value: point[metric],
+    previous: report.previousSeries[index]?.[metric], previousLabel: report.previousSeries[index] && pointLabel(report.previousSeries[index], report.unit),
+  })) ?? [];
+  const peakIndex = points.reduce((best, point, index) => point.value > points[best]!.value ? index : best, 0);
+  const peak = points.length ? points[peakIndex] : undefined;
+  const peakPrevious = report?.previousSeries[peakIndex]?.[metric];
+  const latestDelta = latest && orderData?.amounts && latest.amount !== undefined && !hidden
+    ? `${latest.amount >= 0 ? '+' : ''}${tvMoney(latest.amount, latest.currency, false, true)}` : null;
   const isFresh = !!latest && freshKeys.includes(latest.key);
   const amount = (order: DisplayOrder) => !orderData?.lookup || order.amount === undefined || !orderData.amounts ? null
-    : <strong className="tv-amount">{hidden ? secret(money(order.amount, order.currency)) : money(order.amount, order.currency)}</strong>;
+    : <strong className="tv-amount">{tvMoney(order.amount, order.currency, hidden, true)}</strong>;
 
   return (
     <div className="tv-page">
-      <div className="tv-aurora" aria-hidden="true"><i /><i /><i /></div>
+      <div className="tv-aurora" aria-hidden="true"><StarField /><i /><i /><i /></div>
       <header className="tv-header">
-        <div className="tv-brand"><Logo /><span>نمایش زندهٔ فروشگاه</span></div>
-        <div className="tv-selects">
-          {workspaces.length > 1 && (
-            <select aria-label="فضای کاری" value={workspace.id} onChange={(e) => onWorkspaceChange(e.target.value)}>
-              {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          )}
-          {stores.length > 1 && (
-            <select aria-label="فروشگاه" value={storeId} onChange={(e) => onStoreChange(e.target.value)}>
-              <option value="all">همهٔ فروشگاه‌ها</option>
-              {stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
-            </select>
-          )}
+        <div className="tv-brand">
+          <span className="tv-brand-name">{storeName || workspace.name}</span>
+          <span className="tv-brand-divider" aria-hidden="true">|</span>
+          <span>Sales dashboard</span>
         </div>
-        <div className="tv-header-actions">
-          <span className="tv-live"><i /> زنده</span>
+        <div className="tv-header-status">
+          <span className="tv-live"><i /> Live</span>
           <TvClock timeZone={zone} compact />
-          <button type="button" className="tv-icon-button" onClick={toggleSound} aria-pressed={sound}
-            aria-label={sound ? 'خاموش‌کردن صدا' : 'روشن‌کردن صدا'} title={sound ? 'خاموش‌کردن صدا' : 'روشن‌کردن صدا'}>
-            <Icon name={sound ? 'volume' : 'volumeOff'} /><span>{sound ? 'صدا روشن' : 'صدا خاموش'}</span>
-          </button>
-          <button type="button" className="tv-icon-button" onClick={() => void toggleFullscreen()}
-            aria-label={fullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} title={fullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}>
-            <Icon name={fullscreen ? 'minimize' : 'expand'} /><span>{fullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}</span>
-          </button>
-          <Link className="tv-exit" to="/" onClick={() => { if (document.fullscreenElement) void toggleFullscreen(); }}>خروج</Link>
         </div>
       </header>
 
       <main className="tv-main">
-        <section className="tv-trend" aria-label="روند فروش">
-          <div className="tv-sales-head">
-            <span className="tv-eyebrow">نمای کلی فروش</span>
-            <span className="tv-period">{report ? 'دورهٔ انتخابی' : 'در حال دریافت…'}</span>
-          </div>
+        <section className="tv-trend" aria-label="Sales trend">
           <div className="tv-sales-total">
-            <span>{LABELS[metric]}</span>
-            <strong>{report ? formatMetric(report.totals[metric]) : '—'}</strong>
-            {report && <div className="tv-sales-delta"><Change now={report.totals[metric]} before={report.previousTotals[metric]} /></div>}
+            <span className="tv-sales-label">{LABELS[metric]}{report ? ` · ${month}` : ' · selected period'}</span>
+            <div className="tv-sales-total-line">
+              <strong>{report ? formatMetric(report.totals[metric]) : '—'}</strong>
+              {latestDelta && <span className="tv-delta">{latestDelta}</span>}
+            </div>
+            {report && <span className="tv-sales-vs"><TvChange now={report.totals[metric]} before={report.previousTotals[metric]} /><span>vs {comparedMonth}</span></span>}
           </div>
           <div className="tv-sales-stats">
-            <div><span>تعداد سفارش</span><strong>{report ? number(report.totals.orders) : '—'}</strong></div>
+            <div><span>Orders · {month || 'period'}</span><strong>{report ? enNumber(report.totals.orders, 0) : '—'}</strong></div>
             {workspace.hideAmounts ? (
-              <div><span>تعداد اقلام</span><strong>{report ? number(report.totals.items) : '—'}</strong></div>
+              <div><span>Items · {month || 'period'}</span><strong>{report ? enNumber(report.totals.items, 0) : '—'}</strong></div>
             ) : (
-              <div><span>میانگین سبد</span><strong>{report ? formatMoney(report.totals.averageOrder) : '—'}</strong></div>
+              <div><span>Avg. order value</span><strong>{report ? formatMoney(report.totals.averageOrder, true) : '—'}</strong></div>
             )}
           </div>
+          <div className="tv-sales-secondary">
+            <span>{peak ? `Peak day · ${peak.label}` : 'Peak day'}</span>
+            <div className="tv-sales-secondary-line">
+              <strong>{peak ? formatMetric(peak.value) : '—'}</strong>
+            </div>
+            {peak && <span className="tv-sales-vs"><TvChange now={peak.value} before={peakPrevious ?? 0} /><span>vs previous</span></span>}
+          </div>
+          <div className="tv-chart-heading"><span>Sales by day · {month || 'period'}</span>{peak && <span>{peak.label} · {formatMetric(peak.value)}</span>}</div>
           {report ? <Chart money={!COUNTS.has(metric)} format={formatMetric} points={points} />
             : <div className="tv-loading"><Loader /></div>}
           {reportError && <p className="error">{reportError}</p>}
         </section>
 
-        <section className="tv-globe-panel" aria-label="کرهٔ زندهٔ سفارش‌ها">
+        <section className="tv-globe-panel" aria-label="Live order globe">
           <div className="tv-globe-stage">
-            <div className="tv-globe-topline">
-              <span className="tv-globe-live"><i /> LIVE</span>
-              <span>نقشهٔ نمادین سفارش‌ها</span>
-            </div>
             <StoreGlobe orders={orders} freshKeys={freshKeys} />
-            <div className="tv-globe-caption">
-              <span className="tv-globe-live"><i /> {orderData?.lookup === false ? 'نمایش زندهٔ فروشگاه' : 'در حال دریافت سفارش'}</span>
-              <strong>{globeCount}</strong>
-              <span>{orderData?.lookup === false ? 'جزئیات سفارش‌ها محدود است' : 'سفارش‌های اخیر'}</span>
-            </div>
-            <span className="tv-globe-note">نقاط کره نمادین‌اند، نه موقعیت مکانی</span>
           </div>
         </section>
 
-        <section className="tv-orders" aria-label="سفارش‌های زنده">
-          <div className="tv-section-head">
-            <div><span className="tv-eyebrow">از سایت شما</span><h2>سفارش‌های زنده</h2></div>
-            <span className="tv-count">{!orderData ? 'در حال دریافت…' : orderData.lookup ? `${number(orders.length)} سفارش اخیر` : '—'}</span>
+        <section className="tv-orders" aria-label="Live orders">
+          <div className="tv-orders-head">
+            <h2>Live orders</h2>
+            <span className="tv-count">{!orderData ? '…' : orderData.lookup ? enNumber(orders.length, 0) : '—'}</span>
           </div>
           {ordersError && <p className="error">{ordersError}</p>}
           {orderData && !orderData.lookup ? (
-            <div className="tv-permission"><Icon name="bell" /><p>برای دیدن جزئیات سفارش‌ها، دسترسی <b>lookup</b> لازم است.</p></div>
+            <div className="tv-permission"><Icon name="bell" /><p>Details require <b>lookup</b> permission.</p></div>
           ) : !orderData ? <div className="tv-loading"><Loader /></div> : !!orders.length ? (
             <ol className="tv-live-orders" aria-live="polite">
-              {orders.slice(0, 8).map((order, index) => {
+              {orders.slice(0, 10).map((order, index) => {
                 const fresh = freshKeys.includes(order.key);
                 return (
-                  <li key={order.key} className={`${index === 0 ? 'is-latest' : ''} ${fresh ? 'is-fresh' : ''}`}>
+                  <li key={order.key} className={`${index === 0 ? 'is-latest' : ''} ${fresh ? 'is-fresh' : ''}`}
+                    title={`Order ${order.number} · ${STATUS[order.status] ?? order.status}`}>
                     {index === 0 && isFresh && <div className="tv-particles" aria-hidden="true">{Array.from({ length: 16 }, (_, i) => <i key={i}
                       style={{ '--angle': `${i * 137}deg`, '--delay': `${i * 25}ms` } as CSSProperties} />)}</div>}
-                    <span className="tv-order-check"><Icon name="check" size={16} /></span>
+                    <span className="tv-order-check"><Icon name="check" size={14} /></span>
+                    <div className="tv-order-value">{amount(order) ?? <span className="tv-amount-muted">—</span>}</div>
                     <div className="tv-order-copy">
                       <div className="tv-order-title">
-                        <b>{order.products.length ? order.products.join('، ') : `سفارش ${order.number}`}</b>
+                        <b>{order.products.length ? order.products.join(', ') : `Order ${order.number}`}</b>
                         <time title={orderTime(order)}>{orderClock(order)}</time>
                       </div>
-                      <span>{order.customerName || 'مشتری'} · {order.storeName}</span>
-                      <small>#{order.number} · {STATUS[order.status] ?? order.status}</small>
+                      <div className="tv-order-meta">
+                        <span>{order.customerName || 'Customer'} · {order.storeName}</span>
+                        <small>#{order.number} · {STATUS[order.status] ?? order.status}</small>
+                      </div>
                     </div>
-                    <div className="tv-order-value">{amount(order)}</div>
                   </li>
                 );
               })}
@@ -254,17 +305,45 @@ function DisplayBoard({
           ) : (
             <div className="tv-waiting">
               <span className="tv-radar" aria-hidden="true"><i /><i /><b><Icon name="bell" size={28} /></b></span>
-              <h3>منتظر سفارش تازه…</h3>
-              <p>به محض ثبت سفارش در سایت، اینجا با انیمیشن ظاهر می‌شود.</p>
+              <h3>Waiting for a new order…</h3>
+              <p>New sales will appear here automatically.</p>
             </div>
           )}
         </section>
       </main>
 
       <footer className="tv-footer">
-        <span><i className="tv-footer-dot" /> {all ? 'همهٔ فروشگاه‌ها' : storeName}</span>
-        <TvClock timeZone={zone} />
-        <span>به‌روزرسانی خودکار هر ۵ ثانیه</span>
+        <div className="tv-footer-store">
+          <span><i className="tv-footer-dot" /> {all ? 'All stores' : storeName}</span>
+          <div className="tv-selects">
+            {workspaces.length > 1 && (
+              <select aria-label="Workspace" value={workspace.id} onChange={(e) => onWorkspaceChange(e.target.value)}>
+                {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            )}
+            {stores.length > 1 && (
+              <select aria-label="Store" value={storeId} onChange={(e) => onStoreChange(e.target.value)}>
+                <option value="all">All stores</option>
+                {stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+              </select>
+            )}
+          </div>
+        </div>
+        <div className="tv-footer-period"><span>{month || 'Live'} orders</span><span className="tv-globe-live"><i /> Live</span></div>
+        <div className="tv-footer-actions">
+          <button type="button" className="tv-icon-button" onClick={toggleSound} aria-pressed={sound}
+            aria-label={sound ? 'Mute sound' : 'Enable sound'} title={sound ? 'Mute sound' : 'Enable sound'}>
+            <Icon name={sound ? 'volume' : 'volumeOff'} /><span className="sr-only">{sound ? 'Sound on' : 'Sound off'}</span>
+          </button>
+          <button type="button" className="tv-icon-button" onClick={() => void toggleFullscreen()}
+            aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}>
+            <Icon name={fullscreen ? 'minimize' : 'expand'} /><span className="sr-only">{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
+          </button>
+          <Link className="tv-exit" to="/" aria-label="Exit" title="Exit" onClick={() => { if (document.fullscreenElement) void toggleFullscreen(); }}>
+            <Icon name="logout" /><span className="sr-only">Exit</span>
+          </Link>
+        </div>
+        <span className="tv-update">Updates every 5 seconds</span>
       </footer>
     </div>
   );
@@ -287,7 +366,7 @@ export function OrderDisplay({ workspace, workspaces, onWorkspaceChange }: Displ
 
   const all = selected === 'all' && (stores?.length ?? 0) > 1;
   const storeId = all ? 'all' : stores?.find((store) => store.id === selected)?.id ?? stores?.[0]?.id ?? '';
-  const storeName = all ? 'همهٔ فروشگاه‌ها' : stores?.find((store) => store.id === storeId)?.name ?? '';
+  const storeName = all ? 'All stores' : stores?.find((store) => store.id === storeId)?.name ?? '';
   const path = storeId ? `workspaces/${workspace.id}/stores/${storeId}` : '';
   const query = useMemo(() => {
     const out = new URLSearchParams();
@@ -295,9 +374,10 @@ export function OrderDisplay({ workspace, workspaces, onWorkspaceChange }: Displ
       const value = params.get(key);
       if (value) out.set(key, value);
     }
-    const preset = params.get('preset') ?? 'today';
-    if (!params.has('preset')) out.set('preset', 'today');
+    const preset = params.get('preset') ?? 'month';
+    if (!params.has('preset')) out.set('preset', 'month');
     if (!params.has('unit') && (preset === 'today' || preset === 'yesterday')) out.set('unit', 'hour');
+    else if (!params.has('unit')) out.set('unit', 'day');
     return out.toString();
   }, [params]);
   const channel = params.has('channel') ? params.get('channel') ?? '' : '*';
@@ -305,10 +385,10 @@ export function OrderDisplay({ workspace, workspaces, onWorkspaceChange }: Displ
   const metric = METRICS.includes(requestedMetric) ? requestedMetric : workspace.hideAmounts ? 'orders' : 'netSales';
 
   if (!stores) {
-    return <div className="tv-page tv-boot"><Logo />{error ? <p className="error">{error}</p> : <Loader />}<Link to="/">بازگشت به داشبورد</Link></div>;
+    return <div className="tv-page tv-boot"><Logo />{error ? <p className="error">{error}</p> : <Loader />}<Link to="/">Back to dashboard</Link></div>;
   }
   if (!path) {
-    return <div className="tv-page tv-boot"><Logo /><h1>هنوز فروشگاهی در دسترس نیست</h1><Link to="/stores">مدیریت فروشگاه‌ها</Link></div>;
+    return <div className="tv-page tv-boot"><Logo /><h1>No store is available yet</h1><Link to="/stores">Manage stores</Link></div>;
   }
   return <DisplayBoard key={`${workspace.id}:${path}:${channel}:${query}`} workspace={workspace} workspaces={workspaces}
     onWorkspaceChange={onWorkspaceChange} stores={stores} storeId={storeId} storeName={storeName}
