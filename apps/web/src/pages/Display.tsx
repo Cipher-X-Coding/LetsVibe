@@ -6,7 +6,7 @@ import {
 import { Chart } from '../Chart';
 import { StoreGlobe } from '../Globe';
 import { chime, saleSound, setSaleSound } from '../celebrate';
-import { amountIn, number, useLive } from '../Filters';
+import { amountIn, Change, number, useLive } from '../Filters';
 import { Icon } from '../icons';
 import { chartLabel, chartShort } from '../report-label';
 import { Loader, Logo, useLoad } from '../ui';
@@ -32,7 +32,13 @@ function orderTime(order: DisplayOrder) {
   });
 }
 
-function TvClock({ timeZone }: { timeZone?: string }) {
+function orderClock(order: DisplayOrder) {
+  return new Date(order.at).toLocaleTimeString('fa-IR', {
+    timeZone: order.timeZone, hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function TvClock({ timeZone, compact = false }: { timeZone?: string; compact?: boolean }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1_000);
@@ -40,7 +46,8 @@ function TvClock({ timeZone }: { timeZone?: string }) {
   }, []);
   const clock = now.toLocaleTimeString('fa-IR', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const today = now.toLocaleDateString('fa-IR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' });
-  return <span>{today} · {clock}</span>;
+  const shortDate = now.toLocaleDateString('fa-IR', { timeZone, day: 'numeric', month: 'short' });
+  return <span className="tv-clock">{compact ? shortDate : `${today} · ${clock}`}</span>;
 }
 
 interface BoardProps {
@@ -125,9 +132,11 @@ function DisplayBoard({
 
   const selectedStore = all ? stores[0] : stores.find((store) => store.id === storeId);
   const zone = orders[0]?.timeZone ?? selectedStore?.timezone;
+  const formatMoney = (value: number) => report
+    ? `${amountIn(report.currency)(value)} ${currencyName(report.shownCurrency)}` : '';
   const formatMetric = (value: number) => COUNTS.has(metric) && report
     ? number(value)
-    : report ? `${amountIn(report.currency)(value)} ${currencyName(report.shownCurrency)}` : '';
+    : formatMoney(value);
   const points = report?.series.map((point, index) => {
     const before = report.previousSeries[index];
     return {
@@ -136,7 +145,7 @@ function DisplayBoard({
     };
   }) ?? [];
   const isFresh = !!latest && freshKeys.includes(latest.key);
-  const amount = (order: DisplayOrder) => order.amount === undefined || !orderData?.amounts ? null
+  const amount = (order: DisplayOrder) => !orderData?.lookup || order.amount === undefined || !orderData.amounts ? null
     : <strong className="tv-amount">{hidden ? secret(money(order.amount, order.currency)) : money(order.amount, order.currency)}</strong>;
 
   return (
@@ -159,6 +168,7 @@ function DisplayBoard({
         </div>
         <div className="tv-header-actions">
           <span className="tv-live"><i /> زنده</span>
+          <TvClock timeZone={zone} compact />
           <button type="button" className="tv-icon-button" onClick={toggleSound} aria-pressed={sound}
             aria-label={sound ? 'خاموش‌کردن صدا' : 'روشن‌کردن صدا'} title={sound ? 'خاموش‌کردن صدا' : 'روشن‌کردن صدا'}>
             <Icon name={sound ? 'volume' : 'volumeOff'} /><span>{sound ? 'صدا روشن' : 'صدا خاموش'}</span>
@@ -173,21 +183,34 @@ function DisplayBoard({
 
       <main className="tv-main">
         <section className="tv-trend" aria-label="روند فروش">
-          <div className="tv-section-head">
-            <div><span className="tv-eyebrow">روند فروش</span><h1>{LABELS[metric]}</h1></div>
+          <div className="tv-sales-head">
+            <span className="tv-eyebrow">نمای کلی فروش</span>
+            <span className="tv-period">{report ? 'دورهٔ انتخابی' : 'در حال دریافت…'}</span>
+          </div>
+          <div className="tv-sales-total">
+            <span>{LABELS[metric]}</span>
             <strong>{report ? formatMetric(report.totals[metric]) : '—'}</strong>
+            {report && <div className="tv-sales-delta"><Change now={report.totals[metric]} before={report.previousTotals[metric]} /></div>}
+          </div>
+          <div className="tv-sales-stats">
+            <div><span>تعداد سفارش</span><strong>{report ? number(report.totals.orders) : '—'}</strong></div>
+            {workspace.hideAmounts ? (
+              <div><span>تعداد اقلام</span><strong>{report ? number(report.totals.items) : '—'}</strong></div>
+            ) : (
+              <div><span>میانگین سبد</span><strong>{report ? formatMoney(report.totals.averageOrder) : '—'}</strong></div>
+            )}
           </div>
           {report ? <Chart money={!COUNTS.has(metric)} format={formatMetric} points={points} />
             : <div className="tv-loading"><Loader /></div>}
           {reportError && <p className="error">{reportError}</p>}
         </section>
 
-        <section className="tv-orders" aria-label="سفارش‌های زنده">
-          <div className="tv-section-head">
-            <div><span className="tv-eyebrow">از سایت شما</span><h2>سفارش‌های تازه</h2></div>
-            <span className="tv-count">{!orderData ? 'در حال دریافت…' : orderData.lookup ? `${number(orders.length)} سفارش اخیر` : '—'}</span>
-          </div>
+        <section className="tv-globe-panel" aria-label="کرهٔ زندهٔ سفارش‌ها">
           <div className="tv-globe-stage">
+            <div className="tv-globe-topline">
+              <span className="tv-globe-live"><i /> LIVE</span>
+              <span>نقشهٔ نمادین سفارش‌ها</span>
+            </div>
             <StoreGlobe orders={orders} freshKeys={freshKeys} />
             <div className="tv-globe-caption">
               <span className="tv-globe-live"><i /> {orderData?.lookup === false ? 'نمایش زندهٔ فروشگاه' : 'در حال دریافت سفارش'}</span>
@@ -196,45 +219,43 @@ function DisplayBoard({
             </div>
             <span className="tv-globe-note">نقاط کره نمادین‌اند، نه موقعیت مکانی</span>
           </div>
+        </section>
+
+        <section className="tv-orders" aria-label="سفارش‌های زنده">
+          <div className="tv-section-head">
+            <div><span className="tv-eyebrow">از سایت شما</span><h2>سفارش‌های زنده</h2></div>
+            <span className="tv-count">{!orderData ? 'در حال دریافت…' : orderData.lookup ? `${number(orders.length)} سفارش اخیر` : '—'}</span>
+          </div>
           {ordersError && <p className="error">{ordersError}</p>}
           {orderData && !orderData.lookup ? (
             <div className="tv-permission"><Icon name="bell" /><p>برای دیدن جزئیات سفارش‌ها، دسترسی <b>lookup</b> لازم است.</p></div>
-          ) : latest ? (
-            <article key={latest.key} className={`tv-hero ${isFresh ? 'is-fresh' : ''}`} aria-live="polite">
-              {isFresh && <div className="tv-particles" aria-hidden="true">{Array.from({ length: 16 }, (_, i) => <i key={i}
-                style={{ '--angle': `${i * 137}deg`, '--delay': `${i * 25}ms` } as CSSProperties} />)}</div>}
-              <div className="tv-hero-top">
-                <span className="tv-check"><Icon name="check" size={30} /></span>
-                <span className="tv-new-label">{isFresh ? 'سفارش تازه!' : 'آخرین سفارش'}</span>
-                <time>{orderTime(latest)}</time>
-              </div>
-              <h3>سفارش {latest.number}</h3>
-              <p className="tv-products">{latest.products.length ? latest.products.join('، ') : 'سفارش ثبت‌شده در سایت'}</p>
-              <div className="tv-buyer"><span>{latest.customerName || 'مشتری'}</span><span>{latest.storeName}</span></div>
-              {amount(latest)}
-              <span className="tv-status">{STATUS[latest.status] ?? latest.status}</span>
-            </article>
-          ) : orderData ? (
+          ) : !orderData ? <div className="tv-loading"><Loader /></div> : !!orders.length ? (
+            <ol className="tv-live-orders" aria-live="polite">
+              {orders.slice(0, 8).map((order, index) => {
+                const fresh = freshKeys.includes(order.key);
+                return (
+                  <li key={order.key} className={`${index === 0 ? 'is-latest' : ''} ${fresh ? 'is-fresh' : ''}`}>
+                    {index === 0 && isFresh && <div className="tv-particles" aria-hidden="true">{Array.from({ length: 16 }, (_, i) => <i key={i}
+                      style={{ '--angle': `${i * 137}deg`, '--delay': `${i * 25}ms` } as CSSProperties} />)}</div>}
+                    <span className="tv-order-check"><Icon name="check" size={16} /></span>
+                    <div className="tv-order-copy">
+                      <div className="tv-order-title">
+                        <b>{order.products.length ? order.products.join('، ') : `سفارش ${order.number}`}</b>
+                        <time title={orderTime(order)}>{orderClock(order)}</time>
+                      </div>
+                      <span>{order.customerName || 'مشتری'} · {order.storeName}</span>
+                      <small>#{order.number} · {STATUS[order.status] ?? order.status}</small>
+                    </div>
+                    <div className="tv-order-value">{amount(order)}</div>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
             <div className="tv-waiting">
               <span className="tv-radar" aria-hidden="true"><i /><i /><b><Icon name="bell" size={28} /></b></span>
               <h3>منتظر سفارش تازه…</h3>
               <p>به محض ثبت سفارش در سایت، اینجا با انیمیشن ظاهر می‌شود.</p>
-            </div>
-          ) : <div className="tv-loading"><Loader /></div>}
-
-          {!!orders.length && (
-            <div className="tv-recent">
-              <h3>سفارش‌های اخیر</h3>
-              <ul>
-                {orders.slice(1, 6).map((order) => (
-                  <li key={order.key} className={freshKeys.includes(order.key) ? 'is-fresh' : ''}>
-                    <span className="tv-recent-check"><Icon name="check" size={17} /></span>
-                    <div><b>{order.products.length ? order.products.join('، ') : `سفارش ${order.number}`}</b>
-                      <span>{order.customerName || 'مشتری'} · {orderTime(order)}</span></div>
-                    {amount(order)}
-                  </li>
-                ))}
-              </ul>
             </div>
           )}
         </section>
