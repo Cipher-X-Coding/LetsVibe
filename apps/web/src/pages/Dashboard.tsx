@@ -14,7 +14,6 @@ import { Counting, Select, Status, useLoad } from '../ui';
 import { useDeepLink } from '../DeepLink';
 import { DashboardChanges } from './DashboardChanges';
 import { DEFAULT_DASHBOARD_WIDGETS, type DashboardWidget } from '../../../api/src/reports/dashboard-preferences';
-import { chartLabel, chartShort } from '../report-label';
 
 const UNITS = { '': 'خودکار', day: 'روزانه', week: 'هفتگی', month: 'ماهانه', year: 'سالانه' };
 
@@ -40,6 +39,24 @@ export function dashboardMetric(
   return available[0]?.[0] ?? (hide ? 'orders' : 'netSales');
 }
 
+
+function label(point: { day: string; hour?: number }, unit: Report['unit']) {
+  if (unit === 'hour') return `ساعت ${number(point.hour!)}`;
+  const d = toJalali(dayNumber(point.day));
+  const month = `${MONTHS[d.month - 1]}`;
+  if (unit === 'month') return `${month} ${d.year.toLocaleString('fa-IR', { useGrouping: false })}`;
+  if (unit === 'year') return d.year.toLocaleString('fa-IR', { useGrouping: false });
+  const day = `${number(d.day)} ${month}`;
+  return unit === 'week' ? `هفتهٔ ${day}` : day;
+}
+
+/** The column's own name: the day number, with the month where a new one starts. */
+function short(point: { day: string; hour?: number }, unit: Report['unit']) {
+  if (unit === 'hour') return number(point.hour!);
+  const d = toJalali(dayNumber(point.day));
+  if (unit === 'year') return d.year.toLocaleString('fa-IR', { useGrouping: false });
+  return unit === 'month' || d.day === 1 ? MONTHS[d.month - 1]! : number(d.day);
+}
 
 /** Each store's part of the combined numbers: by product sales, or by orders when amounts are hidden. */
 export function Stores({ data, hide }: { data: Report; hide: boolean }) {
@@ -237,8 +254,8 @@ export function Indicators({ data, hide, controls, gain, metric: selected, onMet
           <Chart money={!COUNTS.includes(metric)} format={(v) => show(metric, v)} details={details} points={data.series.map((p, i) => {
             const before = data.previousSeries[i];
             return {
-              label: chartLabel(p, data.unit), short: chartShort(p, data.unit), value: p[metric],
-              previous: before?.[metric], previousLabel: before && chartLabel(before, data.unit),
+              label: label(p, data.unit), short: short(p, data.unit), value: p[metric],
+              previous: before?.[metric], previousLabel: before && label(before, data.unit),
             };
           })} />
         </div>
@@ -453,32 +470,6 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
   // Kept while the next figures load, so the choice does not leave the page and come back.
   const [channels, setChannels] = useState<string[]>([]);
   if (data?.channels && data.channels.join('\n') !== channels.join('\n')) setChannels(data.channels);
-  const displayParams = new URLSearchParams({ store: all ? 'all' : storeId, metric: activeMetric });
-  const reportParams = new URLSearchParams(query);
-  for (const key of ['preset', 'from', 'to', 'compare', 'currency']) {
-    const value = reportParams.get(key);
-    if (value) displayParams.set(key, value);
-  }
-  if (chosenUnit) displayParams.set('unit', chosenUnit);
-  if (channel !== '*') displayParams.set('channel', channel);
-  const openDisplay = () => {
-    // Keep the click's user activation while the SPA navigates to the display.
-    // Browsers without the API simply get the standalone full-viewport page.
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-      try {
-        const request = document.documentElement.requestFullscreen();
-        if (request) void request.catch(() => {});
-      } catch {
-        // The standalone display is still usable when fullscreen is unavailable.
-      }
-    }
-  };
-  const tvLink = data && widgets?.includes('chart') ? (
-    <Link className="ghost tv-launch no-print" to={`/display?${displayParams}`} onClick={(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-      openDisplay();
-    }} title="نمایش روند و سفارش‌های زنده در تمام‌صفحه"><Icon name="tv" /><span>نمایش تی‌وی</span></Link>
-  ) : null;
 
   return (
     <>
@@ -500,7 +491,7 @@ function ReportView({ workspace, path, all }: { workspace: Workspace; path: stri
       {ready && data && widgets && (
         <>
           {show('nextAction') && <NextActionCard data={data} workspace={workspace} changesEnabled={show('changes')} />}
-          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={activeMetric} onMetricChange={metricLink.set} widgets={widgets} controls={<>{unitControl}{tvLink}</>}
+          <Indicators data={data} gain={gain} hide={workspace.hideAmounts} metric={activeMetric} onMetricChange={metricLink.set} widgets={widgets} controls={unitControl}
             details={DETAIL_METRICS.includes(activeMetric) ? (index) => <ChartDetails key={`${index}:${data.unit}`} index={index}
               path={`${path}/report/orders?${query}${channelQuery(channel)}&unit=${data.unit}`} unit={data.unit} /> : undefined} />
           {show('memberShares') && <CategoryShares rows={data.memberShares ?? []} />}
