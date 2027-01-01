@@ -58,6 +58,8 @@ jobs:
           # `wp plugin activate` exits silently here (bundled plugins too), so activate through the WordPress API and verify.
           wp eval 'require_once ABSPATH."wp-admin/includes/plugin.php"; $r = activate_plugin("ravand/ravand.php"); if (is_wp_error($r)) { echo $r->get_error_message(); exit(1); }' --path="$WP_PATH"
           wp plugin is-active ravand --path="$WP_PATH"
+      - name: Plugin retry regression
+        run: php plugin/tests/sync-retry.php
       - name: End-to-end sync
         run: |
           php -S 127.0.0.1:8080 -t "$WP_PATH" >/tmp/wordpress-http.log 2>&1 &

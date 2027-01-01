@@ -27,6 +27,16 @@ const cronFlush = async () => {
     wp('cron', 'event', 'run', 'ravand_cron', '--due-now');
   }
 };
+const retryFlush = async () => {
+  php('delete_transient("doing_cron"); wp_clear_scheduled_hook("ravand_retry"); wp_schedule_single_event(time() - 1, "ravand_retry");');
+  if (process.env.WP_CRON_URL) {
+    const response = await fetch(process.env.WP_CRON_URL);
+    assert.ok(response.ok, `WP-Cron HTTP response: ${response.status}`);
+  } else {
+    console.warn('WP_CRON_URL is not set; using the WP-CLI hook runner, not full HTTP WP-Cron.');
+    wp('cron', 'event', 'run', 'ravand_retry', '--due-now');
+  }
+};
 const queued = () => Number(php('echo Ravand_Queue::counts()["pending"];'));
 const cronRuns = () => Number(php('echo (int) (Ravand_Sync::state()["cron_runs"] ?? 0);'));
 
@@ -225,13 +235,12 @@ try {
   php(`wc_get_order(${fourth})->delete(true);`);
   flush();
   assert.ok(queued() >= 1, 'the order waits while the server is down');
+  assert.ok(Number(php('echo (int) (bool) wp_next_scheduled("ravand_retry");')), 'a failed sync schedules a native retry');
   await startApi();
   // The outage starts exponential backoff. Move only that clock forward in this
-  // deterministic test; the queued rows and reconciliation still run through WP-Cron.
+  // deterministic test; the queued rows and reconciliation run through the one-off retry.
   php('Ravand_Sync::set_state(["retry_after" => time() - 1]);');
-  const beforeRecoveryCron = cronRuns();
-  await cronFlush();
-  assert.equal(cronRuns(), beforeRecoveryCron + 1, 'recovery also goes through the native WP-Cron hook');
+  await retryFlush();
   assert.equal(queued(), 0);
   assert.ok(await order(third));
   assert.equal((await order(fourth)).deleted, true, 'an order deleted during the outage is tombstoned');

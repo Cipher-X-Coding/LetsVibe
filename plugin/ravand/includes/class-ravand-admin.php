@@ -97,6 +97,7 @@ final class Ravand_Admin
         Ravand_Queue::clear();
         as_unschedule_all_actions('', array(), Ravand_Sync::GROUP);
         wp_clear_scheduled_hook('ravand_cron');
+        wp_clear_scheduled_hook('ravand_retry');
         if ($error) {
             throw new RuntimeException('اتصال در این سایت قطع شد، ولی سرور خبردار نشد. از داشبورد هم قطع کنید.');
         }
