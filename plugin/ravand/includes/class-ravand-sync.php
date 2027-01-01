@@ -33,13 +33,17 @@ final class Ravand_Sync
 
         add_action('ravand_tick', array(self::class, 'flush'));
         add_action('ravand_flush', array(self::class, 'flush'));
+        add_action('ravand_retry', array(self::class, 'flush'));
         add_action('ravand_import', array(self::class, 'import'));
         add_action('action_scheduler_init', static function () {
             // Safety net: retries after outages and picks up anything a lost request left behind.
-            if (self::connection() && !as_has_scheduled_action('ravand_tick', array(), self::GROUP)) {
-                as_schedule_recurring_action(time(), MINUTE_IN_SECONDS, 'ravand_tick', array(), self::GROUP);
-            }
+            self::schedule_tick();
         });
+        // An update must not strand a queue that was already waiting for a retry.
+        $retry_after = (int) (self::state()['retry_after'] ?? 0);
+        if ($retry_after > time()) {
+            self::schedule_retry($retry_after);
+        }
     }
 
     /** @return array{server:string,store_id:string,secret:string}|null */
@@ -114,9 +118,44 @@ final class Ravand_Sync
 
     public static function schedule_flush(): void
     {
+        self::schedule_cron();
+        $retry_after = (int) (self::state()['retry_after'] ?? 0);
+        if ($retry_after > time()) {
+            self::schedule_retry($retry_after);
+            return;
+        }
         if (function_exists('as_enqueue_async_action') && did_action('action_scheduler_init')) {
             as_enqueue_async_action('ravand_flush', array(), self::GROUP, true);
         }
+    }
+
+    /** Keep the Action Scheduler safety net alive without depending on a page visit. */
+    private static function schedule_tick(): void
+    {
+        if (!self::connection() || !function_exists('as_schedule_recurring_action')
+            || !function_exists('as_has_scheduled_action') || !did_action('action_scheduler_init')) {
+            return;
+        }
+        if (!as_has_scheduled_action('ravand_tick', array(), self::GROUP)) {
+            as_schedule_recurring_action(time(), MINUTE_IN_SECONDS, 'ravand_tick', array(), self::GROUP);
+        }
+    }
+
+    /**
+     * A failed send must leave a concrete retry behind. WP-Cron and Action Scheduler
+     * are independent runners; either one can perform the queued work.
+     */
+    private static function schedule_retry(int $at): void
+    {
+        if (!self::connection()) {
+            return;
+        }
+        $at = max(time() + 1, $at);
+        self::schedule_cron();
+        if (!wp_next_scheduled('ravand_retry')) {
+            wp_schedule_single_event($at, 'ravand_retry');
+        }
+        self::schedule_tick();
     }
 
     /** Exchanges a dashboard code for a signing key, then queues the history. */
@@ -181,7 +220,12 @@ final class Ravand_Sync
     {
         global $wpdb;
         $connection = self::connection();
-        if (!$connection || (self::state()['retry_after'] ?? 0) > time()) {
+        if (!$connection) {
+            return;
+        }
+        $retry_after = (int) (self::state()['retry_after'] ?? 0);
+        if ($retry_after > time()) {
+            self::schedule_retry($retry_after);
             return;
         }
         $lock = $wpdb->prefix . 'ravand_flush';
@@ -308,12 +352,14 @@ final class Ravand_Sync
             return;
         }
         $failures = 1 + (int) (self::state()['failures'] ?? 0);
+        $retry_after = time() + min(HOUR_IN_SECONDS, 30 * (2 ** min($failures - 1, 7)));
         self::set_state(array(
             'failures' => $failures,
             'last_error' => $e->getMessage(),
-            'retry_after' => time() + min(HOUR_IN_SECONDS, 30 * (2 ** min($failures - 1, 7))),
+            'retry_after' => $retry_after,
             // On recovery, compare the shop with ids read for sync; re-sending is idempotent.
             'reconcile' => true,
         ));
+        self::schedule_retry($retry_after);
     }
 }
